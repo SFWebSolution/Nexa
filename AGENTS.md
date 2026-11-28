@@ -2567,3 +2567,36 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `indexOf("resolveSenderName(")` hits a call site) and
   `tests/videos-layout.test.js` (13; base-rule lookups must strip `@media`
   blocks first, or `… .nv-clear-nav .nv-meta {` shadows the base `.nv-meta {`).
+
+## Live room: a guest must never be kicked on join (do NOT regress)
+- **Reported bug:** an invited guest joins and is instantly told "📞 The host ended
+  the Voice room" while the host still sees them. `syncRoomToFirestore()` wrote
+  room METADATA (`id`/`title`/`hostId`/`hostName`/`updatedAt`) for EVERY joiner,
+  but `firestore.rules` let a non-host change nothing except `invitedUids`. The
+  guest's write was therefore REJECTED, Firestore rolled the queued write back
+  locally, and the guest's own `voice_rooms/{id}` onSnapshot then reported
+  `exists:false` — which the listener read as "the host deleted the room" and
+  tore the call down. Keep the room-doc write **host-only**; a guest's only
+  Firestore writes are its own participant doc.
+- **`exists:false` is a HINT, not proof.** `confirmRoomGone(roomId)` re-reads the
+  room doc with `get({source:'server'})` and only then calls
+  `leaveRoomFromHostClose()`. Both kick signals (the room-doc listener and the
+  same-browser `ROOM_CLOSED` broadcast) go through it. Firestore can emit a
+  cache-only miss before the server answers, and a rejected write rolls back to
+  whatever was cached — both look exactly like a deletion. A failed verification
+  means we STAY in the room: a false kick is far worse than a late one.
+- **The host identity is read from the room DOC** (`authoritativeHostId()`), not
+  from the invite payload. A stale/hostless invite made `hostId === user.id`
+  wrong, and a guest flagged `isHost` is never kicked (the guard also skips the
+  host to avoid re-entrant teardown).
+- **A kicked guest deletes its OWN participant doc** (`leaveRoomFromHostClose`).
+  The host batch-clears the subcollection, but that batch can be refused or not
+  have run yet, and a surviving doc leaves the host staring at a ghost of a guest
+  who left long ago. Deleting one's own doc is always allowed (`isOwner`).
+- Regression suite: `node tests/live-room-join-kick.test.js` (11). It runs the
+  real `nexa-voice-room.js` inside a `vm` against a fake Firestore + fake DOM
+  (host and guest "devices" sharing one store) and asserts: the guest joins and
+  stays, the host sees them, a guest never writes the room doc, the guest still
+  publishes its participant doc, a transient miss does not end the room, a real
+  deletion does, the kicked guest clears its own doc, and an unverifiable miss
+  leaves the room alone. It fails loudly (5 red) against the pre-fix code.

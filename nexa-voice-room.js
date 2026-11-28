@@ -515,10 +515,10 @@
       this.showToast(`🎙️ Voice room started: "${title}"`);
     }
 
-    // Invite-only access check. Reads the room doc's `invitedUids` array.
-    // The host is always allowed; anyone not on the list is refused. The
-    // invite LINK alone does NOT grant access — the host must sendInvite
-    // first (which also fires the push toast).
+    // Invite-only access check. Reads the room doc's real `hostId` and
+    // `invitedUids`. The host is always allowed; anyone not on the list is
+    // refused. The invite LINK alone does NOT grant access — the host must
+    // sendInvite first (which also fires the push toast).
     // Returns 'ok' | 'no-connection' | 'not-invited' | 'no-room' | 'error'.
     async canJoinRoom(roomId, uid) {
       if (!window.db) return 'ok'; // no Firestore → don't block (local-only mode)
@@ -538,6 +538,21 @@
         console.warn('[VoiceRoom] canJoinRoom error:', e);
         return 'error';
       }
+    }
+
+    // The room doc's hostId, cached by canJoinRoom so joinRoom() can trust the
+    // server's record instead of the (possibly stale, possibly hostless) invite
+    // payload. A missing hostId made every joiner look like the HOST — which
+    // silently disabled the "host ended the room" kick for real guests.
+    async authoritativeHostId(roomId) {
+      try {
+        const doc = await window.db.collection('voice_rooms').doc(roomId).get({ source: 'server' });
+        if (doc.exists) {
+          const d = doc.data() || {};
+          if (d.hostId) return d.hostId;
+        }
+      } catch (e) { /* fall through to the caller's value */ }
+      return null;
     }
 
     async joinRoom(roomData) {
@@ -576,12 +591,19 @@
         return;
       }
 
+      // Trust the room DOC for the host, not the invite payload: an invite can
+      // be stale, or carry no hostId at all, and `roomData.hostId === user.id`
+      // would then be false for everyone... or true for a guest whose id
+      // matched an empty field. Getting this wrong silently disables the
+      // "host ended the room" kick (a guest marked isHost is never kicked).
+      const hostId = await this.authoritativeHostId(roomData.id) || roomData.hostId;
+
       this.activeRoom = {
         id: roomData.id,
         title: roomData.title || 'Voice room',
-        hostId: roomData.hostId,
+        hostId: hostId,
         hostName: roomData.hostName || 'Host',
-        isHost: roomData.hostId === user.id,
+        isHost: hostId === user.id,
         startTime: roomData.startTime || Date.now()
       };
 
@@ -735,6 +757,20 @@
     leaveRoomFromHostClose(reason) {
       if (!this.activeRoom) return;
       this.playChime('leave');
+
+      const roomId = this.activeRoom.id;
+      const me = this.getCurrentUser();
+
+      // Remove our OWN participant doc. The host tries to clear the whole
+      // subcollection, but its batch can be refused (rules) or simply not have
+      // run yet, and a surviving doc leaves the host staring at a ghost of a
+      // guest who is no longer in the room. Deleting our own doc is always
+      // allowed (isOwner) and idempotent.
+      if (window.db && roomId) {
+        window.db.collection('voice_rooms').doc(roomId)
+          .collection('participants').doc(me.id).delete()
+          .catch(() => {});
+      }
 
       if (this.peerCalls) { this.peerCalls.forEach(call => call.close()); this.peerCalls.clear(); }
       this.peerIdToUid.clear();
@@ -1523,24 +1559,29 @@
     syncRoomToFirestore() {
       if (!window.db || !this.activeRoom) return;
 
-      const user = this.getCurrentUser();
-
-      // Write room metadata (merge) — NEVER overwrite a participants array here.
-      // Seed invitedUids with the host so the invite-only access check admits them.
-      const roomMeta = {
-        id: this.activeRoom.id,
-        title: this.activeRoom.title,
-        hostId: this.activeRoom.hostId,
-        hostName: this.activeRoom.hostName,
-        updatedAt: Date.now()
-      };
+      // ONLY the host writes the room doc. The rules let a guest change nothing
+      // but their own invitedUids entry, so a guest write was REJECTED and
+      // Firestore rolled the queued write back locally — the guest's own room
+      // listener then received `exists:false`, which reads as "the host ended
+      // the room", and kicked them out the moment they joined while the host
+      // still saw them in the room. Guests have nothing to put on the room doc
+      // anyway: their presence lives in the participants subcollection.
       if (this.activeRoom.isHost) {
-        roomMeta.invitedUids = window.db.fieldValue
-          ? window.db.fieldValue.arrayUnion(user.id)
-          : [user.id];
+        const user = this.getCurrentUser();
+        // Seed invitedUids with the host so the invite-only check admits them.
+        const roomMeta = {
+          id: this.activeRoom.id,
+          title: this.activeRoom.title,
+          hostId: this.activeRoom.hostId,
+          hostName: this.activeRoom.hostName,
+          updatedAt: Date.now(),
+          invitedUids: window.db.fieldValue
+            ? window.db.fieldValue.arrayUnion(user.id)
+            : [user.id]
+        };
+        window.db.collection('voice_rooms').doc(this.activeRoom.id).set(roomMeta, { merge: true })
+          .catch(err => console.warn('[VoiceRoom] Firestore room sync error:', err));
       }
-      window.db.collection('voice_rooms').doc(this.activeRoom.id).set(roomMeta, { merge: true })
-        .catch(err => console.warn('[VoiceRoom] Firestore room sync error:', err));
 
       // Write ONLY this client's own participant doc (merge). Each client owns
       // its own doc; never overwrite the whole participants array — that clobbers
@@ -1666,17 +1707,41 @@
       // onSnapshot (cross-device) sees the deletion and kicks all non-host
       // participants out with "📞 The host ended the Voice room." The host
       // itself has already torn down locally via leaveRoom().
+      //
+      // An `exists: false` snapshot is only a HINT, never proof: Firestore can
+      // deliver a cache-only miss before the server answers, and a rejected
+      // write rolls back to whatever was cached — both look exactly like "the
+      // room was deleted". Kicking on the hint logged guests out the moment
+      // they joined while the room was still live, and because a host-close
+      // teardown deliberately writes nothing, the host kept showing the ghost.
+      // So confirm with a server read before doing anything irreversible.
       const me = this.getCurrentUser();
       this.roomDocUnsub = window.db.collection('voice_rooms').doc(roomId)
         .onSnapshot(doc => {
-          if (!doc.exists && this.activeRoom && this.activeRoom.id === roomId) {
-            // Avoid re-entrant teardown if we are already the host leaving.
-            const iAmHost = this.activeRoom.hostId === me.id;
-            if (!iAmHost) {
-              this.leaveRoomFromHostClose('📞 The host ended the Voice room.');
-            }
-          }
+          if (doc.exists) return;
+          if (!this.activeRoom || this.activeRoom.id !== roomId) return;
+          if (this.activeRoom.hostId === me.id) return;
+          if (doc.metadata && doc.metadata.fromCache) return;
+          this.confirmRoomGone(roomId);
         }, err => console.warn('[VoiceRoom] Room doc listener notice:', err));
+    }
+
+    // Second opinion before the irreversible teardown. Only a SERVER-confirmed
+    // "this room doc is gone" ends the room for a guest; a failed check means we
+    // stay in the room (a false kick is far worse than a late one — the host
+    // leaving also tears down the audio mesh on its own).
+    confirmRoomGone(roomId) {
+      if (!window.db || this._confirmingRoomGone) return;
+      this._confirmingRoomGone = true;
+      window.db.collection('voice_rooms').doc(roomId).get({ source: 'server' })
+        .then(doc => {
+          this._confirmingRoomGone = false;
+          if (doc.exists) return; // transient blip — the room is still live
+          if (!this.activeRoom || this.activeRoom.id !== roomId) return;
+          if (this.activeRoom.hostId === this.getCurrentUser().id) return;
+          this.leaveRoomFromHostClose('📞 The host ended the Voice room.');
+        })
+        .catch(() => { this._confirmingRoomGone = false; });
     }
 
     refreshParticipantCard(id) {
@@ -1897,8 +1962,11 @@
             // Same-browser-tab signal that the host ended the room. The
             // cross-device signal comes through the room-doc onSnapshot
             // (roomDocUnsub); this handles other tabs on the same browser.
+            // Still confirmed against the server: the host broadcasts this
+            // from leaveRoom(), and a stale/duplicate message must never end a
+            // room that is still live.
             if (this.activeRoom && payload.roomId === this.activeRoom.id) {
-              this.leaveRoomFromHostClose('📞 The host ended the Voice room.');
+              this.confirmRoomGone(payload.roomId);
             }
             break;
 
