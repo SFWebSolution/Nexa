@@ -1203,11 +1203,11 @@
       <div class="attach-menu" id="attachMenu" style="display: none;" role="menu" aria-label="Attach">
         <button class="attach-menu-item" id="imgBtn" onclick="pickMedia()" role="menuitem">
           <span class="attach-menu-icon"><i data-lucide="image" style="width: 18px; height: 18px;"></i></span>
-          <span class="attach-menu-text"><span class="attach-menu-title">Photos &amp; Videos</span><span class="attach-menu-sub">From your gallery</span></span>
+          <span class="attach-menu-text"><span class="attach-menu-title">Photos &amp; Videos</span><span class="attach-menu-sub">Pick up to 10 at once</span></span>
         </button>
         <button class="attach-menu-item" id="fileBtn" onclick="pickFile()" role="menuitem">
           <span class="attach-menu-icon"><i data-lucide="paperclip" style="width: 18px; height: 18px;"></i></span>
-          <span class="attach-menu-text"><span class="attach-menu-title">Document</span><span class="attach-menu-sub">PDF, docs, any file</span></span>
+          <span class="attach-menu-text"><span class="attach-menu-title">Document</span><span class="attach-menu-sub">PDF, docs, any file — multiple ok</span></span>
         </button>
         <button class="attach-menu-item" id="pollBtn" onclick="openPollModal()" style="display: none;" role="menuitem">
           <span class="attach-menu-icon"><i data-lucide="bar-chart-2" style="width: 18px; height: 18px;"></i></span>
@@ -1931,9 +1931,9 @@
 </div>
 
 <!-- FILE INPUTS -->
-<input type="file" id="img" hidden accept="image/*">
+<input type="file" id="img" hidden accept="image/*" multiple>
 <input type="file" id="vid" hidden accept="video/*">
-<input type="file" id="fileInput" hidden accept="*">
+<input type="file" id="fileInput" hidden accept="*" multiple>
 <input type="file" id="profileUpload" hidden accept="image/*">
 
 <script defer src="app-main.js?v=1"></script>

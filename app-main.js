@@ -1241,14 +1241,17 @@ function sendPushNotification(title, body, targetUidOverride = null, extraData =
 // notification still goes out when that listener is asleep (Render free tier
 // idles) and does not itself consume Firestore writes. The listener skips docs
 // that carry a messageId, so the two paths can never double-notify.
-function notifyPeerOfMessage(msg) {
+function notifyPeerOfMessage(msg, opts) {
   if (!msg || !currentUser || !msg.to || msg.to === currentUser.uid) return;
   const name = (document.getElementById('myName')?.textContent
     || currentUser.displayName
     || (currentUser.email ? currentUser.email.split('@')[0] : 'Someone')).trim();
-  // chatUid = the SENDER's uid so the recipient's native notification deep-links
-  // straight into this conversation on tap.
-  sendPushNotification(name, msgPreviewText(msg), msg.to, {
+  // A multi-file batch is several messages but must read as ONE notification,
+  // so the sender passes a summary ("4 attachments") instead of the per-file
+  // preview. chatUid = the SENDER's uid so the recipient's native notification
+  // deep-links straight into this conversation on tap.
+  const preview = (opts && opts.previewText) ? opts.previewText : msgPreviewText(msg);
+  sendPushNotification(name, preview, msg.to, {
     messageId: msg.messageId,
     chatUid: currentUser.uid
   });
@@ -6554,14 +6557,18 @@ function pickMedia() {
     i.id = "mediaPickerInput";
     i.hidden = true;
     i.accept = "image/*,video/*";
+    i.multiple = true;
     document.body.appendChild(i);
     i.addEventListener("change", e => {
-      const f = e.target.files[0];
+      const picked = Array.from(e.target.files || []);
       e.target.value = "";
-      if (!f || (!selectedUser && !selectedGroup && !selectedChannel)) return;
-      if (f.type.startsWith("image/")) openMediaComposer(f, "image");
-      else if (f.type.startsWith("video/")) openMediaComposer(f, "video");
-      else showNotifToast("Please pick a photo or video", "error");
+      if (!picked.length || (!selectedUser && !selectedGroup && !selectedChannel)) return;
+      const media = picked.filter(f => f.type.startsWith("image/") || f.type.startsWith("video/"));
+      if (!media.length) { showNotifToast("Please pick a photo or video", "error"); return; }
+      if (media.length < picked.length) {
+        showNotifToast((picked.length - media.length) + " file(s) skipped \u2014 only photos and videos here.", "info");
+      }
+      openMediaComposer(media);
     });
     return i;
   })();
@@ -6575,92 +6582,231 @@ function pickFile() {
 }
 
 document.getElementById("img").addEventListener("change", async e => {
-  const file = e.target.files[0];
+  const picked = Array.from(e.target.files || []);
   e.target.value = "";
-  if (!file || !selectedUser) return;
-  if (!file.type.startsWith("image/")) {
-    showNotifToast("Please pick an image", "error");
-    return;
-  }
-  openMediaComposer(file, "image");
+  if (!picked.length || !selectedUser) return;
+  const images = picked.filter(f => f.type.startsWith("image/"));
+  if (!images.length) { showNotifToast("Please pick an image", "error"); return; }
+  openMediaComposer(images);
 });
 
 document.getElementById("fileInput").addEventListener("change", async e => {
-  const file = e.target.files[0];
+  const picked = Array.from(e.target.files || []);
   e.target.value = "";
-  if (!file || !selectedUser) return;
+  if (!picked.length || !selectedUser) return;
 
   // Always preview before sending — route every file through the composer so
   // the user sees what they're about to send (image, video, or any document).
-  if (file.type.startsWith("image/")) {
-    openMediaComposer(file, "image");
-  } else if (file.type.startsWith("video/")) {
-    openMediaComposer(file, "video");
+  // Multiple picks open ONE composer holding the whole batch.
+  if (picked.length > 1) {
+    openMediaComposer(picked);
+  } else if (picked[0].type.startsWith("image/")) {
+    openMediaComposer(picked, "image");
+  } else if (picked[0].type.startsWith("video/")) {
+    openMediaComposer(picked, "video");
   } else {
-    openMediaComposer(file, "file");
+    openMediaComposer(picked, "file");
   }
 });
 
 /* =========================================================================
-   MEDIA COMPOSER (caption + view-once, WhatsApp-style)
+   MEDIA COMPOSER (caption + view-once + multi-file batch, WhatsApp-style)
    ========================================================================= */
-let mcPendingFile = null;          // File awaiting send
-let mcPendingType = "image";       // "image" | "video"
+// WhatsApp allows up to 30 photos at once, but it uploads them as a single
+// batch with a shared progress bar and a dedicated album viewer. We upload
+// sequentially (honest per-file progress) and render each file as its own
+// bubble, so 10 keeps the burst readable instead of flooding the thread.
+const MC_MAX_FILES = 10;
+
+let mcPendingFiles = [];           // File[] awaiting send
+let mcPendingType = "image";       // batch type: image | video | file | mixed
 let mcViewOnce = false;            // composer-level view-once toggle
-let mcObjectURL = null;            // object URL for the preview
+let mcObjectURLs = [];             // preview object URLs, revoked on close
 
-function openMediaComposer(file, type) {
-  mcPendingFile = file;
-  mcPendingType = type;
+function mcItemType(file) {
+  if (!file) return "file";
+  const t = file.type || "";
+  if (t.startsWith("image/")) return "image";
+  if (t.startsWith("video/")) return "video";
+  return "file";
+}
+
+function mcIsAudio(file) {
+  if (!file) return false;
+  if ((file.type || "").startsWith("audio/")) return true;
+  return /\.(mp3|wav|ogg|m4a|aac|flac|opus|amr|oga)$/i.test(file.name || "");
+}
+
+function mcBatchType(files) {
+  if (!files || !files.length) return "file";
+  const kinds = new Set(files.map(mcItemType));
+  return kinds.size > 1 ? "mixed" : mcItemType(files[0]);
+}
+
+// View-once is inherently ONE ephemeral item — batching it would hide several
+// files behind a single "opened" flag. So it stays single image/video only.
+function mcViewOnceAllowed() {
+  if (mcPendingFiles.length !== 1) return false;
+  const k = mcItemType(mcPendingFiles[0]);
+  return k === "image" || k === "video";
+}
+
+function mcBatchLabel() {
+  const n = mcPendingFiles.length;
+  if (n === 1) {
+    const k = mcItemType(mcPendingFiles[0]);
+    if (k === "image") return "Send photo";
+    if (k === "video") return "Send video";
+    return mcIsAudio(mcPendingFiles[0]) ? "Send audio" : "Send file";
+  }
+  const kinds = new Set(mcPendingFiles.map(mcItemType));
+  let noun = "items";
+  if (kinds.size === 1) {
+    const only = mcItemType(mcPendingFiles[0]);
+    noun = only === "image" ? "photos" : only === "video" ? "videos" : "files";
+  }
+  return "Send " + n + " " + noun;
+}
+
+function mcRevokeObjectURLs() {
+  mcObjectURLs.forEach(u => { try { if (u) URL.revokeObjectURL(u); } catch (e) {} });
+  mcObjectURLs = [];
+}
+
+function openMediaComposer(files, typeHint) {
+  const list = (Array.isArray(files) ? files : [files]).filter(Boolean);
+  if (!list.length) return;
+
+  const accepted = list.slice(0, MC_MAX_FILES);
+  const dropped = list.length - accepted.length;
+  if (dropped > 0) {
+    showNotifToast("You can send up to " + MC_MAX_FILES + " files at a time — " + dropped + " not added.", "info");
+  }
+
+  mcRevokeObjectURLs();
+  mcPendingFiles = accepted;
+  // A hint only applies to a lone file; a batch derives its own type per item.
+  mcPendingType = (accepted.length === 1 && typeHint) ? typeHint : mcBatchType(accepted);
   mcViewOnce = false;
+  mcObjectURLs = accepted.map(f => {
+    try { return URL.createObjectURL(f); } catch (e) { return ""; }
+  });
 
-  if (mcObjectURL) URL.revokeObjectURL(mcObjectURL);
-  mcObjectURL = URL.createObjectURL(file);
+  document.getElementById("mcCaption").value = "";
+  renderMediaComposerPreview();
+  updateMediaComposerChrome();
+  document.getElementById("mediaComposer").classList.add("active");
+  if (window.lucide) lucide.createIcons();
+}
 
+function renderMediaComposerPreview() {
   const preview = document.getElementById("mcPreview");
+  if (!preview) return;
   preview.innerHTML = "";
-  if (type === "image") {
-    preview.innerHTML = `<img src="${mcObjectURL}" alt="preview">`;
-  } else if (type === "video") {
-    preview.innerHTML = `<video src="${mcObjectURL}" controls playsinline></video>`;
-  } else {
-    // Generic file: show an icon + name + size preview card. For audio and
-    // video files, embed a playable element so the user can listen/watch
-    // before sending. Everything else gets the icon card.
-    const isAudio = file.type.startsWith("audio/");
-    const isVideo = file.type.startsWith("video/");
-    let playerHtml = "";
-    if (isAudio) {
-      playerHtml = `<audio src="${mcObjectURL}" controls style="width:100%;max-width:320px;"></audio>`;
-    } else if (isVideo) {
-      playerHtml = `<video src="${mcObjectURL}" controls playsinline style="max-width:100%;max-height:46vh;border-radius:12px;"></video>`;
-    }
-    preview.innerHTML = `
+
+  if (mcPendingFiles.length === 1) {
+    const file = mcPendingFiles[0];
+    const url = mcObjectURLs[0];
+    const type = mcItemType(file);
+    if (type === "image") {
+      preview.innerHTML = `<img src="${url}" alt="preview">`;
+    } else if (type === "video") {
+      preview.innerHTML = `<video src="${url}" controls playsinline></video>`;
+    } else {
+      const isVideo = (file.type || "").startsWith("video/");
+      const playerHtml = mcIsAudio(file)
+        ? `<audio src="${url}" controls style="width:100%;max-width:320px;"></audio>`
+        : isVideo
+          ? `<video src="${url}" controls playsinline style="max-width:100%;max-height:46vh;border-radius:12px;"></video>`
+          : "";
+      preview.innerHTML = `
       <div class="mc-file-preview">
         <div class="mc-file-icon">${fileIconFor(file.name)}</div>
         <div class="mc-file-name">${escapeHtml(file.name)}</div>
         <div class="mc-file-size">${formatFileSize(file.size)}</div>
         ${playerHtml}
       </div>`;
+    }
+    return;
   }
 
-  document.getElementById("mcCaption").value = "";
-  document.getElementById("mcTitle").textContent =
-    type === "image" ? "Send photo"
-    : type === "video" ? "Send video"
-    : (mcPendingFile && mcPendingFile.type.startsWith("audio/")) ? "Send audio"
-    : "Send file";
+  const grid = document.createElement("div");
+  grid.className = "mc-grid";
+  mcPendingFiles.forEach((file, i) => {
+    const tile = document.createElement("div");
+    tile.className = "mc-tile";
+    const type = mcItemType(file);
+    const url = mcObjectURLs[i];
+    if (type === "image" && url) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      img.draggable = false;
+      tile.appendChild(img);
+    } else if (type === "video" && url) {
+      const vid = document.createElement("video");
+      vid.src = url;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = "metadata";
+      tile.appendChild(vid);
+      const badge = document.createElement("div");
+      badge.className = "mc-tile-play";
+      badge.textContent = "▶";
+      tile.appendChild(badge);
+    } else {
+      tile.classList.add("mc-tile-file");
+      const icon = document.createElement("div");
+      icon.className = "mc-tile-icon";
+      icon.textContent = mcIsAudio(file) ? "🎵" : fileIconFor(file.name);
+      const name = document.createElement("div");
+      name.className = "mc-tile-name";
+      name.textContent = file.name || "file";
+      tile.appendChild(icon);
+      tile.appendChild(name);
+    }
 
-  // View-once only applies to image/video, not documents.
+    const rm = document.createElement("button");
+    rm.className = "mc-tile-remove";
+    rm.type = "button";
+    rm.title = "Remove";
+    rm.textContent = "×";
+    rm.onclick = (e) => { e.stopPropagation(); removeMcFile(i); };
+    tile.appendChild(rm);
+
+    grid.appendChild(tile);
+  });
+  preview.appendChild(grid);
+}
+
+function removeMcFile(idx) {
+  if (idx < 0 || idx >= mcPendingFiles.length) return;
+  if (mcObjectURLs[idx]) { try { URL.revokeObjectURL(mcObjectURLs[idx]); } catch (e) {} }
+  mcPendingFiles.splice(idx, 1);
+  mcObjectURLs.splice(idx, 1);
+  if (!mcPendingFiles.length) { closeMediaComposer(); return; }
+  mcPendingType = mcBatchType(mcPendingFiles);
+  if (!mcViewOnceAllowed()) mcViewOnce = false;
+  renderMediaComposerPreview();
+  updateMediaComposerChrome();
+}
+
+function updateMediaComposerChrome() {
+  const title = document.getElementById("mcTitle");
+  if (title) title.textContent = mcBatchLabel();
+
   const voBtn = document.getElementById("mcVOToggle");
-  voBtn.classList.remove("active");
-  voBtn.style.display = (type === "image" || type === "video") ? "" : "none";
-
-  document.getElementById("mediaComposer").classList.add("active");
-  if (window.lucide) lucide.createIcons();
+  if (!voBtn) return;
+  const allowed = mcViewOnceAllowed();
+  voBtn.style.display = allowed ? "" : "none";
+  if (!allowed) {
+    mcViewOnce = false;
+    voBtn.classList.remove("active");
+  }
 }
 
 function toggleMcViewOnce() {
+  if (!mcViewOnceAllowed()) return;
   mcViewOnce = !mcViewOnce;
   document.getElementById("mcVOToggle").classList.toggle("active", mcViewOnce);
 }
@@ -6671,68 +6817,141 @@ function cancelMediaComposer() {
 
 function closeMediaComposer() {
   document.getElementById("mediaComposer").classList.remove("active");
-  if (mcObjectURL) { URL.revokeObjectURL(mcObjectURL); mcObjectURL = null; }
-  mcPendingFile = null;
+  mcRevokeObjectURLs();
+  mcPendingFiles = [];
   mcViewOnce = false;
 }
 
+// Deliver ONE composer item. `opts` lets the batch control notification
+// fan-out: every item is a separate message (separate bubble), but a batch
+// must produce a SINGLE notification or the recipient gets pinged N times.
+async function mcDeliver(extras, opts) {
+  opts = opts || {};
+  if (currentChatMode === 'group') {
+    await sendGroupMessageWithExtras(extras, {
+      suppressPush: !!opts.suppressPush,
+      suppressPreview: !!opts.suppressPreview,
+      pushSnippet: opts.pushSnippet
+    });
+  } else if (currentChatMode === 'channel') {
+    await sendChannelPostWithExtras(extras);
+  } else {
+    const outMsg = baseMsg(extras);
+    await db.collection("chats").add(outMsg);
+    if (!opts.suppressPush) {
+      notifyPeerOfMessage(outMsg, opts.pushSnippet ? { previewText: opts.pushSnippet } : null);
+    }
+    clearReply();
+  }
+}
+
 async function sendMediaComposer() {
-  if (!mcPendingFile || (!selectedUser && !selectedGroup && !selectedChannel)) return;
+  if (!mcPendingFiles.length || (!selectedUser && !selectedGroup && !selectedChannel)) return;
   if (currentChatMode === 'direct' && selectedUser && !isSelfChat() && blockedUsers[selectedUser.uid]) {
     showNotifToast("You blocked this contact. Unblock them to send media.", "error");
     return;
   }
   const caption = document.getElementById("mcCaption").value.trim();
   const btn = document.querySelector("#mediaComposer .mc-send-btn");
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
 
-  const isFile = mcPendingType !== "image" && mcPendingType !== "video";
+  const files = mcPendingFiles.slice();
+  const total = files.length;
+  const batchId = "mb_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+  const batchPreview = total + (total === 1 ? " attachment" : " attachments");
+  let sent = 0;
+  const failedIdx = new Set();
+
   try {
-    showNotifToast(
-      mcPendingType === "image" ? "📷 Uploading image..."
-      : mcPendingType === "video" ? "🎥 Uploading video..."
-      : "📎 Uploading file...",
-      "info"
-    );
-    const url = await uploadFile(mcPendingFile);
-    if (url) {
+    for (let i = 0; i < total; i++) {
+      const file = files[i];
+      const type = mcItemType(file);
+      const isFile = type === "file";
+      const progress = total > 1 ? " (" + (i + 1) + "/" + total + ")" : "";
+      showNotifToast(
+        (type === "image" ? "📷 Uploading image"
+          : type === "video" ? "🎥 Uploading video"
+          : "📎 Uploading file") + progress + "...",
+        "info"
+      );
+
+      let url;
+      try {
+        url = await uploadFile(file);
+      } catch (err) {
+        console.error(err);
+        failedIdx.add(i);
+        continue;
+      }
+      if (!url) { failedIdx.add(i); continue; }
+
       let extras;
       if (isFile) {
-        // Generic file/document — store as an attachment card.
-        extras = {
-          fileUrl: url,
-          fileName: mcPendingFile.name,
-          fileSize: mcPendingFile.size
-        };
-        if (caption) extras.text = caption;
+        extras = { fileUrl: url, fileName: file.name, fileSize: file.size };
+        // The caption describes the batch, so it rides on the FIRST item only —
+        // repeating it on every bubble would spam the same line N times.
+        if (i === 0 && caption) extras.text = caption;
       } else {
-        extras = { caption, isViewOnce: mcViewOnce, viewOnceOpened: false };
-        if (mcPendingType === "image") extras.image = url;
+        extras = { isViewOnce: mcViewOnce, viewOnceOpened: false };
+        if (type === "image") extras.image = url;
         else extras.video = url;
+        if (i === 0 && caption) extras.caption = caption;
       }
-      if (currentChatMode === 'group') {
-        await sendGroupMessageWithExtras(extras);
-        showNotifToast("✓ Sent to group!", "success");
-      } else if (currentChatMode === 'channel') {
-        await sendChannelPostWithExtras(extras);
-        showNotifToast("✓ Broadcasted!", "success");
-      } else {
-        const outMsg = baseMsg(extras);
-        await db.collection("chats").add(outMsg);
-        notifyPeerOfMessage(outMsg);
-        clearReply();
-        showNotifToast("✓ Sent!", "success");
+      if (total > 1) {
+        extras.batchId = batchId;
+        extras.batchIndex = i;
+        extras.batchCount = total;
+      }
+
+      const isLast = i === total - 1;
+      try {
+        await mcDeliver(extras, {
+          suppressPush: !isLast,
+          suppressPreview: !isLast,
+          pushSnippet: total > 1 ? batchPreview : undefined
+        });
+        sent++;
+      } catch (err) {
+        console.error(err);
+        failedIdx.add(i);
       }
     }
-    closeMediaComposer();
-  } catch (err) {
-    showNotifToast("Upload failed: " + err.message, "error");
-    console.error(err);
+
+    if (!failedIdx.size) {
+      if (total > 1) showNotifToast("✓ Sent " + total + " files!", "success");
+      else if (currentChatMode === 'group') showNotifToast("✓ Sent to group!", "success");
+      else if (currentChatMode === 'channel') showNotifToast("✓ Broadcasted!", "success");
+      else showNotifToast("✓ Sent!", "success");
+    } else if (sent > 0) {
+      showNotifToast("Sent " + sent + " of " + total + ". The rest failed to upload.", "error");
+    } else {
+      showNotifToast("Upload failed. Check your connection and try again.", "error");
+    }
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
+    if (failedIdx.size) {
+      // Keep ONLY the failures in the composer so a retry is one tap. Anything
+      // already sent must not be re-sent.
+      const survivors = [...failedIdx].sort((a, b) => a - b).map(i => files[i]);
+      mcRevokeObjectURLs();
+      mcPendingFiles = survivors;
+      mcObjectURLs = survivors.map(f => {
+        try { return URL.createObjectURL(f); } catch (e) { return ""; }
+      });
+      mcPendingType = mcBatchType(survivors);
+      if (!mcViewOnceAllowed()) mcViewOnce = false;
+      // The caption already went out with the first message if any succeeded.
+      if (sent > 0) {
+        const capEl = document.getElementById("mcCaption");
+        if (capEl) capEl.value = "";
+      }
+      renderMediaComposerPreview();
+      updateMediaComposerChrome();
+    } else {
+      closeMediaComposer();
+    }
   }
 }
-
 /* =========================================================================
    SENDING MESSAGES
    ========================================================================= */
@@ -13442,7 +13661,8 @@ function mentionUidsOf(msg) {
     : [];
 }
 
-async function sendGroupMessageWithExtras(extras) {
+async function sendGroupMessageWithExtras(extras, opts) {
+  opts = opts || {};
   if (!selectedGroup) return;
   try {
     const senderName = document.getElementById('myName').textContent || currentUser.displayName || 'Member';
@@ -13456,14 +13676,23 @@ async function sendGroupMessageWithExtras(extras) {
 
     await db.collection('groups').doc(selectedGroup.id).collection('messages').add(payload);
 
-    // Update group recency snippet (shared writer).
+    // Update group recency snippet (shared writer). A multi-file batch writes
+    // one message per file; only the FINAL item needs to stamp the preview
+    // (the chat list shows the newest message anyway), so the intermediate
+    // writes are skipped — 10 files must not mean 10 group-doc writes.
     const snippet = groupMsgSnippet(payload);
-    await updateGroupPreview(selectedGroup.id, snippet, senderName, '', mentionUidsOf(payload));
+    if (!opts.suppressPreview) {
+      await updateGroupPreview(selectedGroup.id, snippet, senderName, '', mentionUidsOf(payload));
+    }
+    // A multi-file batch sends one message per file but must notify ONCE, so
+    // only the final item pushes and it carries a batch summary.
+    if (opts.suppressPush) return;
+    const pushBody = opts.pushSnippet || snippet;
     // Notify the other members (one bulk call, quota-free like 1:1 pushes).
     const groupRecipients = (selectedGroup.memberUids || []).filter(u => u && u !== currentUser.uid);
     const isMentionAll = extras.mentionAll === true;
     if (groupRecipients.length && !isMentionAll) {
-      sendPushNotification(`${senderName} · ${selectedGroup.name || 'Group'}`, snippet, null, {
+      sendPushNotification(`${senderName} · ${selectedGroup.name || 'Group'}`, pushBody, null, {
         isGroup: true, recipientUids: groupRecipients, chatUid: selectedGroup.id
       });
     }

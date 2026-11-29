@@ -156,10 +156,15 @@ t("a known-good file still goes through auto (so images stay optimised)", () => 
 });
 
 t("the real filename is still what the message carries", () => {
-  // The send path must keep storing the user-visible name, not the .dat name,
-  // or the recipient sees a useless "report.dat" in their chat.
-  assert(/fileName:\s*mcPendingFile\.name/.test(APP),
+  // The send path must keep storing the user-visible name, not the .dat upload
+  // name, or the recipient sees a useless "report.dat" in their chat.
+  const idx = APP.indexOf("async function sendMediaComposer");
+  assert(idx > -1, "sendMediaComposer missing");
+  const body = APP.slice(idx, idx + 4000);
+  assert(/fileName:\s*file\.name/.test(body),
     "send path no longer stores the real filename on the message");
+  assert(!/fileName:\s*nexaUploadName\(/.test(body),
+    "the .dat upload name must never be used as the visible filename");
 });
 
 // --- error copy no longer blames the user's connection for a CDN refusal ---

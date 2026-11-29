@@ -2642,3 +2642,52 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - **Proper long-term fix if this bites again:** documents belong in Firebase
   Storage, not Cloudinary (Storage isn't wired up: no SDK, no `storage.rules`,
   no config — adding it is a project-level change).
+
+## Multi-file attachments (send several photos/files at once)
+- **`MC_MAX_FILES = 10`.** The media composer holds a BATCH (`mcPendingFiles`
+  array), not a single file. All three pickers allow multi-select: the dynamic
+  `#mediaPickerInput` (sets `i.multiple = true` in code) and the STATIC
+  `#img` / `#fileInput` inputs in `dashboard.html` (they need the `multiple`
+  attribute in the MARKUP — without it those two paths silently stayed
+  single-file even though the JS read the whole FileList).
+- **10 is deliberate, not arbitrary.** WhatsApp allows 30 but uploads them as
+  one album with a shared progress bar. We upload sequentially (honest
+  per-file progress) and render each file as its OWN bubble, so a higher cap
+  floods the thread. Images are compressed client-side by Cloudinary, so size
+  isn't the constraint — readability is.
+- **A batch is N MESSAGES, one per file.** Each carries `batchId`,
+  `batchIndex`, `batchCount` so a future album UI can group them. A single
+  file gets NO `batchId` (unchanged behaviour).
+- **ONE notification per batch, never N.** All items but the last are delivered
+  with `suppressPush: true`; the last pushes a summary (`"4 attachments"`).
+  `sendGroupMessageWithExtras(extras, opts)` takes the same option. Without
+  this, 10 photos = 10 pushes = 10 messageIds = 10 notifications. The bulk
+  endpoint also caps at 500 uids, so fan-out cost is unchanged.
+- **ONE group-preview write per batch.** `updateGroupPreview` (a group-doc
+  write) is skipped for every item except the last via `suppressPreview` —
+  otherwise 10 files = 10 group-doc writes. Don't drop this; it is a Spark
+  quota guard, same family as the other read/write fixes in this file.
+- **The caption rides on the FIRST message only** (`caption` for image/video,
+  `text` for documents). Repeating it on every bubble spams the same line N
+  times. After a partial send the caption box is cleared so it can't be
+  re-sent.
+- **View-once is SINGLE-ITEM only.** `mcViewOnceAllowed()` returns true only
+  for exactly one image or video, so a batch can never be view-once (that would
+  hide several files behind one "opened" flag). `toggleMcViewOnce()` is a no-op
+  otherwise and `#mcVOToggle` is hidden. Removing tiles down to one photo
+  re-enables it.
+- **Partial failure keeps ONLY the failures.** If file 3 of 5 fails, the
+  composer stays open holding just the failures so a retry cannot re-send what
+  already went out. An all-failed batch keeps everything. The send button is
+  always re-enabled in `finally`.
+- **Preview:** one file keeps the old full-size `<img>/<video>`/file card. Two
+  or more render `.mc-grid` — a square thumbnail wall (`.mc-tile`,
+  `.mc-tile-remove` ×, `.mc-tile-name` for docs) with a 480px breakpoint. Tiles
+  are built as real DOM nodes with `onclick` handlers, NOT interpolated HTML.
+- `mcObjectURLs` is a parallel array to `mcPendingFiles`; `mcRevokeObjectURLs()`
+  is called on every close/re-open so previews don't leak blobs.
+- Tests: `tests/multi-file-batch.test.js` (36, offline, extracts and EXECUTES
+  the real composer functions against a DOM stub). It asserts the send loop,
+  single-push-per-batch, single-preview-write-per-batch, caption-once,
+  view-once gating, failure retention, grid rendering, and the `multiple`
+  attribute on every picker. Verified red if any of those regress.
