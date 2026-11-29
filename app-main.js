@@ -5698,7 +5698,7 @@ async function openViewOnceModal(mediaUrl, mediaType, docId, caption) {
   try {
     blobUrl = await fetchMediaBlobUrl(mediaUrl, { noCache: true });
   } catch (err) {
-    container.innerHTML = '<div class="media-viewer-error"><div style="font-size:32px;">⚠️</div><div>Couldn\'t load this media. Check your connection and try again.</div></div>';
+    container.innerHTML = mediaErrorHtml(mediaUrl, err);
     return;
   }
 
@@ -6481,13 +6481,38 @@ function flashMsgEl(el) {
 // Uploads to Cloudinary. Optional onProgress(percent 0..100, loaded, total)
 // lets callers drive a real progress bar (XHR exposes upload progress events;
 // fetch does not). All other callers pass no callback and behave as before.
+// Cloudinary's free tier BLOCKS DELIVERY of certain extensions with HTTP 401
+// ("Untrusted File Access") even though the UPLOAD itself succeeds and hands
+// back a URL. A chat then shows a file card whose download can never work —
+// it reads as "check your connection" while the network is fine. Uploading
+// those as `<name>.dat` stores them as an opaque blob that delivers normally;
+// the real name still travels on the message, so nothing visible changes.
+// Anything not on the allow-list is stored opaquely rather than guessed at,
+// because a blocked extension is indistinguishable from a working one at
+// upload time.
+const NEXA_SAFE_UPLOAD_EXT = /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|tiff?|svg|mp4|m4v|mov|webm|mkv|avi|mp3|wav|m4a|aac|ogg|oga|opus|flac|amr|docx?|xlsx?|pptx?|odt|ods|odp|epub|jar|txt|csv|json|xml|html?|js|css|py|sql|md|log|srt|vtt|ics|ya?ml)$/i;
+
+function nexaUploadName(file) {
+  const name = String((file && file.name) || "file");
+  if (NEXA_SAFE_UPLOAD_EXT.test(name)) return name;
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  return base + ".dat";
+}
+
 function uploadFile(file, onProgress) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
-    form.append("file", file);
+    const uploadName = nexaUploadName(file);
+    form.append("file", file, uploadName);
     form.append("upload_preset", UPLOAD_PRESET);
+    // `auto` sniffs the CONTENT and routes a PDF to /image/upload regardless of
+    // its extension, where PDF delivery is blocked — so the rename alone is not
+    // enough. An opaque upload has to be pinned to /raw/upload. Renamed files
+    // are always opaque, so the endpoint follows from the same decision.
+    const endpoint = uploadName !== file.name ? "raw" : "auto";
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/auto/upload`);
+    xhr.open("POST", `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${endpoint}/upload`);
     if (typeof onProgress === "function") {
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) onProgress((e.loaded / e.total) * 100, e.loaded, e.total);
@@ -7290,14 +7315,55 @@ async function fetchMediaBlobUrl(url, opts) {
   opts = opts || {};
   if (!url) throw new Error("no url");
   if (!opts.noCache && NEXA_MEDIA_BLOB_CACHE.has(url)) return NEXA_MEDIA_BLOB_CACHE.get(url);
-  const res = await fetch(url, { mode: "cors", credentials: "omit" });
-  if (!res.ok) throw new Error("HTTP " + res.status);
+  // A stalled connection used to hang the spinner forever. One retry covers a
+  // dropped mobile connection without making a real failure feel slow.
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetchWithTimeout(url, { mode: "cors", credentials: "omit" }, 30000);
+      break;
+    } catch (e) {
+      if (attempt >= 1) throw e;
+    }
+  }
+  if (!res.ok) {
+    const err = new Error("HTTP " + res.status);
+    err.status = res.status;
+    throw err;
+  }
   const blob = await res.blob();
   const blobUrl = URL.createObjectURL(blob);
   if (opts.noCache) return blobUrl;
   NEXA_MEDIA_BLOB_CACHE.set(url, blobUrl);
   revokeOldMediaBlobs();
   return blobUrl;
+}
+
+function fetchWithTimeout(url, init, ms) {
+  return new Promise((resolve, reject) => {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      if (ctrl) ctrl.abort();
+      reject(new Error("timeout"));
+    }, ms);
+    const done = (fn, v) => { clearTimeout(timer); fn(v); };
+    fetch(url, ctrl ? Object.assign({}, init, { signal: ctrl.signal }) : init)
+      .then(r => done(resolve, r), e => done(reject, e));
+  });
+}
+
+// The CDN answers 401/403 for a file it will no longer serve. Telling the user
+// to "check your connection" there sends them chasing a problem that is not
+// theirs, so the copy names the real cause.
+function mediaErrorHtml(url, err) {
+  const status = err && err.status;
+  const denied = status === 401 || status === 403 || status === 404;
+  const msg = denied
+    ? "This file is no longer available to download. Ask the sender to send it again."
+    : "Couldn't load this media. Check your connection and try again.";
+  return '<div class="media-viewer-error"><div style="font-size:32px;">⚠️</div><div>' + msg + "</div>" +
+    (status ? '<div class="media-viewer-error-code">HTTP ' + status + "</div>" : "") +
+    '<a class="media-viewer-error-link" href="' + safeMediaUrl(url) + '" target="_blank" rel="noopener noreferrer">Open in new tab</a></div>';
 }
 
 // Incremented on every open so a slow download can't paint over a newer one.
@@ -7347,7 +7413,7 @@ async function openMediaViewer(url, kind, opts) {
     blobUrl = await fetchMediaBlobUrl(url);
   } catch (err) {
     if (myToken !== mediaViewerToken) return;
-    body.innerHTML = '<div class="media-viewer-error"><div style="font-size:32px;">⚠️</div><div>Couldn\'t load this media. Check your connection and try again.</div><a class="media-viewer-error-link" href="' + safeMediaUrl(url) + '" target="_blank" rel="noopener noreferrer">Open in new tab</a></div>';
+    body.innerHTML = mediaErrorHtml(url, err);
     return;
   }
 

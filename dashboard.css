@@ -1732,6 +1732,11 @@ select:focus-visible {
   text-decoration: underline;
   font-weight: 600;
 }
+.media-viewer-error-code {
+  font-size: 12px;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
 @media (prefers-reduced-motion: reduce) {
   .media-viewer-spinner { animation-duration: 1.6s; }
 }

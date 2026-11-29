@@ -2600,3 +2600,45 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   publishes its participant doc, a transient miss does not end the room, a real
   deletion does, the kicked guest clears its own doc, and an unverifiable miss
   leaves the room alone. It fails loudly (5 red) against the pre-fix code.
+
+## Chat file attachments: Cloudinary blocks delivery of some extensions
+- **Symptom:** a sent file card opens to "Couldn't load this media. Check your
+  connection and try again" while the network is fine. It is NOT the user's
+  connection and NOT CORS — Cloudinary's free tier refuses to SERVE certain
+  extensions with **HTTP 401** (`x-cld-error: Untrusted File Access` for raw,
+  `deny or ACL failure` for PDFs) even though the UPLOAD succeeds and returns a
+  URL. The message therefore carries a URL that can never be downloaded.
+- **Measured against the live account** (`doasf3d1u` / `NeuroStack`):
+  - upload OK + delivery **401**: `pdf` `zip` `rar` `7z`
+  - upload rejected outright: `apk` `ipa`
+  - upload OK + delivery **200**: `docx doc xlsx xls pptx ppt odt ods odp epub
+    jar txt csv json xml html js css py sql md log srt vtt ics yaml` + all
+    image/video/audio types.
+- **Fix (two halves, both required):** `nexaUploadName(file)` renames anything
+  not on `NEXA_SAFE_UPLOAD_EXT` to `<name>.dat`, and `uploadFile()` pins a
+  renamed upload to **`/raw/upload`**. The rename ALONE is not enough: `auto`
+  sniffs CONTENT and routes a PDF to `/image/upload` regardless of its
+  extension, where PDF delivery is blocked — verified, `.dat`-named PDF via
+  `auto` still 401s, via `raw` returns 200. The real filename stays on the
+  message (`msg.fileName`), so the chat still shows `report.pdf`; the `.dat` is
+  only how it is stored. Do NOT send a renamed file through `auto`.
+- **Default is opaque.** Anything not explicitly allow-listed becomes `.dat`
+  (delivered as `application/octet-stream` with `Content-Disposition:
+  attachment`), because a blocked extension is indistinguishable from a working
+  one at upload time. When adding a new safe type, verify its delivery status
+  first (`node tests/manual/upload-live-check.js`).
+- Audio must KEEP its extension — the inline voice-note/channel player needs a
+  playable content type, and those all deliver fine.
+- **Error copy is honest now.** `mediaErrorHtml(url, err)` (app-main.js) is
+  shared by `openMediaViewer` and `openViewOnceModal`: a 401/403/404 reads "This
+  file is no longer available to download. Ask the sender to send it again."
+  plus the status code; only a genuine network failure says "Check your
+  connection". `fetchMediaBlobUrl` has a 30s `fetchWithTimeout` + one retry, so
+  a stalled download can no longer hang the spinner forever.
+- Suites: `tests/file-attachments-deliver.test.js` (19, offline — extracts and
+  executes the real `nexaUploadName`/`mediaErrorHtml`, guards the
+  raw/auto pairing) and `tests/manual/upload-live-check.js` (network, runs the
+  real `uploadFile` against Cloudinary and GETs every result).
+- **Proper long-term fix if this bites again:** documents belong in Firebase
+  Storage, not Cloudinary (Storage isn't wired up: no SDK, no `storage.rules`,
+  no config — adding it is a project-level change).
