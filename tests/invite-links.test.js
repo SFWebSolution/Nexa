@@ -934,7 +934,13 @@ console.log("\n8) group/channel instant-open message cache");
   ok("sendPushNotification stamps click_action for the service worker",
     /if \(!data\.click_action\) data\.click_action = notifClickAction\(data\)/.test(app));
   ok("service worker cache name was bumped for this release",
-    /const CACHE_NAME = 'nexa-v16-video-buffering';/.test(read("firebase-messaging-sw.js")));
+    (() => {
+      const m = read("firebase-messaging-sw.js").match(/const CACHE_NAME = 'nexa-v(\d+)-/);
+      // A version FLOOR, not an exact string: every release bumps it, so
+      // pinning the literal would break the suite on each bump while still
+      // catching a revert to an older cache.
+      return !!m && Number(m[1]) >= 17;
+    })());
   ok("router is shared (nexaOpenNotifTarget) + history tap delegates to it",
     /window\.nexaOpenNotifTarget = function \(t\)/.test(app) &&
     /window\.nexaOpenNotifItem = function \(id, index\) \{[\s\S]{0,200}nexaOpenNotifTarget\(it\.target\)/.test(app));
