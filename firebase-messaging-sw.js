@@ -127,7 +127,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v17-share-cards';
+const CACHE_NAME = 'nexa-v18-square-card';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

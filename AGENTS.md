@@ -2699,25 +2699,34 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `index.html`, `join.html`, `signup.html`, `login.html`, `watch.html`,
   `dashboard.html`. Before this, **`join.html` had ZERO og tags** — and that is
   THE link people paste into WhatsApp, so invites previewed as a bare URL.
+- **The card is SQUARE (1200x1200), not the usual 1.91:1 banner.** These links
+  are posted to **WhatsApp Status**, which is a square/tall canvas. A 1.91:1
+  card renders there as a thin strip — the logo measured only ~70px on a phone.
+  The square, logo-dominant layout renders the mark at ~140px. Do NOT switch
+  back to a 1200x630 banner because "that is the OG standard" — it looks small
+  exactly where this app is shared. The composition is centre-weighted so the
+  1.91:1 crops used by Facebook/X still contain the whole logo mark.
+- **The card is a JPEG (`social-preview.jpg`), not a PNG.** A dark gradient is
+  pathological for PNG: the same square card was **296 KB as PNG** (right at
+  WhatsApp's ~300 KB preview budget) versus **57 KB as JPEG q90**, and JPEG
+  measured *closer* to the source than any 256-colour PNG quantisation
+  (rmse 3.19 vs 4.17). Do not "improve" it back to PNG.
 - **Crawlers do NOT run JavaScript.** WhatsApp/Facebook/Telegram/X/iMessage fetch
   the raw HTML only, so a runtime `document.title` or a JS-injected `<meta>` is
   invisible to them. Keep the tags in `<head>` in the markup.
-- **`social-preview.png` must stay under ~300 KB** (currently ~100 KB, 1200x630).
-  The old card was **1.7 MB**, which is heavy enough that some clients skip the
-  image entirely. It is a PNG at 1.91:1; `og:image:width`/`height` MUST match the
-  real file or clients reserve the wrong box.
+- **`og:image:width`/`height` MUST match the real file** (1200x1200) or clients
+  reserve the wrong box. `og:image:type` is `image/jpeg`.
 - Regenerate with `python3 scripts/make-social-preview.py` (needs Pillow; it
-  fetches the real Sora / Plus Jakarta Sans fonts so the card matches the brand).
-  Then bump `?v=N` on the og:image URL in `scripts/inject-og-tags.py` and re-run
-  the injector — a cached image will otherwise keep showing the old card.
-- **Composition is centre-weighted on purpose.** WhatsApp's status preview is
-  nearly square, X is 1.91:1, Slack shows a small square thumbnail. Everything
-  (logo, wordmark, tagline, accent bar) lives inside a ~60%-width centre safe
-  zone so no client's crop clips it. Do NOT move elements toward the edges.
+  fetches the real Sora font so the card matches the brand). Then bump `?v=N` on
+  the og:image URL in `scripts/inject-og-tags.py` and re-run the injector — a
+  cached image will otherwise keep showing the old card.
+- **WhatsApp caches link previews per URL for days.** After deploying a card
+  change, re-testing the SAME url can show the OLD preview. Use the Facebook
+  Sharing Debugger to force a re-scrape, or append a throwaway query param.
 - When bumping the image, also bump `CACHE_NAME` in `firebase-messaging-sw.js`
   (repo convention). `tests/invite-links.test.js` asserts a version FLOOR
   (`>= 17`), not the exact string, so future bumps don't break the suite.
-- Guarded by `tests/social-preview.test.js` (35 checks): every shareable page has
+- Guarded by `tests/social-preview.test.js` (36 checks): every shareable page has
   the tags, tags are inside `<head>` and not JS-injected, og:image is absolute
-  and points at a file that exists, image is under budget, dimensions match the
-  real file, and the ratio is 1.91:1.
+  and points at a file that exists, image is under budget, declared dimensions
+  match the real file, and the ratio is 1:1.

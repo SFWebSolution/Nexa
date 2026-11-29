@@ -2,14 +2,19 @@
 """
 Generate the social share card (og:image) for Nexa.
 
-Why this exists: WhatsApp, Telegram, Facebook, iMessage and Slack all build a
-link preview from og:image. The card has to survive very different crops --
-a WhatsApp status preview is nearly square, Twitter/X uses 1.91:1, Slack shows
-a small square thumbnail -- so every element sits inside a CENTER SAFE ZONE.
-Anything near the edges gets cropped by at least one of those clients.
+Why SQUARE: this link gets posted to WhatsApp Status, which is a tall/square
+canvas. A 1.91:1 landscape banner renders there as a thin strip with a tiny
+logo -- the mark was only ~70px on a phone. A 1:1, logo-dominant card renders
+large in Status, in WhatsApp chat, and as a Slack/iMessage thumbnail.
 
-Output: social-preview.png, 1200x630, kept under WhatsApp's ~300 KB preview
-budget (the previous 1.7 MB PNG was too heavy for some clients to fetch).
+The composition stays inside a centre band so the 1.91:1 crops used by Facebook
+and X still show the whole logo mark (the logo art has ~20% built-in padding,
+so a small trim of the tile never touches the mark itself).
+
+Output: social-preview.jpg, 1200x1200, ~57 KB. JPEG rather than PNG because a
+dark gradient is pathological for PNG: the same card was 296 KB as PNG (over
+WhatsApp's ~300 KB preview budget) versus 57 KB as JPEG q90, and JPEG measured
+CLOSER to the source than any 256-colour PNG quantisation.
 
 Usage: python3 scripts/make-social-preview.py
 Requires: Pillow. Brand fonts are fetched to /tmp on first run.
@@ -21,10 +26,10 @@ import sys
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "social-preview.png")
+OUT = os.path.join(ROOT, "social-preview.jpg")
 LOGO = os.path.join(ROOT, "icon-512.png")
 
-W, H = 1200, 630
+W, H = 1200, 1200
 FONT_DIR = "/tmp/nexafonts"
 
 BG_TOP = (8, 14, 32)
@@ -32,21 +37,16 @@ BG_BOTTOM = (3, 6, 18)
 ACCENT = (29, 107, 243)
 ACCENT_2 = (0, 170, 235)
 INK = (255, 255, 255)
-INK_DIM = (170, 187, 212)
 
-# Nothing outside this box survives every client's crop.
-SAFE_W = int(W * 0.60)
+SAFE_W = int(W * 0.62)
 
 FONTS = {
     "name": ("Sora_wght_800.ttf", "Sora:wght@800"),
-    "tag": ("Plus_Jakarta_Sans_wght_700.ttf", "Plus+Jakarta+Sans:wght@700"),
-    "sub": ("Plus_Jakarta_Sans_wght_500.ttf", "Plus+Jakarta+Sans:wght@500"),
 }
 FALLBACK = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
 def fetch_fonts():
-    """Fetch the app's real fonts so the card matches the brand."""
     os.makedirs(FONT_DIR, exist_ok=True)
     ua = "Mozilla/5.0 (X11; Linux x86_64)"
     for fname, family in FONTS.values():
@@ -80,7 +80,6 @@ def load_font(key, size):
 
 
 def gradient(size, top, bottom):
-    """Vertical gradient: build a 1px-wide strip, then scale it up."""
     w, h = size
     strip = Image.new("RGB", (1, h))
     d = ImageDraw.Draw(strip)
@@ -91,7 +90,6 @@ def gradient(size, top, bottom):
 
 
 def radial_glow(size, center, radius, color, strength=100):
-    """Soft accent bloom, used behind the logo."""
     layer = Image.new("RGB", size, (0, 0, 0))
     d = ImageDraw.Draw(layer)
     steps = 44
@@ -105,7 +103,6 @@ def radial_glow(size, center, radius, color, strength=100):
 
 
 def rounded_logo(path, size, radius_ratio=0.225):
-    """Logo with rounded corners and a subtle rim, transparent outside."""
     src = Image.open(path).convert("RGBA").resize((size, size), Image.LANCZOS)
     radius = int(size * radius_ratio)
     mask = Image.new("L", (size, size), 0)
@@ -116,12 +113,11 @@ def rounded_logo(path, size, radius_ratio=0.225):
     rim = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     ImageDraw.Draw(rim).rounded_rectangle(
         [0, 0, size - 1, size - 1], radius=radius,
-        outline=(255, 255, 255, 92), width=max(2, size // 140))
+        outline=(255, 255, 255, 96), width=max(2, size // 140))
     return Image.alpha_composite(out, rim)
 
 
 def draw_centered(draw, text, y, fnt, fill, max_width):
-    """Centre text horizontally, shrinking the size until it fits."""
     size = fnt.size
     while size > 12:
         f = ImageFont.truetype(fnt.path, size)
@@ -135,40 +131,32 @@ def draw_centered(draw, text, y, fnt, fill, max_width):
 
 
 def main():
-    print("Nexa social preview")
+    print("Nexa social preview (square)")
     fetch_fonts()
 
     img = gradient((W, H), BG_TOP, BG_BOTTOM)
-
-    # Accent bloom behind the logo. Screen-blend so it glows without greying
-    # the dark background.
-    glow = radial_glow((W, H), (W // 2, 214), 400, ACCENT_2, 118)
+    glow = radial_glow((W, H), (W // 2, 495), 470, ACCENT_2, 120)
     img = ImageChops.screen(img, glow)
-
     draw = ImageDraw.Draw(img)
 
-    logo_size = 204
+    # The logo dominates -- that is the point of the square layout.
+    logo_size = 560
+    logo_y = 215
     logo = rounded_logo(LOGO, logo_size)
-    logo_y = 126
     img.paste(logo, ((W - logo_size) // 2, logo_y), logo)
     draw = ImageDraw.Draw(img)
 
-    name_font = load_font("name", 86)
-    name_y = logo_y + logo_size + 26
+    name_font = load_font("name", 112)
+    name_y = logo_y + logo_size + 40
     name_h = draw_centered(draw, "Nexa", name_y, name_font, INK, SAFE_W)
 
-    tag_font = load_font("tag", 30)
-    tag_y = name_y + name_h + 18
-    draw_centered(draw, "Chat  \u00b7  Moments  \u00b7  Live", tag_y, tag_font, INK_DIM, SAFE_W)
+    bar_w, bar_h = 130, 8
+    bar_y = name_y + name_h + 34
+    draw.rounded_rectangle(
+        [(W - bar_w) // 2, bar_y, (W + bar_w) // 2, bar_y + bar_h],
+        radius=bar_h // 2, fill=ACCENT)
 
-    bar_w, bar_h = 118, 6
-    bar_y = tag_y + 44
-    if bar_y + bar_h < H * 0.92:
-        draw.rounded_rectangle(
-            [(W - bar_w) // 2, bar_y, (W + bar_w) // 2, bar_y + bar_h],
-            radius=bar_h // 2, fill=ACCENT)
-
-    img.save(OUT, "PNG", optimize=True)
+    img.save(OUT, "JPEG", quality=90, optimize=True, progressive=True)
     kb = os.path.getsize(OUT) / 1024
     print("  wrote %s (%dx%d, %.0f KB)" % (OUT, W, H, kb))
     if kb > 300:

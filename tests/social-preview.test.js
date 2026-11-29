@@ -37,16 +37,33 @@ function meta(html, attr, key) {
 // Pages a user can plausibly share into a chat.
 const SHAREABLE = ["index.html", "join.html", "signup.html", "login.html", "watch.html"];
 
-// --- PNG header parsing (no dependencies) ---------------------------------
-function pngInfo(file) {
+// --- image header parsing (no dependencies) --------------------------------
+function imageInfo(file) {
   const buf = fs.readFileSync(path.join(ROOT, file));
   const isPng = buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  assert(isPng, file + " is not a PNG");
-  return {
-    width: buf.readUInt32BE(16),
-    height: buf.readUInt32BE(20),
-    bytes: buf.length
-  };
+  if (isPng) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), bytes: buf.length, kind: "png" };
+  }
+  // JPEG: walk the segment markers to the SOF frame header.
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8;
+  assert(isJpeg, file + " is neither PNG nor JPEG");
+  let off = 2;
+  while (off < buf.length) {
+    if (buf[off] !== 0xff) { off++; continue; }
+    const marker = buf[off + 1];
+    const len = buf.readUInt16BE(off + 2);
+    // SOF0..SOF15, excluding DHT(c4) DAC(cc) and RSTn
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xcc) {
+      return {
+        width: buf.readUInt16BE(off + 7),
+        height: buf.readUInt16BE(off + 5),
+        bytes: buf.length,
+        kind: "jpeg"
+      };
+    }
+    off += 2 + len;
+  }
+  throw new Error("no SOF marker in " + file);
 }
 
 console.log("Social share cards\n");
@@ -85,32 +102,35 @@ SHAREABLE.forEach((page) => {
 });
 
 // --- the image itself ------------------------------------------------------
-t("the preview image exists and is a PNG", () => {
-  assert(fs.existsSync(path.join(ROOT, "social-preview.png")), "social-preview.png missing");
-  pngInfo("social-preview.png");
+t("the preview image exists and decodes", () => {
+  assert(fs.existsSync(path.join(ROOT, "social-preview.jpg")), "social-preview.jpg missing");
+  imageInfo("social-preview.jpg");
 });
 
 t("the preview image is light enough for WhatsApp to fetch", () => {
   // WhatsApp's scraper is known to skip heavy images; ~300 KB is the budget.
-  const info = pngInfo("social-preview.png");
+  const info = imageInfo("social-preview.jpg");
   const kb = info.bytes / 1024;
-  assert(kb < 300, `social-preview.png is ${kb.toFixed(0)} KB, over the ~300 KB budget`);
-  assert(kb > 8, `social-preview.png is only ${kb.toFixed(0)} KB — suspiciously small`);
+  assert(kb < 300, `social-preview.jpg is ${kb.toFixed(0)} KB, over the ~300 KB budget`);
+  assert(kb > 8, `social-preview.jpg is only ${kb.toFixed(0)} KB — suspiciously small`);
 });
 
 t("the declared og:image dimensions match the real file", () => {
-  const info = pngInfo("social-preview.png");
+  const info = imageInfo("social-preview.jpg");
   const html = read("index.html");
   eq(Number(meta(html, "property", "og:image:width")), info.width, "og:image:width");
   eq(Number(meta(html, "property", "og:image:height")), info.height, "og:image:height");
 });
 
-t("the preview image is a standard 1.91:1 share ratio", () => {
-  const info = pngInfo("social-preview.png");
+t("the preview image is SQUARE (WhatsApp Status is a square/tall canvas)", () => {
+  // A 1.91:1 banner renders in Status as a thin strip with a ~70px logo.
+  // A square card renders the mark large, which is the whole point.
+  const info = imageInfo("social-preview.jpg");
   const ratio = info.width / info.height;
-  assert(Math.abs(ratio - 1.91) < 0.02,
-    `ratio ${ratio.toFixed(3)} is not 1.91:1 — clients will letterbox or crop it`);
+  assert(Math.abs(ratio - 1.0) < 0.02,
+    `ratio ${ratio.toFixed(3)} is not 1:1 — Status will render it small`);
   assert(info.width >= 1200, `width ${info.width} is below the 1200px recommendation`);
+  assert(info.height >= 1200, `height ${info.height} is below the 1200px recommendation`);
 });
 
 // --- tags must be STATIC, not injected at runtime --------------------------
