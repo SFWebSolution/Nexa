@@ -58,18 +58,22 @@ const appJs = read("app-main.js");
   // together (the test still runs the REAL source, just with its dependency).
   const sandbox = {
     window: { location: { origin: "https://nexa.test", pathname: "/dashboard.html", href: "https://nexa.test/dashboard.html?joinGroup=abc" } },
-    NEXA_SHARE_ORIGIN: "https://nexa-backend-e6pq.onrender.com",
     NEXA_STATIC_ORIGIN: "https://nexa-qydr.onrender.com",
     encodeURIComponent,
   };
   const src = extractConst(appJs, "NEXA_STATIC_ORIGIN") + "\n" +
+              extractConst(appJs, "NEXA_SHARE_PAGE_FILES") + "\n" +
               extractFn(appJs, "nexaSharePageUrl") + "\n" +
               extractFn(appJs, "nexaJoinUrl") + "\n;nexaJoinUrl;";
   const fn = run(src, sandbox);
-  eq("nexaJoinUrl(group) -> per-entity share page", fn("joinGroup", "abc123"),
-     "https://nexa-backend-e6pq.onrender.com/s/group/abc123");
-  eq("nexaJoinUrl(channel) -> per-entity share page", fn("joinChannel", "xy z"),
-     "https://nexa-backend-e6pq.onrender.com/s/channel/xy%20z");
+  // Invite links live on the entity's OWN page (group.html/channel.html), not on
+  // the backend's /s/ route and not on join.html (which is the hand-off page).
+  eq("nexaJoinUrl(group) -> group.html on the app host", fn("joinGroup", "abc123"),
+     "https://nexa-qydr.onrender.com/group.html?id=abc123");
+  eq("nexaJoinUrl(channel) -> channel.html on the app host", fn("joinChannel", "xy z"),
+     "https://nexa-qydr.onrender.com/channel.html?id=xy%20z");
+  ok("invite links never leak the backend host", !/nexa-backend/.test(fn("joinGroup", "a")));
+  ok("invite links never point at join.html", !/join\.html/.test(fn("joinGroup", "a")));
 }
 
 {
@@ -543,9 +547,10 @@ console.log("\n8) group/channel instant-open message cache");
     /serverShares > state\.sharesExact\[v\.id\]/.test(vids));
   ok("share has a clipboard + execCommand fallback",
     /function copyShareFallback\(id, payload\)/.test(vids) && /document\.execCommand\('copy'\)/.test(vids));
-  ok("share link points at the per-video preview card",
-    /const SHARE_CARD_ORIGIN = 'https:\/\/nexa-backend-e6pq\.onrender\.com';/.test(vids) &&
-    /function shareUrlFor\(id\) \{ return SHARE_CARD_ORIGIN \+ '\/s\/video\/' \+ encodeURIComponent\(id\); \}/.test(vids));
+  ok("share link points at video.html on the app host",
+    /const SHARE_PAGE_ORIGIN = 'https:\/\/nexa-qydr\.onrender\.com';/.test(vids) &&
+    /function shareUrlFor\(id\) \{ return SHARE_PAGE_ORIGIN \+ '\/video\.html\?id=' \+ encodeURIComponent\(id\); \}/.test(vids));
+  ok("video share never leaks the backend host", !/nexa-backend-e6pq\.onrender\.com\/s\//.test(vids));
 
   // ── Composer preview: sound + duration ────────────────────────────────────
   ok("composer preview is NOT hard-muted", /nv-composer-preview" id="nvComposerPreview" playsinline loop/.test(vids) &&

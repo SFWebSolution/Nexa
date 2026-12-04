@@ -957,11 +957,11 @@
     } catch (e) {}
   }
 
-  // Share links go to the backend's per-video landing page so the preview card
-  // carries THIS video's thumbnail and caption. watch.html is a static file, so
-  // every video link previewed with the same generic Nexa image.
-  const SHARE_CARD_ORIGIN = 'https://nexa-backend-e6pq.onrender.com';
-  function shareUrlFor(id) { return SHARE_CARD_ORIGIN + '/s/video/' + encodeURIComponent(id); }
+  // Share links go to video.html on the app host. It is a static shell, so the
+  // preview card is injected for crawlers by the backend on that SAME url —
+  // keeping the backend host out of the link people see.
+  const SHARE_PAGE_ORIGIN = 'https://nexa-qydr.onrender.com';
+  function shareUrlFor(id) { return SHARE_PAGE_ORIGIN + '/video.html?id=' + encodeURIComponent(id); }
 
   // The badge label is ROUNDED ("1.2k"), so re-parsing it to do +1 is lossy —
   // that is why repeated shares used to appear to do nothing. Keep the exact
