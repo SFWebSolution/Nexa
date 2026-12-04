@@ -219,6 +219,16 @@ t("a signed-out share link survives sign-in", () => {
   assert(/login\.html\?next=/.test(src), "signed-out visits must preserve the destination");
 });
 
+t("no share path falls back to a bare app URL", () => {
+  const src = read("app-main.js");
+  const fn = src.slice(src.indexOf("async function shareChannelPost"));
+  const body = fn.slice(0, fn.indexOf("\n}"));
+  assert(!/url:\s*window\.location\.href/.test(body),
+    "shareChannelPost must share the channel share page, not window.location.href");
+  assert(/nexaJoinUrl\('joinChannel', selectedChannel\.id\)/.test(body),
+    "shareChannelPost must fall back to the channel share page");
+});
+
 t("the card uses the real brand logo, not a placeholder", () => {
   const src = read("scripts/make-social-preview.py");
   assert(/icon-512\.png/.test(src), "generator must use icon-512.png");

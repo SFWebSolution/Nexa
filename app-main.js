@@ -15313,10 +15313,16 @@ async function shareChannelPost(postId) {
   if (!selectedChannel) return;
   const card = document.getElementById(`post_${postId}`);
   const text = card ? (card.querySelector('.channel-post-text')?.textContent || '').trim() : '';
+  // Share the channel, not window.location.href. A bare dashboard.html URL has
+  // no channel in it: it previews as the generic card and the recipient cannot
+  // find the channel at all. The share page carries the channel card.
+  let url = '';
+  try { url = await getOrCreateChannelInviteLink(); } catch (e) {}
+  if (!url) url = nexaJoinUrl('joinChannel', selectedChannel.id);
   const shareData = {
     title: `${selectedChannel.name} broadcast on Nexa`,
     text: `"${text}" — via ${selectedChannel.name} (${selectedChannel.handle || ''})`,
-    url: window.location.href
+    url
   };
 
   if (navigator.share) {
