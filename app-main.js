@@ -17274,9 +17274,9 @@ function generateInviteCode() {
   return code;
 }
 
-// Invite links land on join.html — a small landing page that previews the
-// group/channel and offers "Open in app" (Android) before continuing into
-// the app. Keeping the code in the URL lets the app resume the join.
+// Invite links land on the backend's /s/group|channel/:code page, which
+// previews the group/channel with a real card and then continues into the app
+// carrying the code, so the join resumes there.
 function nexaJoinUrl(param, code) {
   const kind = param === 'joinChannel' ? 'channel' : 'group';
   return nexaSharePageUrl(kind, code);

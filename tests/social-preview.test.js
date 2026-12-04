@@ -193,6 +193,32 @@ t("the generator script exists so the card can be regenerated", () => {
     "scripts/inject-og-tags.py missing");
 });
 
+// --- shared LINKS resolve to per-entity cards ------------------------------
+// A static page can only ever preview as one generic Nexa card, so a link a
+// user actually shares (profile / group / channel / video) must go through the
+// backend, which varies the og: tags per entity.
+t("share links point at the backend share route, not a static page", () => {
+  const src = read("app-main.js");
+  assert(/function nexaSharePageUrl\(kind, id\)/.test(src), "nexaSharePageUrl missing");
+  assert(/NEXA_SHARE_ORIGIN \+ '\/s\/' \+ kind/.test(src),
+    "nexaSharePageUrl must build /s/<kind>/<id>");
+  // Every share entry point must go through it.
+  assert(/nexaSharePageUrl\(\x27profile\x27/.test(src), "profile share must use a share page");
+  assert(/return nexaSharePageUrl\(kind, code\)/.test(src), "join links must use a share page");
+});
+
+t("video share links use the backend card route", () => {
+  const src = read("nexa-videos.js");
+  assert(/\/s\/video\/\x27 \+ encodeURIComponent\(id\)/.test(src),
+    "video share must point at /s/video/<id>");
+  assert(!/watch\.html\?v=/.test(src), "video share must not fall back to watch.html");
+});
+
+t("a signed-out share link survives sign-in", () => {
+  const src = read("app-main.js");
+  assert(/login\.html\?next=/.test(src), "signed-out visits must preserve the destination");
+});
+
 t("the card uses the real brand logo, not a placeholder", () => {
   const src = read("scripts/make-social-preview.py");
   assert(/icon-512\.png/.test(src), "generator must use icon-512.png");
