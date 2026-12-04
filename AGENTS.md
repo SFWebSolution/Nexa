@@ -2891,3 +2891,33 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - Suite: `node hardening.test.js` (backend, 9 assertions) — the negative cases
   matter most, but it also asserts legitimate deep links
   (`/dashboard.html?video=…`, `/join.html?joinGroup=…`) still pass through.
+
+## Group privacy + push authorization (2026-11)
+- **Group messages and rosters are members-only.** `groups/{id}/messages` read and
+  create require membership, proven by `memberUids` on the group doc OR the
+  caller's own `groups/{id}/members/{uid}` doc (`hasMemberDoc()`). Previously
+  `allow read: if isSignedIn()` meant ANY signed-in user could read every group's
+  messages and member list by querying the subcollection directly, and could post
+  into a group they were not in. Do NOT widen these back to `isSignedIn()`.
+- `members/{uid}` read is members/admins only, PLUS `request.auth.uid == uid` —
+  the client reads its OWN roster doc to answer "am I already in this group?"
+  before joining and to resolve the joined-at cutoff. Removing the own-doc clause
+  breaks the invite/join flow. `hasMemberDoc()` exists for legacy joins that
+  bumped `membersCount` without updating `memberUids`; without it those real
+  members would be locked out of their own group.
+- **Push authorization (`nexa-backend` `push-authz.js`)** — authenticating the
+  push API stopped outsiders, but any legitimate account could still push
+  arbitrary text to any user. `canNotify(db, fromUid, toUid, data)` now requires a
+  real relationship: a `connections` doc (message/reaction/connect/story/call),
+  a shared group, or a channel the sender administers where the recipient
+  actually took part. It runs server-side from Firestore, so a client's
+  `targetUids` list is only a FILTER, never a grant. Unknown flags are treated as
+  a plain message and grant nothing.
+- **Follows are the one exception, and the text is server-authored.** Following is
+  asymmetric and needs no connection, so `isFollow` is proven by the
+  `follows/{follower__following}` doc instead — and `server.js` OVERWRITES
+  title/body for that kind. Never let the client supply follow copy: the
+  exception would otherwise hand back free-form push to anyone who follows you.
+- `GET /api/health` reports `release`; bump `RELEASE` when shipping a behavioural
+  change. Render keeps the previous instance when a deploy fails, so this is how
+  you confirm the new code is actually serving instead of guessing.
