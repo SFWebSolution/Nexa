@@ -2870,3 +2870,24 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   2. `openUserProfile()` short-circuits with `if (isSelfChat()) { openMyProfile(); return; }`
      so the self-chat avatar opens the SAME profile as Settings → Personal Info.
 - Regression suite: `node tests/self-profile.test.js` (10 assertions).
+
+## Notification safety + abuse limits (2026-11)
+- **`click_action` is same-origin-path ONLY, in two places.** The push payload's
+  `click_action` reaches `clients.openWindow()` in `firebase-messaging-sw.js`, so
+  an unchecked value is a notification-phishing primitive: any signed-in user
+  could push a branded "Nexa Security / your account will be locked, tap to
+  verify" notification to another user that opened `https://evil.example`
+  (verified end-to-end with a stubbed FCM). `sanitizeClickAction()` (backend,
+  before `buildFCMPayload`) and `nexaSafePath()` (service worker) both accept
+  only a value starting with a single `/`, and reject `//host`, any `:`, and
+  backslashes. The SW falls back to `/dashboard.html`. Keep BOTH — the backend
+  stops it at the source, the SW is defence-in-depth for any other sender.
+- **Rate limits (`rate-limit.js`, backend).** Per-uid sliding 60s window:
+  `rateLimitPush` 60/min on the two send routes, `rateLimitToken` 20/min on
+  save-token and test-push. Without it one signed-in account could loop the
+  routes to spam every user or drain the FCM quota. In-process (Render is a
+  single instance) with a sweeper so the map cannot grow unbounded. Do NOT put
+  the limiter in front of `requireUser` — the key is `req.authUid`.
+- Suite: `node hardening.test.js` (backend, 9 assertions) — the negative cases
+  matter most, but it also asserts legitimate deep links
+  (`/dashboard.html?video=…`, `/join.html?joinGroup=…`) still pass through.
