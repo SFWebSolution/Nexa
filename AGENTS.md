@@ -2730,3 +2730,61 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   the tags, tags are inside `<head>` and not JS-injected, og:image is absolute
   and points at a file that exists, image is under budget, declared dimensions
   match the real file, and the ratio is 1:1.
+
+## Per-entity share previews (nexa-backend `share-pages.js`) — do NOT regress
+- **Shared links point at the BACKEND, not the static site.** `nexaSharePageUrl(kind, id)`
+  (app-main.js) builds `<BACKEND_URL>/s/<kind>/<id>`; `nexaShareProfile`, `nexaJoinUrl`
+  (group/channel invite links) and `shareUrlFor` (nexa-videos.js) all go through it.
+  A static host serves the SAME file to every visitor and crawlers do not run JS, so
+  every link shared from `dashboard.html`/`join.html` previewed with one identical
+  generic Nexa card. Do NOT point a share URL back at a static page.
+- **`nexa-backend/share-pages.js`** serves `GET /s/:kind/:id` (landing page + og tags)
+  and `GET /s/:kind/:id/image.png` (1200x1200 card). `kind` = profile | group |
+  channel | video. Groups/channels resolve by `inviteCode` first then doc id, so new
+  share links AND legacy in-chat invite cards both work. Mounted inside try/catch
+  after `/api/health` so a failure there can never stop the push routes.
+- **`og:url` / `og:image` are built from the request's own host**
+  (`x-forwarded-proto` + `Host`), NOT `APP_ORIGIN`. Using the static origin pointed
+  crawlers at a `/s/` URL that 404s there, so no card ever rendered — the module
+  looked fine locally and silently produced nothing in production.
+- **The card is SQUARE (1200x1200) on purpose.** WhatsApp Status renders a 1.91:1
+  banner as a thin strip. `sharp` is an OPTIONAL dependency, required lazily, so a
+  failed native build degrades to an SVG card instead of breaking the server —
+  but SVG cards are NOT rendered by WhatsApp, so `GET /api/health` reports
+  `shareCards: raster | svg-fallback | disabled`. Check that field first when
+  "previews are broken".
+- **Never emit an image URL we would not fetch.** `avatarUrl` comes from a
+  user-writable doc; both the og:image fetch (`isFetchableUrl`) and the landing
+  page `src` (`safeImg`) go through the same http(s)-and-not-private-host check.
+- **Private videos get no card.** `videos` docs carry `visibility`; a non-public
+  one resolves to null (404). A video with no thumbnail renders a play glyph, not
+  caption initials.
+- **A signed-out visitor keeps the destination.** `auth.onAuthStateChanged`'s
+  no-user branch forwards `profile` / `joinGroup` / `joinChannel` / `video` into
+  `login.html?next=…`, which `login.html`/`signup.html` honour (same-origin only).
+- `shareChannelPost` shares the channel invite link — do NOT let it fall back to
+  `window.location.href`, which has no channel in it.
+- Tests: `node share-pages.test.js` in nexa-backend (30 assertions, stubbed admin,
+  no network) and `tests/social-preview.test.js` in the web repo (40) assert the
+  routing invariants. Both are mutation-checked.
+
+## Voice-note recording indicator (rides on typing/{uid})
+- `setRecordingPresence(true/false)` writes `{recording, recordingAt, recordingTo,
+  recordingGroup}` onto the SAME `typing/{uid}` doc as the typing indicator — no new
+  collection, no rules change, no extra listener, no extra reads (matters on Spark).
+  One write on the idle→recording transition, one on stop; never per-frame.
+- **A freshness gate is required.** A recorder killed mid-capture (mic revoked, tab
+  killed, phone call) never writes `recording:false`, so `recordingIsFresh()` drops
+  anything older than `RECORDING_STALE_MS` (20s, refreshed every 5s). Same staleness
+  model as presence: never trust a bare boolean.
+- The 1:1 indicator rides `listenTyping()` (peer's own typing doc); groups use
+  `listenGroupTyping(groupId)` scoped to `memberUids`. The bar is the existing
+  `#typingBar`; `.typing-bar.recording` + `.vn-rec*` CSS drive the pink waveform.
+
+## Desktop/laptop layout (dashboard.css, >=1024px only)
+- Bubbles cap at 520px inside a ~1580px chat area on a 1920px screen, so "me" hugged
+  the far right and "them" the far left with ~1000px of dead space. The conversation
+  is centred into a 1040px (1180px at >=1600px) column via symmetric `padding-inline:
+  max(22px, calc((100% - var(--desk-col)) / 2))` on `.messages`/`.input-area`/
+  `.typing-bar`/`.chat-header`. All rules are inside `@media (min-width: 1024px)`,
+  so phones are untouched (verified: 390px keeps 22px padding, 298px bubble).
