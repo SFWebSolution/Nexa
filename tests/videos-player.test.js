@@ -295,8 +295,8 @@ setTimeout(() => {
   const shareBtn = card1b.querySelector('[data-act="share"]');
   feed.dispatch("click", { target: shareBtn, clientX: 350 });
   setTimeout(() => {
-    ok("share uses the watch.html landing link", /\/watch\.html\?v=v1$/.test(sharedUrl || ""));
-    ok("share link points at the canonical host", /^https:\/\/nexa-qydr\.onrender\.com\//.test(sharedUrl || ""));
+    ok("share uses the per-video preview card", /\/s\/video\/v1$/.test(sharedUrl || ""));
+    ok("share link points at the share-card host", /^https:\/\/nexa-backend-e6pq\.onrender\.com\//.test(sharedUrl || ""));
 
     // ── 6. composer preview must not keep playing after leaving ──────────────
     let revoked = 0;

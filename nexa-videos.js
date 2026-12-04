@@ -40,9 +40,6 @@
   const MAX_VIDEO_MS = MAX_VIDEO_MIN * 60 * 1000;
   const MAX_VIDEO_MB = 100;
   const MAX_VIDEO_BYTES = MAX_VIDEO_MB * 1024 * 1024;
-  // Public share links must resolve from ANY device (not just the one that
-  // shared), so they point at the canonical web host rather than this origin.
-  const SHARE_ORIGIN = 'https://nexa-qydr.onrender.com';
   const SEEK_STEP = 10; // seconds moved by a double-tap on the left/right zone
 
   const state = {
@@ -960,9 +957,11 @@
     } catch (e) {}
   }
 
-  // The share link points at the watch.html landing (canonical host) so it
-  // opens the ACTUAL video on another device — not the app's home screen.
-  function shareUrlFor(id) { return SHARE_ORIGIN + '/watch.html?v=' + encodeURIComponent(id); }
+  // Share links go to the backend's per-video landing page so the preview card
+  // carries THIS video's thumbnail and caption. watch.html is a static file, so
+  // every video link previewed with the same generic Nexa image.
+  const SHARE_CARD_ORIGIN = 'https://nexa-backend-e6pq.onrender.com';
+  function shareUrlFor(id) { return SHARE_CARD_ORIGIN + '/s/video/' + encodeURIComponent(id); }
 
   // The badge label is ROUNDED ("1.2k"), so re-parsing it to do +1 is lossy —
   // that is why repeated shares used to appear to do nothing. Keep the exact

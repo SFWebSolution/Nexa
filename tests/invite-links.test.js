@@ -54,10 +54,22 @@ console.log("\n1) join.html / dashboard invite URL + preview helpers");
 const appJs = read("app-main.js");
 
 {
-  const sandbox = { window: { location: { origin: "https://nexa.test", pathname: "/dashboard.html", href: "https://nexa.test/dashboard.html?joinGroup=abc" } } };
-  const fn = run(extractFn(appJs, "nexaJoinUrl") + "\n;nexaJoinUrl;", sandbox);
-  eq("nexaJoinUrl(group) uses join.html", fn("joinGroup", "abc123"), "https://nexa.test/join.html?joinGroup=abc123");
-  eq("nexaJoinUrl(channel) uses join.html", fn("joinChannel", "xy z"), "https://nexa.test/join.html?joinChannel=xy%20z");
+  // nexaJoinUrl now delegates to nexaSharePageUrl, so both must be evaluated
+  // together (the test still runs the REAL source, just with its dependency).
+  const sandbox = {
+    window: { location: { origin: "https://nexa.test", pathname: "/dashboard.html", href: "https://nexa.test/dashboard.html?joinGroup=abc" } },
+    NEXA_SHARE_ORIGIN: "https://nexa-backend-e6pq.onrender.com",
+    NEXA_STATIC_ORIGIN: "https://nexa-qydr.onrender.com",
+    encodeURIComponent,
+  };
+  const src = extractConst(appJs, "NEXA_STATIC_ORIGIN") + "\n" +
+              extractFn(appJs, "nexaSharePageUrl") + "\n" +
+              extractFn(appJs, "nexaJoinUrl") + "\n;nexaJoinUrl;";
+  const fn = run(src, sandbox);
+  eq("nexaJoinUrl(group) -> per-entity share page", fn("joinGroup", "abc123"),
+     "https://nexa-backend-e6pq.onrender.com/s/group/abc123");
+  eq("nexaJoinUrl(channel) -> per-entity share page", fn("joinChannel", "xy z"),
+     "https://nexa-backend-e6pq.onrender.com/s/channel/xy%20z");
 }
 
 {
@@ -531,9 +543,9 @@ console.log("\n8) group/channel instant-open message cache");
     /serverShares > state\.sharesExact\[v\.id\]/.test(vids));
   ok("share has a clipboard + execCommand fallback",
     /function copyShareFallback\(id, payload\)/.test(vids) && /document\.execCommand\('copy'\)/.test(vids));
-  ok("share link points at the watch.html landing on the canonical host",
-    /const SHARE_ORIGIN = 'https:\/\/nexa-qydr\.onrender\.com';/.test(vids) &&
-    /function shareUrlFor\(id\) \{ return SHARE_ORIGIN \+ '\/watch\.html\?v=' \+ encodeURIComponent\(id\); \}/.test(vids));
+  ok("share link points at the per-video preview card",
+    /const SHARE_CARD_ORIGIN = 'https:\/\/nexa-backend-e6pq\.onrender\.com';/.test(vids) &&
+    /function shareUrlFor\(id\) \{ return SHARE_CARD_ORIGIN \+ '\/s\/video\/' \+ encodeURIComponent\(id\); \}/.test(vids));
 
   // ── Composer preview: sound + duration ────────────────────────────────────
   ok("composer preview is NOT hard-muted", /nv-composer-preview" id="nvComposerPreview" playsinline loop/.test(vids) &&
@@ -806,7 +818,8 @@ console.log("\n8) group/channel instant-open message cache");
   ok("edit profile saves bio/link/cover (merge, owner doc)", /async function saveEditProfile\(/.test(app) && /bio: bio, link: link, coverUrl/.test(app));
   ok("profile deep link handler exists", /async function checkProfileUrlParam\(/.test(app) && /params.get\('profile'\)/.test(app));
   ok("boot starts the follows listener + profile deep link", /startFollowsListener\(\);/.test(app) && /checkProfileUrlParam\(\);/.test(app));
-  ok("profile share builds a ?profile= link", /function nexaShareProfile\(/.test(app) && /\?profile=/.test(app));
+  ok("profile share builds a per-profile preview-card link",
+    /function nexaShareProfile\(/.test(app) && /nexaSharePageUrl\('profile'/.test(app));
 
   ok("old profile modal now delegates to the full page", /function openUserProfile\(\)[\s\S]{0,300}nexaProfileShow\(selectedUser\)/.test(app));
   ok("header profile button delegates to the full page", /function openMyProfile\(\)[\s\S]{0,200}nexaProfileOpen\(currentUser.uid\)/.test(app));

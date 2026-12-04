@@ -15531,3 +15531,87 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
   flex-direction: column;
   gap: 2px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════ */
+/* VOICE-NOTE RECORDING INDICATOR (rides on the typing bar) */
+/* ═══════════════════════════════════════════════════════════════════════════ */
+.typing-bar.recording {
+  color: #ff5c7a;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.vn-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 14px;
+}
+
+.vn-rec-bar {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: #ff5c7a;
+  height: 5px;
+  animation: vnRecPulse 1.05s ease-in-out infinite;
+}
+
+.vn-rec-bar:nth-child(2) { animation-delay: .15s; }
+.vn-rec-bar:nth-child(3) { animation-delay: .3s; }
+.vn-rec-bar:nth-child(4) { animation-delay: .45s; }
+
+@keyframes vnRecPulse {
+  0%, 100% { height: 5px;  opacity: .75; }
+  50%      { height: 14px; opacity: 1; }
+}
+
+.vn-rec-label { letter-spacing: .01em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vn-rec-bar { animation: none; height: 9px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════ */
+/* DESKTOP / LAPTOP LAYOUT                                                    */
+/* On a 1920px screen the chat area is ~1580px wide, but bubbles cap at 520px, */
+/* so "me" hugged the far right and "them" the far left with ~1000px of dead   */
+/* space between. Everything below centres the conversation into a readable    */
+/* column, the way desktop messengers do. Phones are untouched (all rules are  */
+/* inside the >=1024px query).                                                 */
+/* ═══════════════════════════════════════════════════════════════════════════ */
+@media (min-width: 1024px) {
+  :root { --desk-col: 1040px; }
+
+  /* Symmetric inline padding = a centred column without touching the DOM.
+     max() keeps a sane gutter on screens narrower than the column. */
+  .messages,
+  .input-area,
+  .typing-bar,
+  .chat-header {
+    padding-inline: max(22px, calc((100% - var(--desk-col)) / 2));
+  }
+
+  /* A 520px bubble inside a 1040px column still leaves a long gap, so give the
+     column its own measure and let bubbles use more of it. */
+  .msg { max-width: min(72%, 620px); }
+
+  /* Media reads as the point of the message on a big screen, not a thumbnail. */
+  .msg .media-container img,
+  .msg .media-container video,
+  .msg .media-video-poster {
+    max-height: 460px;
+  }
+
+  /* Media viewer: use the screen. 86vh on a laptop wastes the horizontal. */
+  .media-viewer-body { max-width: min(1600px, 96vw); max-height: 92vh; }
+  .media-viewer-body img,
+  .media-viewer-body video { max-height: 90vh; }
+}
+
+/* Wider still: the sidebar gets room to breathe and the column grows a little. */
+@media (min-width: 1600px) {
+  .sidebar { width: 380px; min-width: 380px; }
+  :root { --desk-col: 1180px; }
+  .msg { max-width: min(70%, 680px); }
+}

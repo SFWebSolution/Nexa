@@ -22,6 +22,21 @@ const BACKEND_URL = window.location.hostname === "localhost" || window.location.
   ? "http://localhost:3000"
   : "https://nexa-backend-e6pq.onrender.com";
 
+/* Share links point at the BACKEND's /s/:kind/:id landing page, not at
+   dashboard.html or join.html. Those two are static files, so every one of
+   them previewed with the same generic Nexa card — a crawler can't run JS and
+   a static host can't serve a different image per link. The backend resolves
+   the entity and serves per-profile/channel/group/video og: tags plus a
+   generated card. NEXA_SHARE_ORIGIN is the fallback for anything that must
+   never 404 (e.g. if the backend is asleep, the static page still works). */
+const NEXA_SHARE_ORIGIN = BACKEND_URL;
+const NEXA_STATIC_ORIGIN = "https://nexa-qydr.onrender.com";
+
+function nexaSharePageUrl(kind, id) {
+  if (!id) return NEXA_STATIC_ORIGIN + '/';
+  return NEXA_SHARE_ORIGIN + '/s/' + kind + '/' + encodeURIComponent(id);
+}
+
 let selectedMusicData = null;
 let musicDuration = 30;
 let statusTab = 'image';
@@ -628,7 +643,14 @@ auth.onAuthStateChanged(async (user) => {
   if (!user) {
     if (accountStatusUnsub) accountStatusUnsub();
     try { localStorage.removeItem("nexa_signed_in"); } catch (e) {}
-    window.location.href = "login.html";
+    /* Preserve the destination across sign-in. Without this a shared profile /
+       group / channel link bounced a signed-out visitor to a bare login page and
+       the deep link was lost, so the recipient never reached what was shared. */
+    const here = new URLSearchParams(window.location.search);
+    const wanted = ["profile", "joinGroup", "joinChannel", "video"].find(k => here.get(k));
+    window.location.href = wanted
+      ? "login.html?next=" + encodeURIComponent("/dashboard.html?" + wanted + "=" + here.get(wanted))
+      : "login.html";
     return;
   }
 
@@ -4137,6 +4159,7 @@ let unsubMessagesA = null;
 let unsubMessagesB = null;
 let unsubChatPresence = null;
 let unsubTyping = null;
+let unsubGroupTyping = null;
 let unsubDisappearing = null;
 let disappearingSettings = {};
 // getChatKey -> epoch ms when the timer was turned ON for that chat, so already-
@@ -4324,6 +4347,7 @@ function selectChat(user, el) {
   // Typing + presence don't apply to the self-chat — skip those listeners.
   if (isSelfChat()) {
     if (unsubTyping) { unsubTyping(); unsubTyping = null; }
+    if (unsubGroupTyping) { unsubGroupTyping(); unsubGroupTyping = null; }
     if (unsubChatPresence) { unsubChatPresence(); unsubChatPresence = null; }
   } else {
     listenPresence();
@@ -4428,6 +4452,64 @@ function formatLastSeen(ts) {
 let typingTimeout;
 let typingCurrentlyActive = false; // guard: only write typing:true once per typing session
 
+/* ── Voice-note recording presence ──
+   The peer's "recording audio…" line rides on the SAME typing/{uid} doc as the
+   typing indicator, so this costs no new collection, no rules change, no extra
+   listener and no extra reads — which matters on the Spark quota. The flag is a
+   plain boolean on a doc we already subscribe to.
+
+   recordingActive mirrors typingCurrentlyActive: one write on the idle→recording
+   transition, one on stop, never per-frame. */
+let recordingActive = false;
+let recordingHeartbeat = null;
+
+/* A recorder can be torn down without a clean stop (mic revoked, tab killed,
+   phone call interrupting the capture). The peer would then sit on
+   "recording audio…" forever, so the writer refreshes `recordingAt` every 5s
+   and the reader drops anything older than RECORDING_STALE_MS. Same staleness
+   model as presence: trust freshness, never a bare boolean. */
+const RECORDING_STALE_MS = 20000;
+
+function setRecordingPresence(on) {
+  if (!currentUser) return;
+  const peerUid = (selectedUser && currentChatMode === 'direct') ? selectedUser.uid : null;
+  const groupId = (selectedGroup && currentChatMode === 'group') ? selectedGroup.id : null;
+  if (!peerUid && !groupId) return;
+
+  if (on && !recordingActive) {
+    recordingActive = true;
+    clearInterval(recordingHeartbeat);
+    recordingHeartbeat = setInterval(() => {
+      if (!recordingActive) return;
+      db.collection("typing").doc(currentUser.uid)
+        .set({ recordingAt: Date.now() }, { merge: true })
+        .catch(() => {});
+    }, 5000);
+  }
+  if (!on) {
+    recordingActive = false;
+    clearInterval(recordingHeartbeat);
+    recordingHeartbeat = null;
+  }
+  const payload = on
+    ? { recording: true, recordingAt: Date.now(), recordingTo: peerUid || null, recordingGroup: groupId || null, typing: false }
+    : { recording: false, recordingTo: null, recordingGroup: null };
+  db.collection("typing").doc(currentUser.uid).set(payload, { merge: true }).catch(() => {});
+}
+
+/* Clear the flag without touching the UI state machine — used by the send and
+   cancel paths, which already reset the composer themselves. */
+function clearRecordingPresence() {
+  if (!recordingActive) return;
+  recordingActive = false;
+  clearInterval(recordingHeartbeat);
+  recordingHeartbeat = null;
+  if (!currentUser) return;
+  db.collection("typing").doc(currentUser.uid)
+    .set({ recording: false, recordingTo: null, recordingGroup: null }, { merge: true })
+    .catch(() => {});
+}
+
 /* Auto-grow the composer textarea from one line up to ~4, then scroll. Setting
    `style.height = "auto"` first is required to re-measure, but on its own it
    snaps the box back to its CSS height (one line) — so the grow must follow in
@@ -4458,17 +4540,75 @@ document.addEventListener("input", function(e) {
 
 function listenTyping() {
   if (unsubTyping) { unsubTyping(); unsubTyping = null; }
+  if (unsubGroupTyping) { unsubGroupTyping(); unsubGroupTyping = null; }
   if (!selectedUser) return;
   unsubTyping = db.collection("typing").doc(selectedUser.uid).onSnapshot(doc => {
     const bar = document.getElementById("typingBar");
     const d = doc.data();
     if (d?.typing && d.to === currentUser.uid) {
       bar.innerHTML = '<div class="t-dots"><div class="t-dot"></div><div class="t-dot"></div><div class="t-dot"></div></div> typing…';
+      bar.classList.remove("recording");
+    } else if (d?.recording && d.recordingTo === currentUser.uid && recordingIsFresh(d)) {
+      renderRecordingIndicator(bar, false);
     } else {
       bar.innerHTML = "";
+      bar.classList.remove("recording");
     }
   });
 }
+
+/* Group recording presence. Groups have no per-user typing listener (there is
+   no group typing indicator), so this is scoped to the group's own memberUids —
+   the same set the message listener is already gated on, so no new exposure. */
+function listenGroupTyping(groupId) {
+  if (unsubGroupTyping) { unsubGroupTyping(); unsubGroupTyping = null; }
+  if (!groupId || !currentUser) return;
+  const memberUids = (selectedGroup && Array.isArray(selectedGroup.memberUids) && selectedGroup.memberUids.length)
+    ? selectedGroup.memberUids.slice(0, 30)
+    : [currentUser.uid];
+  unsubGroupTyping = db.collection("typing")
+    .where("recordingGroup", "==", groupId)
+    .where("recording", "==", true)
+    .onSnapshot(snap => {
+      const bar = document.getElementById("typingBar");
+      if (!bar) return;
+      const speakers = [];
+      snap.forEach(doc => {
+        const d = doc.data() || {};
+        if (doc.id === currentUser.uid) return;
+        if (memberUids.indexOf(doc.id) === -1) return;
+        if (!recordingIsFresh(d)) return;
+        const u = (allUsersData || []).find(x => x && x.uid === doc.id);
+        speakers.push((u && (u.displayName || u.username)) || "Someone");
+      });
+      if (speakers.length) renderRecordingIndicator(bar, true, speakers);
+      else { bar.innerHTML = ""; bar.classList.remove("recording"); }
+    }, err => { console.warn("group recording listener", err); });
+}
+
+/* Freshness gate: a recorder killed mid-capture never writes recording:false,
+   so a bare boolean would strand the peer on "recording audio…" forever. */
+function recordingIsFresh(d) {
+  const at = d && (d.recordingAt || 0);
+  return !!at && (Date.now() - at) < RECORDING_STALE_MS;
+}
+
+function renderRecordingIndicator(bar, isGroup, speakers) {
+  if (!bar) return;
+  bar.classList.add("recording");
+  const who = isGroup
+    ? (speakers && speakers.length === 1
+        ? escapeHtml(speakers[0]) + " is recording"
+        : (speakers && speakers.length) + " people are recording")
+    : "recording audio";
+  bar.innerHTML =
+    '<span class="vn-rec" aria-hidden="true">' +
+      '<span class="vn-rec-bar"></span><span class="vn-rec-bar"></span>' +
+      '<span class="vn-rec-bar"></span><span class="vn-rec-bar"></span>' +
+    '</span>' +
+    '<span class="vn-rec-label">' + who + '\u2026</span>';
+}
+
 
 function loadUnreadCounts() {
   // Scope the listener to UNREAD messages only (.where("read","==",false)).
@@ -7303,6 +7443,7 @@ async function startRec(e) {
     // 250ms timeslice keeps partial audio if the recorder is cut off.
     mediaRecorder.start(250);
     isRecording = true;
+    setRecordingPresence(true);
     recStart = Date.now();
     recStoppedAt = 0;
     recDuration = 0;
@@ -7328,6 +7469,7 @@ function stopRec() {
   clearInterval(recTimer);
   isRecording = false;
   recStarting = false;
+  clearRecordingPresence();
   if (mediaRecorder && mediaRecorder.state === "recording") {
     mediaRecorder.stop();
     if (mediaRecorder.stream) mediaRecorder.stream.getTracks().forEach(t => t.stop());
@@ -7481,6 +7623,7 @@ function cancelVoice() {
   }
   isRecording = false;
   recStarting = false;
+  clearRecordingPresence();
   recordingBlob = null;
   pendingVoiceBlob = null;
   audioChunks = [];
@@ -10177,7 +10320,7 @@ async function _nexaBumpFollowCounts(otherUid, myUid, followerDelta, followingDe
 function nexaShareProfile(uid) {
   const u = (allUsersData || []).find(x => x && x.uid === uid) || {};
   const handle = u.username ? '@' + u.username : (u.displayName || 'me');
-  const url = location.origin + '/dashboard.html?profile=' + encodeURIComponent(u.username || uid);
+  const url = nexaSharePageUrl('profile', u.username || uid);
   const text = handle + ' on Nexa — ' + url;
   if (navigator.share) {
     navigator.share({ title: 'Nexa', text: text, url: url }).catch(() => {});
@@ -13125,12 +13268,14 @@ function selectGroupChat(group) {
   if (unsubMessagesA) { unsubMessagesA(); unsubMessagesA = null; }
   if (unsubMessagesB) { unsubMessagesB(); unsubMessagesB = null; }
   if (unsubTyping) { unsubTyping(); unsubTyping = null; }
+  if (unsubGroupTyping) { unsubGroupTyping(); unsubGroupTyping = null; }
   if (unsubChatPresence) { unsubChatPresence(); unsubChatPresence = null; }
   if (unsubGroupMessages) { unsubGroupMessages(); unsubGroupMessages = null; }
   if (unsubChannelPosts) { unsubChannelPosts(); unsubChannelPosts = null; }
 
   currentChatMode = 'group';
   selectedGroup = group;
+  listenGroupTyping(group && group.id);
   selectedUser = null;
   selectedChannel = null;
   pendingMentionUids = new Set();
@@ -14787,6 +14932,7 @@ function selectChannelFeed(channel) {
   if (unsubMessagesA) { unsubMessagesA(); unsubMessagesA = null; }
   if (unsubMessagesB) { unsubMessagesB(); unsubMessagesB = null; }
   if (unsubTyping) { unsubTyping(); unsubTyping = null; }
+  if (unsubGroupTyping) { unsubGroupTyping(); unsubGroupTyping = null; }
   if (unsubChatPresence) { unsubChatPresence(); unsubChatPresence = null; }
   if (unsubGroupMessages) { unsubGroupMessages(); unsubGroupMessages = null; }
   if (unsubChannelPosts) { unsubChannelPosts(); unsubChannelPosts = null; }
@@ -17132,7 +17278,8 @@ function generateInviteCode() {
 // group/channel and offers "Open in app" (Android) before continuing into
 // the app. Keeping the code in the URL lets the app resume the join.
 function nexaJoinUrl(param, code) {
-  return `${window.location.origin}/join.html?${param}=${encodeURIComponent(code)}`;
+  const kind = param === 'joinChannel' ? 'channel' : 'group';
+  return nexaSharePageUrl(kind, code);
 }
 
 async function getOrCreateGroupInviteLink() {
