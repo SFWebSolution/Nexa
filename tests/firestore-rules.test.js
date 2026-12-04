@@ -101,7 +101,16 @@ function evaluate(cond, ctx) {
     isParty: (d) => ctx.auth != null && (ctx.auth.uid === d.from || ctx.auth.uid === d.to),
     isCallParty: (d) => ctx.auth != null && (ctx.auth.uid === d.from || ctx.auth.uid === d.to),
     validPair: () => true,
+    // `exists(/databases/$(database)/documents/groups/$(groupId)/members/$(uid))`
+    // is Firestore path syntax, not JS. The harness models it as "does this
+    // user have a roster doc for the group being tested?".
+    hasMemberDoc: () => ctx.auth != null && !!ctx.memberDoc,
   };
+
+  // Firestore path literals are not valid JS; collapse the whole exists(...)
+  // to the modelled helper BEFORE anything else touches the source.
+  src = src.replace(/exists\s*\([^;]*?members\/\$\(request\.auth\.uid\)\s*\)/g, "__hasMemberDoc()");
+  src = src.replace(/__hasMemberDoc\(\)/g, "hasMemberDoc()");
 
   // groupData()/channelData() resolve to the BEFORE doc in these tests.
   src = src.replace(/groupData\(\)/g, "__parent");
@@ -216,6 +225,7 @@ function evaluate(cond, ctx) {
     isParty: helpers.isParty,
     isCallParty: helpers.isCallParty,
     validPair: helpers.validPair,
+    hasMemberDoc: helpers.hasMemberDoc,
   };
   // Provide array helpers on the deep copies.
   for (const doc of [scope.resource.data, scope.__before, scope.request.resource.data]) {
@@ -239,7 +249,9 @@ function evaluate(cond, ctx) {
     prelude = Object.entries(ctx.__blockHelpers)
       .filter(([name]) => !scope[name])
       .map(([, body]) => body)
-      .join("\n");
+      .join("\n")
+      // Block helpers can contain the same Firestore path literal.
+      .replace(/exists\s*\([^;]*?members\/\$\(request\.auth\.uid\)\s*\)/g, "hasMemberDoc()");
   }
 
   const keys = Object.keys(scope);
@@ -581,6 +593,41 @@ console.log("\n── chats: 1:1 messages ──");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+console.log("\n── groups: subcollections are members-only ──");
+{
+  const group = {
+    name: "Private Team", ownerUid: "owner", createdBy: "owner",
+    admins: ["owner"], memberUids: ["owner", "member"], membersCount: 2,
+  };
+  const member = { ...as("member"), before: group, after: group, parent: group };
+  const stranger = { ...as("stranger"), before: group, after: group, parent: group };
+  const legacy = { ...as("legacy"), before: group, after: group, parent: group, memberDoc: true };
+
+  // Group messages: any signed-in user used to be able to read AND write these.
+  ok("a member may read group messages",
+    allows("groups", "messages", "read", member));
+  ok("the owner may read group messages",
+    allows("groups", "messages", "read", { ...as("owner"), before: group, parent: group }));
+  ok("a STRANGER may not read group messages",
+    !allows("groups", "messages", "read", stranger));
+  ok("a legacy member (roster doc only) may still read",
+    allows("groups", "messages", "read", legacy));
+  ok("a member may post to the group",
+    allows("groups", "messages", "create", { ...member, after: { senderUid: "member", text: "hi" } }));
+  ok("a STRANGER may not post to the group",
+    !allows("groups", "messages", "create", { ...stranger, after: { senderUid: "stranger", text: "spam" } }));
+  ok("a member may not post AS someone else",
+    !allows("groups", "messages", "create", { ...member, after: { senderUid: "owner", text: "spoof" } }));
+
+  // The roster carries every member's name and photo.
+  ok("a member may read a roster doc",
+    allows("groups", "members", "read", { ...member, docId: "other" }));
+  ok("you may always read your OWN roster doc",
+    allows("groups", "members", "read", { ...stranger, docId: "stranger" }));
+  ok("a STRANGER may not read someone else's roster doc",
+    !allows("groups", "members", "read", { ...stranger, docId: "member" }));
+}
+
 console.log("\n── users: cross-user counter writes are delta-bound ──");
 {
   const victim = { uid: "victim", displayName: "V", followCounts: { followers: 10, following: 3 } };

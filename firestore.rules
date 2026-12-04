@@ -372,6 +372,15 @@ service cloud.firestore {
           || request.auth.uid == data.createdBy
         );
       }
+      // Legacy joins could bump membersCount without adding the uid to
+      // memberUids, so a real member may be missing from the array. Their own
+      // roster doc still proves membership, and it is what lets the message
+      // rule below stay members-only without locking those people out.
+      function hasMemberDoc() {
+        return isSignedIn() && exists(
+          /databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)
+        );
+      }
 
       allow read: if isSignedIn();
       allow create: if isSignedIn()
@@ -407,14 +416,31 @@ service cloud.firestore {
       // Membership mirror. A user writes their OWN doc (join / role mirror);
       // a group admin may write anyone's (add member, promote, remove).
       match /members/{uid} {
-        allow read: if isSignedIn();
+        // Members and admins only: the roster carries every member's name and
+        // photo, so it must not be readable by outsiders.
+        // Your OWN roster doc is always readable: the client reads it to answer
+        // "am I already in this group?" before joining, and to resolve the
+        // joined-at cutoff. Denying that would break the invite/join flow.
+        allow read: if isSignedIn() && (
+          request.auth.uid == uid
+          || isGroupMember(groupData()) || hasMemberDoc() || isGroupAdmin(groupData())
+        );
         allow create, update, delete: if isSignedIn()
           && (request.auth.uid == uid || isGroupAdmin(groupData()));
       }
 
       match /messages/{msgId} {
-        allow read: if isSignedIn();
+        // Members only. Any signed-in user could previously read every group's
+        // messages by querying the subcollection directly, which defeated the
+        // private-group model (message text, media URLs, shared files).
+        // `memberUids` lives on the parent doc, so a joiner is admitted by the
+        // same write that adds them to the group.
+        allow read: if isSignedIn() && (isGroupMember(groupData()) || hasMemberDoc());
+        // Membership gates WRITING too. Checking only `senderUid == auth.uid`
+        // let any signed-in user inject messages into any group they could
+        // name — spam and phishing links inside a trusted conversation.
         allow create: if isSignedIn()
+                      && (isGroupMember(groupData()) || hasMemberDoc())
                       && (request.resource.data.senderUid == request.auth.uid
                           || request.resource.data.senderUid == 'system');
         // Editing / deleting a group message is for its author and the group's
