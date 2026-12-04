@@ -271,7 +271,7 @@ setTimeout(() => {
           const v3card = feed.querySelector('.nv-card[data-id="v3"]');
           feed.dispatch("click", { target: v3card.querySelector('[data-act="share"]'), clientX: 350 });
           setTimeout(() => {
-            ok("clipboard fallback copies the share link", /\/video\.html\?id=v3/.test(copied || ""));
+            ok("clipboard fallback copies the share link", /\/s\/video\/v3/.test(copied || ""));
             eq("clipboard fallback counts the fresh video", document.getElementById("nvShareCount-v3").textContent, "1");
             // A second clipboard share of the same video must not re-count.
             const w3 = shareUpdates.length;

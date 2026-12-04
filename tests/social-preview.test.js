@@ -194,61 +194,24 @@ t("the generator script exists so the card can be regenerated", () => {
 });
 
 // --- shared LINKS resolve to per-entity cards ------------------------------
-// A shared link must (a) look like the entity it describes and (b) still carry
-// per-entity og: tags. Those pull in opposite directions on a static host, so
-// the link points at the entity's OWN page (profile.html?id=...) and the
-// backend answers crawlers on that same URL with the real tags + card.
-t("share links point at the entity's own page, not the backend", () => {
+// A static page can only ever preview as one generic Nexa card, so a link a
+// user actually shares (profile / group / channel / video) must go through the
+// backend, which varies the og: tags per entity.
+t("share links point at the backend share route, not a static page", () => {
   const src = read("app-main.js");
   assert(/function nexaSharePageUrl\(kind, id\)/.test(src), "nexaSharePageUrl missing");
-  assert(/NEXA_SHARE_PAGE_FILES = \{/.test(src), "the kind -> page map is missing");
-  for (const kind of ["profile", "channel", "group", "video"]) {
-    assert(new RegExp(kind + ': "' + kind + '\\.html"').test(src),
-      kind + " must map to its own page");
-  }
-  assert(/NEXA_STATIC_ORIGIN \+ '\/' \+ file \+ '\?id='/.test(src),
-    "nexaSharePageUrl must build <page>?id=<id>");
-  // The backend host must never appear in a link a user shares.
-  assert(!/NEXA_SHARE_ORIGIN/.test(src), "the backend share origin must be gone");
+  assert(/NEXA_SHARE_ORIGIN \+ '\/s\/' \+ kind/.test(src),
+    "nexaSharePageUrl must build /s/<kind>/<id>");
   // Every share entry point must go through it.
   assert(/nexaSharePageUrl\(\x27profile\x27/.test(src), "profile share must use a share page");
   assert(/return nexaSharePageUrl\(kind, code\)/.test(src), "join links must use a share page");
 });
 
-t("video share links use video.html", () => {
+t("video share links use the backend card route", () => {
   const src = read("nexa-videos.js");
-  assert(/SHARE_PAGE_ORIGIN \+ '\/video\.html\?id=' \+ encodeURIComponent\(id\)/.test(src),
-    "video share must point at video.html?id=<id>");
-  assert(!/\/s\/video\//.test(src), "video share must not use the backend /s/ route");
+  assert(/\/s\/video\/\x27 \+ encodeURIComponent\(id\)/.test(src),
+    "video share must point at /s/video/<id>");
   assert(!/watch\.html\?v=/.test(src), "video share must not fall back to watch.html");
-});
-
-t("the four share pages exist and hand off to the app", () => {
-  for (const kind of ["profile", "channel", "group", "video"]) {
-    const page = read(kind + ".html");
-    assert(/new URLSearchParams\(location\.search\)\.get\("id"\)/.test(page),
-      kind + ".html must read ?id=");
-    // Built by concatenation, so assert the two halves that make it work.
-    assert(/"intent:\/\/"/.test(page), kind + ".html must build an intent:// URL");
-    assert(/package=com\.nexa\.messenger/.test(page),
-      kind + ".html must target the Android package");
-    assert(/browser_fallback_url=/.test(page),
-      kind + ".html must fall back to the browser when the app is absent");
-    assert(/"nexa:\/\/"/.test(page), kind + ".html must try the custom scheme");
-    assert(/visibilitychange/.test(page),
-      kind + ".html must detect a successful hand-off, not just time out");
-    assert(/NexaMobileNative/.test(page),
-      kind + ".html must not hand off when already inside the app");
-  }
-});
-
-t("share pages carry NO og tags (the backend injects the real ones)", () => {
-  for (const kind of ["profile", "channel", "group", "video"]) {
-    const page = read(kind + ".html");
-    // A generic og:image here would override the per-entity card and make every
-    // link preview identically -- the bug this design avoids.
-    assert(!/property="og:/.test(page), kind + ".html must not declare og tags");
-  }
 });
 
 t("a signed-out share link survives sign-in", () => {

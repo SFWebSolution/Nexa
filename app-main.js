@@ -22,30 +22,19 @@ const BACKEND_URL = window.location.hostname === "localhost" || window.location.
   ? "http://localhost:3000"
   : "https://nexa-backend-e6pq.onrender.com";
 
-/* Share links point at the entity's OWN page on the app host:
-   profile.html / channel.html / group.html / video.html, each with ?id=.
-   That keeps a profile link looking like a profile link instead of a backend
-   path, and leaves join.html free for its invite hand-off.
-
-   The pages are static, so they carry no og: tags — a static host cannot serve
-   per-entity previews. The backend answers crawlers on these SAME urls with the
-   real tags + generated card (share-pages.js), so one shared url previews
-   correctly AND opens the entity's page for people.
-   Do NOT point these at /s/:kind/:id again: that leaked the backend host into
-   every shared link. */
+/* Share links point at the BACKEND's /s/:kind/:id landing page, not at
+   dashboard.html or join.html. Those two are static files, so every one of
+   them previewed with the same generic Nexa card — a crawler can't run JS and
+   a static host can't serve a different image per link. The backend resolves
+   the entity and serves per-profile/channel/group/video og: tags plus a
+   generated card. NEXA_SHARE_ORIGIN is the fallback for anything that must
+   never 404 (e.g. if the backend is asleep, the static page still works). */
+const NEXA_SHARE_ORIGIN = BACKEND_URL;
 const NEXA_STATIC_ORIGIN = "https://nexa-qydr.onrender.com";
-const NEXA_SHARE_PAGE_FILES = {
-  profile: "profile.html",
-  channel: "channel.html",
-  group: "group.html",
-  video: "video.html",
-};
 
 function nexaSharePageUrl(kind, id) {
-  const file = NEXA_SHARE_PAGE_FILES[kind];
-  if (!file) return NEXA_STATIC_ORIGIN + '/';
-  if (!id) return NEXA_STATIC_ORIGIN + '/' + file;
-  return NEXA_STATIC_ORIGIN + '/' + file + '?id=' + encodeURIComponent(id);
+  if (!id) return NEXA_STATIC_ORIGIN + '/';
+  return NEXA_SHARE_ORIGIN + '/s/' + kind + '/' + encodeURIComponent(id);
 }
 
 let selectedMusicData = null;
@@ -17320,8 +17309,8 @@ function generateInviteCode() {
   return code;
 }
 
-// Invite links land on group.html / channel.html, which preview with a real
-// card (injected for crawlers by the backend) and then continue into the app
+// Invite links land on the backend's /s/group|channel/:code page, which
+// previews the group/channel with a real card and then continues into the app
 // carrying the code, so the join resumes there.
 function nexaJoinUrl(param, code) {
   const kind = param === 'joinChannel' ? 'channel' : 'group';
