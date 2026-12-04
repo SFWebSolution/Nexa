@@ -708,6 +708,7 @@ auth.onAuthStateChanged(async (user) => {
     await loadInitialChatTimestamps();
     setupHeartbeat();
     startDisappearSweep();
+    initTabSwipe();
     loadUnreadCounts();
     listenIncoming();
     initPWA();
@@ -1192,6 +1193,28 @@ window.nxRingBell = function () {
   setTimeout(() => btn.classList.remove('nx-bell-ring'), 1000);
 };
 
+// The backend verifies who is calling. This runs on every message send, so it
+// must stay cheap: getIdToken() resolves from the cached token and only hits the
+// network near expiry. Resolves {} when signed out so a push degrades to
+// "not sent" instead of throwing.
+let _nexaIdTokenInFlight = null;
+function nexaAuthHeader() {
+  return new Promise((resolve) => {
+    try {
+      if (!auth || !auth.currentUser) return resolve({});
+      if (_nexaIdTokenInFlight) return _nexaIdTokenInFlight.then(resolve, () => resolve({}));
+      _nexaIdTokenInFlight = auth.currentUser.getIdToken()
+        .then((t) => ({ Authorization: 'Bearer ' + t }))
+        .catch(() => ({}));
+      _nexaIdTokenInFlight
+        .then((h) => resolve(h))
+        .finally(() => { _nexaIdTokenInFlight = null; });
+    } catch (e) {
+      resolve({});
+    }
+  });
+}
+
 function sendPushNotification(title, body, targetUidOverride = null, extraData = {}) {
   const recipientUids = Array.isArray(extraData.recipientUids) ? extraData.recipientUids : null;
   const targetUid = targetUidOverride || (selectedUser ? selectedUser.uid : null);
@@ -1248,11 +1271,11 @@ function sendPushNotification(title, body, targetUidOverride = null, extraData =
   if (recipientUids) payload.targetUids = recipientUids;
   else payload.targetUid = targetUid;
 
-  fetch(url, {
+  nexaAuthHeader().then((authHeaders) => fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify(payload)
-  }).then(res => {
+  })).then(res => {
     if (res.ok) console.log('✅ Instant push notification dispatched');
   }).catch(err => console.warn('Push notification error:', err.message));
 }
@@ -1303,7 +1326,7 @@ async function sendTestPush() {
     if (row) row.style.opacity = '0.5';
     const res = await fetch(`${BACKEND_URL}/api/test-push`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await nexaAuthHeader()) },
       body: JSON.stringify({ uid: currentUser.uid })
     });
     const data = await res.json().catch(() => ({}));
@@ -1368,9 +1391,10 @@ async function initFCM(uid) {
           fcmTokens: firebase.firestore.FieldValue.arrayUnion(token)
         }, { merge: true }).catch(err => console.warn("Client FCM token save error:", err));
 
+        const tokenAuth = await nexaAuthHeader();
         await fetch(`${BACKEND_URL}/api/save-token`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...tokenAuth },
           body: JSON.stringify({
             uid, token,
             platform: isNexaNativeApp() ? 'android-apk' : 'web',
@@ -2589,6 +2613,90 @@ function switchTab(tabName) {
   updateNavIndicator(tabName);
 
   if (window.lucide) lucide.createIcons();
+}
+
+/* ── Swipe between tabs (phone) ──────────────────────────────────────────────
+   WhatsApp-style: swipe left/right anywhere in the list area to move between
+   Chats, Moments, Connect, Community and Settings.
+
+   Deliberately conservative, because this shares a screen with gestures that
+   already exist:
+   - A conversation that is open full-screen on a phone is NOT swipeable; that
+     area owns its own gestures (swipe-to-reply on a bubble, horizontal scroll
+     on media, the voice-note bar). Leaving it alone means nothing here can
+     fight them.
+   - Only a clearly HORIZONTAL drag counts (|dx| > 1.6*|dy| and > 18px), so
+     vertical scrolling through a chat list is never hijacked.
+   - A touch that starts inside an input, a horizontally-scrollable strip, or a
+     video is ignored.
+   - Any open overlay (story viewer, modal, sheet, call screen) blocks the
+     gesture entirely — a swipe on a modal must never switch the tab behind it. */
+const NEXA_SWIPE_ORDER = ['chats', 'stories', 'connect', 'community', 'settings'];
+const NEXA_SWIPE_IGNORE = 'input, textarea, select, video, audio, [contenteditable="true"], '
+  + '.nexa-vn-player, .voice-bar, .stories-scroller, .status-tray, .sticker-tray, '
+  + '[data-no-swipe], .users, .messages';
+
+function nexaOverlayOpen() {
+  const els = document.querySelectorAll('.overlay, .modal-overlay, .story-viewer-overlay, '
+    + '.nx-profile-overlay, .call-overlay, .media-viewer-overlay, .notif-settings-overlay, '
+    + '.status-modal-overlay, .delete-chat-overlay, .app-update-overlay, .comm-modal-overlay, '
+    + '.edit-modal-overlay, .nexa-dialog-overlay, .avatar-edit-overlay, .mc-overlay, '
+    + '.profile-setup-overlay, .nx-edit-overlay, .nx-follow-overlay, .pwa-modal-overlay, '
+    + '.askify-coming-overlay, .community-coming-overlay');
+  for (const el of els) {
+    // offsetParent is null for display:none; the active ones are laid out.
+    if (el.classList.contains('active') || el.classList.contains('show') || el.classList.contains('open')) return true;
+  }
+  return false;
+}
+
+function nexaSwipeBlocked(target) {
+  if (!target || !target.closest) return true;
+  if (target.closest(NEXA_SWIPE_IGNORE)) return true;
+  // A chat open full-screen on a phone has its own gestures.
+  if (document.body.classList.contains('chat-open-mobile')) return true;
+  if (document.getElementById('app')?.classList.contains('chat-open-mobile')) return true;
+  return nexaOverlayOpen();
+}
+
+function initTabSwipe() {
+  if (window._nexaSwipeBound) return;
+  window._nexaSwipeBound = true;
+
+  let startX = 0, startY = 0, tracking = false, decided = false, fired = false;
+
+  document.addEventListener('touchstart', (e) => {
+    tracking = false; decided = false; fired = false;
+    if (e.touches.length !== 1) return;
+    if (window.innerWidth > 768) return;         // phone/tablet only
+    if (nexaSwipeBlocked(e.target)) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    tracking = true;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!tracking || decided || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - startX;
+    const dy = e.touches[0].clientY - startY;
+    if (Math.abs(dx) < 18 && Math.abs(dy) < 18) return;   // still ambiguous
+    decided = true;
+    // Vertical wins: let the list scroll normally.
+    if (Math.abs(dy) > Math.abs(dx) || Math.abs(dx) < Math.abs(dy) * 1.6) { tracking = false; return; }
+    if (fired) return;
+    fired = true;
+    tracking = false;
+    const dir = dx < 0 ? 1 : -1;                          // left = forward
+    const idx = NEXA_SWIPE_ORDER.indexOf(currentTab);
+    if (idx < 0) return;
+    const next = NEXA_SWIPE_ORDER[idx + dir];
+    if (!next) return;
+    if (navigator.vibrate) navigator.vibrate(12);
+    switchTab(next);
+  }, { passive: true });
+
+  document.addEventListener('touchend', () => { tracking = false; }, { passive: true });
+  document.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
 }
 
 function closeMobileChat() {
@@ -5327,12 +5435,22 @@ function isSelfChat() {
 // entry at the top of the chat list.
 function getSelfContact() {
   if (!currentUser) return null;
-  const myName = document.getElementById('myName')?.textContent || currentUser.displayName || 'You';
-  const myPhoto = document.getElementById('myPic')?.src || currentUser.photoURL || 'https://i.imgur.com/HeIi0wU.png';
+  // Pull the real user record so the self contact carries the SAME fields as
+  // your profile (cover, username, bio). Built from the live users cache, so
+  // this stays read-free.
+  const mine = (allUsersData || []).find(u => u && u.uid === currentUser.uid) || {};
+  const myName = mine.displayName
+    || document.getElementById('myName')?.textContent
+    || currentUser.displayName || 'You';
+  const myPhoto = mine.photo
+    || document.getElementById('myPic')?.src
+    || currentUser.photoURL || 'https://i.imgur.com/HeIi0wU.png';
   return {
+    ...mine,
     uid: currentUser.uid,
     displayName: myName + ' (You)',
     photo: myPhoto,
+    coverUrl: mine.coverUrl || '',
     isSelf: true
   };
 }
@@ -9712,6 +9830,11 @@ function openCallModal(type) {
 
 function openUserProfile() {
   if (!selectedUser) { nexaAlert("Select a user first"); return; }
+  // "Message yourself" is your OWN profile. It must render exactly like the
+  // profile you reach from Settings, cover included — the synthetic self
+  // contact carries no coverUrl, so showing it directly dropped the cover back
+  // to the default gradient.
+  if (isSelfChat()) { openMyProfile(); return; }
   // The full profile page is now the single profile surface. It reads the
   // already-loaded users cache, so this is still read-free.
   if (typeof nexaProfileShow === 'function') { nexaProfileShow(selectedUser); return; }

@@ -821,7 +821,12 @@ console.log("\n8) group/channel instant-open message cache");
   ok("profile share builds a per-profile preview-card link",
     /function nexaShareProfile\(/.test(app) && /nexaSharePageUrl\('profile'/.test(app));
 
-  ok("old profile modal now delegates to the full page", /function openUserProfile\(\)[\s\S]{0,300}nexaProfileShow\(selectedUser\)/.test(app));
+  ok("old profile modal now delegates to the full page",
+    /function openUserProfile\(\)[\s\S]{0,600}nexaProfileShow\(selectedUser\)/.test(app));
+  // "Message yourself" must show your OWN profile (same cover), not a stripped
+  // synthetic contact.
+  ok("self-chat profile opens your own profile",
+    /function openUserProfile\(\)[\s\S]{0,400}isSelfChat\(\)\)\s*\{\s*openMyProfile\(\)/.test(app));
   ok("header profile button delegates to the full page", /function openMyProfile\(\)[\s\S]{0,200}nexaProfileOpen\(currentUser.uid\)/.test(app));
   ok("profile pic viewer returns to the full profile", /returnTo === 'nxprofile'/.test(app));
 

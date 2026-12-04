@@ -2819,3 +2819,54 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   capture must stay ABOVE the `ta.value = ""` line or it is always empty.
 - Media posts from the composer carry `caption`; polls/files carry `text`
   (a file's caption rides on the first item of a batch).
+
+## Push API authentication (backend) — do NOT regress
+- **Every push route verifies a Firebase ID token.** `requireUser` reads
+  `Authorization: Bearer <idToken>`, calls `admin.auth().verifyIdToken()`, and
+  stores `req.authUid`. Before this the routes trusted a `uid` in the request
+  body, so anyone could POST `/api/save-token` with a victim's uid plus their own
+  FCM token and RECEIVE that person's messages, send unlimited pushes, or list a
+  user's devices. Verified exploitable against the live deploy.
+- **`requireSelf(req,res,uid)`** enforces body uid == `req.authUid` on
+  save-token / delete-token / test-push / push-diagnostics. Those last two return
+  device user-agents, so they are own-account only.
+- **`/api/send-notification-by-token` was DELETED** — unauthenticated "push to any
+  token" with no legitimate caller.
+- **CORS is an allow-list** (`ALLOWED_ORIGIN` env, default the two Nexa origins).
+  Bare `cors()` let any website call the API from a visitor's browser.
+- **`ALLOW_LEGACY_NATIVE_TOKEN` (default ON) is the one exception**, and only on
+  `/api/save-token`: the published APK posts its native FCM token from Java with
+  no Firebase token, and Android WebView cannot obtain a web push token. It is
+  logged on every use, and a request that PRESENTS an invalid token is still
+  rejected (never downgraded to the legacy path). Flip it to `false` once the APK
+  forwards an ID token (`NexaAndroid.setIdToken`).
+- Client side: `nexaAuthHeader()` (app-main.js) supplies the Bearer header to
+  `sendPushNotification`, `save-token` and `test-push`. It resolves `{}` when
+  signed out so a push degrades to "not sent" instead of throwing, and it must
+  stay non-blocking — it is on the message-send path.
+- Regression suite: `node auth.test.js` in the backend repo (24 assertions).
+
+## Swipe between tabs (phone) — app-main.js `initTabSwipe()`
+- WhatsApp-style horizontal swipe moves Chats → Moments → Connect → Community →
+  Settings (`NEXA_SWIPE_ORDER`). Phone only (`innerWidth <= 768`).
+- **It must never steal a gesture that already exists.** `nexaSwipeBlocked()`
+  ignores: a full-screen open chat (`chat-open-mobile`, which owns swipe-to-reply,
+  media panning and the voice bar), any `input/textarea/select/video/audio/
+  [contenteditable]`, `.nexa-vn-player`, `.voice-bar`, horizontal strips, `.users`,
+  `.messages`, and ANY open overlay (`nexaOverlayOpen()` checks every overlay
+  class for `active|show|open`).
+- Only a clearly horizontal drag fires: `|dx| > 18`, `|dx| > 1.6*|dy|`. Vertical
+  always wins so list scrolling is untouched. One gesture = one tab change.
+- Wired once from boot next to `setupHeartbeat()`. Regression suite:
+  `node tests/tab-swipe.test.js` (12 assertions) — all the negative cases are the
+  point, not the positive one.
+
+## "Message yourself" profile (do NOT regress)
+- The self-chat contact is SYNTHETIC (`getSelfContact()`), so it used to carry no
+  `coverUrl` and the profile fell back to the default gradient — the cover looked
+  different from the real profile. Two fixes, keep both:
+  1. `getSelfContact()` spreads the real `allUsersData` record and sets
+     `coverUrl: mine.coverUrl || ''`, so every consumer sees the real fields.
+  2. `openUserProfile()` short-circuits with `if (isSelfChat()) { openMyProfile(); return; }`
+     so the self-chat avatar opens the SAME profile as Settings → Personal Info.
+- Regression suite: `node tests/self-profile.test.js` (10 assertions).
