@@ -2788,3 +2788,34 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   max(22px, calc((100% - var(--desk-col)) / 2))` on `.messages`/`.input-area`/
   `.typing-bar`/`.chat-header`. All rules are inside `@media (min-width: 1024px)`,
   so phones are untouched (verified: 390px keeps 22px padding, 298px bubble).
+
+## Channel post captions + attachments (do NOT regress)
+- **A media post stores its caption in `caption`, a text broadcast stores it in
+  `text`.** `renderChannelPostsList` derives `const bodyText = post.text || post.caption || ''`
+  ONCE per post and uses it for the `.channel-post-text` block, the translation
+  strip, and the `detectLang`/`requestTranslation` calls. Reading only `post.text`
+  meant every caption typed on a channel photo or video was saved and never shown
+  (the caption box appeared to do nothing). Do NOT read `post.text` directly for
+  the body — that is the bug. `text` wins when both exist (text posts historically
+  also carried a `caption`).
+- **A captionless media post emits NO `.channel-post-text` block.** Rendering an
+  empty div left a stray gap under every bare photo. Same guard applies to the
+  translation strip, which has nothing to translate.
+- **Channels render documents.** `renderChannelPostsList` has a `post.fileUrl`
+  branch BEFORE the `post.audio` branch, emitting the same `.file-attach`
+  download-first card 1:1 and group chats use (`data-media-url` /
+  `data-media-name` / `data-media-audio` are what the shared document click
+  handler looks for). Channels had no file branch at all, so a document
+  broadcast rendered as an empty post.
+- **`#fileInput`'s change handler must accept groups and channels.** It bailed on
+  `!selectedUser`, so the composer's Document button was a silent no-op outside a
+  1:1 chat — no toast, nothing sent, no error. The guard is
+  `!selectedUser && !selectedGroup && !selectedChannel`. `pickMedia()` (photos &
+  videos) already allowed all three; only the document path was gated.
+- **A voice broadcast keeps the caption typed before recording.**
+  `sendVoice()` captures `voiceCaption` from `#text` BEFORE clearing the
+  textarea and sends `text: voiceCaption || '🎤 Voice Broadcast'`. It used to
+  clear the box and hardcode the label, discarding what the author wrote. The
+  capture must stay ABOVE the `ta.value = ""` line or it is always empty.
+- Media posts from the composer carry `caption`; polls/files carry `text`
+  (a file's caption rides on the first item of a batch).
