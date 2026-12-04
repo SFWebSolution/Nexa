@@ -6733,7 +6733,9 @@ document.getElementById("img").addEventListener("change", async e => {
 document.getElementById("fileInput").addEventListener("change", async e => {
   const picked = Array.from(e.target.files || []);
   e.target.value = "";
-  if (!picked.length || !selectedUser) return;
+  // Documents broadcast to groups/channels too. Gating on selectedUser made the
+  // Document button a silent no-op outside a 1:1 chat (no toast, nothing sent).
+  if (!picked.length || (!selectedUser && !selectedGroup && !selectedChannel)) return;
 
   // Always preview before sending — route every file through the composer so
   // the user sees what they're about to send (image, video, or any document).
@@ -7567,6 +7569,9 @@ async function sendVoice() {
   if (dur > 0 && dur < 400) dur = 0;
   if (dur >= 3600000) dur = 0;
   const ta = document.getElementById("text");
+  // A caption typed before recording is the broadcast body; it used to be
+  // cleared and replaced with a hardcoded label, losing what the author wrote.
+  const voiceCaption = ta ? ta.value.trim() : "";
   if (ta) ta.value = "";
 
   let tempMsg = null;
@@ -7592,7 +7597,7 @@ async function sendVoice() {
         await sendGroupMessageWithExtras({ audio: url, duration: dur });
         showNotifToast("\u2713 Voice note sent to group!", "success");
       } else if (currentChatMode === 'channel') {
-        await sendChannelPostWithExtras({ audio: url, duration: dur, text: '\uD83C\uDFA4 Voice Broadcast' });
+        await sendChannelPostWithExtras({ audio: url, duration: dur, text: voiceCaption || '\uD83C\uDFA4 Voice Broadcast' });
         showNotifToast("\u2713 Voice broadcast posted!", "success");
       } else if (selectedUser) {
         const outMsg = baseMsg({ audio: url, duration: dur });
@@ -15122,6 +15127,11 @@ function renderChannelPostsList(posts) {
     // Record view impression accurately per unique user
     recordPostView(post);
 
+    // A media post stores the author's caption in `caption` (the media composer
+    // writes it there, same field 1:1 and group messages use); text posts store it
+    // in `text`. Reading only `text` silently dropped every channel caption.
+    const bodyText = post.text || post.caption || '';
+
     const wrap = document.createElement('div');
     wrap.className = 'channel-post-wrap';
 
@@ -15132,6 +15142,24 @@ function renderChannelPostsList(posts) {
       mediaHtml = `<div class="channel-post-media" onclick="viewImg('${jsStr(safeMediaUrl(post.image))}')"><img src="${safeMediaUrl(post.image)}" loading="lazy"></div>`;
     } else if (post.video) {
       mediaHtml = `<div class="channel-post-media media-video-poster" onclick="viewVideo('${jsStr(safeMediaUrl(post.video))}')"><video src="${safeMediaUrl(post.video)}" preload="metadata" muted playsinline></video><div class="media-play-overlay"><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div></div>`;
+    } else if (post.fileUrl) {
+      // Same download-first card 1:1 and group chats use. Channels had no file
+      // branch at all, so a document broadcast rendered as an empty post.
+      const fUrl = safeMediaUrl(post.fileUrl);
+      const fname = escapeHtml(post.fileName || "Attachment");
+      const fsize = post.fileSize ? formatFileSize(post.fileSize) : "";
+      const ficon = fileIconFor(post.fileName || "");
+      const isAudioFile = /\.(mp3|wav|ogg|m4a|aac|flac|opus|webm)$/i.test(post.fileName || "");
+      if (fUrl) {
+        mediaHtml = `<a class="file-attach${isAudioFile ? " file-attach-audio" : ""}" href="${fUrl}" target="_blank" rel="noopener noreferrer" download="${fname}" data-media-url="${fUrl}" data-media-name="${fname}"${isAudioFile ? ' data-media-audio="1"' : ""}>
+          <div class="file-attach-icon">${ficon}</div>
+          <div class="file-attach-info">
+            <div class="file-attach-name">${fname}</div>
+            ${fsize ? `<div class="file-attach-size">${fsize}</div>` : ""}
+          </div>
+          <div class="file-attach-open">⤓</div>
+        </a>`;
+      }
     } else if (post.audio) {
       // Use the SAME modern voice-note player as 1:1 and group chats (glassy
       // waveform pill with gradient play button + speed control) instead of a
@@ -15191,8 +15219,8 @@ function renderChannelPostsList(posts) {
         ${replyQuoteHtml}
         ${post.forwarded ? `<div class="forwarded-label" style="margin-bottom: 6px;"><i data-lucide="forward" style="width: 12px; height: 12px;"></i> Forwarded${post.forwardedFrom ? ` from ${escapeHtml(post.forwardedFrom)}` : ''}</div>` : ''}
         ${mediaHtml}
-        <div class="channel-post-text">${formatMessageText(post.text || '')}</div>
-        ${maybeTranslationStrip(post.id, post.text || '', post.authorUid === currentUser.uid)}
+        ${bodyText ? `<div class="channel-post-text">${formatMessageText(bodyText)}</div>` : ''}
+        ${bodyText ? maybeTranslationStrip(post.id, bodyText, post.authorUid === currentUser.uid) : ''}
         <div class="channel-post-footer">
           ${isChannelAdmin ? `
           <div class="channel-post-views">
@@ -15256,11 +15284,12 @@ function renderChannelPostsList(posts) {
     // Stamp the detected source/target so the async patch can name them.
     const tStrip = wrap.querySelector('[data-translation-for="' + post.id + '"]');
     if (tStrip) {
-      const tSrc = detectLang(post.text || '');
+      const tText = post.text || post.caption || '';
+      const tSrc = detectLang(tText);
       tStrip.setAttribute('data-source-lang', tSrc || '');
       tStrip.setAttribute('data-target-lang', getUserLang());
       if (tStrip.getAttribute('data-translated') === '0' && getAutoTranslate()) {
-        requestTranslation(post.id, post.text || '', getUserLang(), tSrc);
+        requestTranslation(post.id, tText, getUserLang(), tSrc);
       }
     }
   });
