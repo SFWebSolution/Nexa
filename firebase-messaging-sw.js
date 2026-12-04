@@ -24,6 +24,14 @@ const messaging = firebase.messaging();
 // Handling BOTH made each message produce 2+ notifications. We keep ONLY the
 // native push handler (the reliable path for data-only messages) and DROP
 // onBackgroundMessage entirely so one message = one notification.
+/* Accepts only an in-app path. Rejects absolute URLs, protocol-relative
+   `//host`, any scheme, and backslashes. */
+function nexaSafePath(value) {
+  const s = String(value == null ? "" : value);
+  if (!s.startsWith("/") || s.startsWith("//")) return "";
+  if (s.includes(":") || /[\s\\]/.test(s)) return "";
+  return s.slice(0, 512);
+}
 self.addEventListener("push", (event) => {
   console.log("[firebase-messaging-sw.js] Native push event received:", event);
 
@@ -101,7 +109,12 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   if (event.action === "dismiss" || event.action === "decline") return;
 
-  const clickAction = event.notification.data?.click_action || "/dashboard.html";
+  // Only ever open a same-origin path. `click_action` comes from the push
+  // payload, and openWindow() would happily follow an absolute URL — that is a
+  // notification-phishing primitive (tap a trusted alert, land on an attacker's
+  // login page). The backend sanitises it too; this is the second line.
+  const rawAction = event.notification.data?.click_action;
+  const clickAction = nexaSafePath(rawAction) || "/dashboard.html";
   const notifData = event.notification.data || {};
 
   event.waitUntil(
