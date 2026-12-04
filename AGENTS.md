@@ -2921,3 +2921,30 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - `GET /api/health` reports `release`; bump `RELEASE` when shipping a behavioural
   change. Render keeps the previous instance when a deploy fails, so this is how
   you confirm the new code is actually serving instead of guessing.
+
+## Tab swipe + invite-card membership (2026-11)
+- **The chat list must be swipeable.** `NEXA_SWIPE_IGNORE` used to list `.users`,
+  which is the chat list container — the one surface you land on. A swipe there
+  was ignored, so the gesture only appeared to work after tapping into another
+  tab first ("I have to go to Moments before I can swipe"). `.users` is gone from
+  the ignore list; `.messages` (a chat that owns swipe-to-reply) stays. A
+  vertical drag still scrolls the list, because `initTabSwipe` requires
+  `|dx| > 1.6*|dy|` before it switches tabs. Do NOT re-add `.users`.
+- **In-chat invite cards show your relationship to the entity.** `buildInviteCardHTML`
+  (app-main.js) asks `amIGroupMember(inv.id)` / `amIChannelFollower(inv.id)` —
+  answered from the live `myGroups` / `myChannels` snapshots, so it costs no
+  extra reads per message render. A member sees "✓ You're already in this group"
+  / "✓ You're already following this channel" and the CTA becomes **Open**
+  (`.nexa-invite-cta.is-member`, muted style) instead of Join/Follow. A non-member
+  keeps the Join/Follow CTA. Do NOT go back to a static "Join" button — that made
+  members think the card was broken and re-joined them, inflating `membersCount`.
+- **`join.html` checks the roster docs, not just the uid arrays.** The uid arrays
+  on the group/channel doc drift (older joins bumped `membersCount` without
+  appending the uid), so `isGroupMember()` / `isChannelFollower()` fall back to a
+  direct `getDoc(groups/{id}/members/{uid})` / `getDoc(channels/{id}/subscribers/{uid})`
+  before deciding you are a non-member. A roster read that fails degrades to
+  "not a member" (the card still renders) rather than throwing.
+- Tests: `tests/tab-swipe.test.js` (16 — includes the chat-list cases and the
+  reverse Moments→Chats swipe) and `tests/invite-card-membership.test.js` (23 —
+  member/non-member per entity, cross-entity isolation, escaping, join.html
+  wiring). Both were confirmed to FAIL against the old behaviour.

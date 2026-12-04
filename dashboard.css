@@ -11850,6 +11850,18 @@ html, body, .app, .sidebar, .chat-header, .input-area, .messages, .bubble, .user
 .msg.me .nexa-invite-sub { color:#fff; }
 .msg.me .nexa-invite-cta { background:rgba(255,255,255,0.92); color:#0b2b5a; }
 
+/* Already a member: the card says so instead of offering Join again. The CTA
+   stays clickable because it now opens the group/channel rather than adding
+   you twice. */
+.nexa-invite-sub.is-member { color:var(--primary); font-weight:650; }
+.nexa-invite-cta.is-member {
+  background:rgba(120,120,120,0.14);
+  color:var(--text-1);
+  box-shadow:inset 0 0 0 1px var(--border);
+}
+.nexa-invite-cta.is-member:hover { filter:none; background:rgba(120,120,120,0.22); }
+.msg.me .nexa-invite-cta.is-member { background:rgba(255,255,255,0.24); color:#fff; }
+
 /* Crisp, sharp text everywhere */
 .msg .bubble .msg-text, .msg .bubble .msg-meta, .msg .bubble .reply-quote, .msg .bubble .msg-text a { -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; text-shadow:0 0 1px rgba(0,0,0,0.06); }
 [data-theme] .msg.them .bubble .msg-text { font-weight:500; }

@@ -292,6 +292,32 @@ function renderCard(entity, kind, isMember, signedIn) {
   });
 }
 
+/* Is this user really in the group / following the channel?
+
+   The uid arrays on the parent doc are the fast answer, but they drift: older
+   joins bumped the counter without appending the uid, and the roster doc is
+   the per-user record the app actually writes. Ask the roster when the array
+   does not already say yes, so a real member is never shown "Join" again. */
+async function isGroupMember(entity, uid) {
+  if (!uid) return false;
+  if ((entity.memberUids || []).includes(uid)) return true;
+  if (entity.ownerUid === uid || entity.createdBy === uid) return true;
+  try {
+    const m = await getDoc(doc(db, "groups", entity.id, "members", uid));
+    return m.exists();
+  } catch (e) { return false; }
+}
+
+async function isChannelFollower(entity, uid) {
+  if (!uid) return false;
+  if ((entity.subscriberUids || []).includes(uid)) return true;
+  if (entity.ownerUid === uid || entity.createdBy === uid) return true;
+  try {
+    const s = await getDoc(doc(db, "channels", entity.id, "subscribers", uid));
+    return s.exists();
+  } catch (e) { return false; }
+}
+
 async function resolveGroup(token) {
   try {
     const q = query(collection(db, "groups"), where("inviteCode", "==", token), limit(1));
@@ -335,9 +361,10 @@ async function start(user) {
   const kind = channelToken ? "channel" : "group";
   const entity = kind === "channel" ? await resolveChannel(channelToken) : await resolveGroup(groupToken);
   if (!entity) { renderError("This invite is invalid or has expired."); return; }
+  const uid = user && user.uid;
   const isMember = kind === "channel"
-    ? (entity.subscriberUids || []).includes(user && user.uid) || entity.ownerUid === (user && user.uid)
-    : (entity.memberUids || []).includes(user && user.uid) || entity.ownerUid === (user && user.uid) || entity.createdBy === (user && user.uid);
+    ? await isChannelFollower(entity, uid)
+    : await isGroupMember(entity, uid);
   renderCard(entity, kind, isMember, !!user);
   if (isNativeApp()) autoContinue(user);
 }

@@ -2630,11 +2630,15 @@ function switchTab(tabName) {
    - A touch that starts inside an input, a horizontally-scrollable strip, or a
      video is ignored.
    - Any open overlay (story viewer, modal, sheet, call screen) blocks the
-     gesture entirely — a swipe on a modal must never switch the tab behind it. */
+     gesture entirely — a swipe on a modal must never switch the tab behind it.
+   - The chat list IS swipeable. It used to be excluded wholesale, which meant
+     the one surface you land on could not be swiped at all — you had to tap
+     into another tab before the gesture worked. A vertical drag still scrolls
+     the list; only a clearly horizontal one switches tabs. */
 const NEXA_SWIPE_ORDER = ['chats', 'stories', 'connect', 'community', 'settings'];
 const NEXA_SWIPE_IGNORE = 'input, textarea, select, video, audio, [contenteditable="true"], '
   + '.nexa-vn-player, .voice-bar, .stories-scroller, .status-tray, .sticker-tray, '
-  + '[data-no-swipe], .users, .messages';
+  + '[data-no-swipe], .messages';
 
 function nexaOverlayOpen() {
   const els = document.querySelectorAll('.overlay, .modal-overlay, .story-viewer-overlay, '
@@ -14836,6 +14840,20 @@ async function resolveGroupForInvite(groupId, groupName) {
   }
 }
 
+// Is the signed-in user already in this group? Answered from the live
+// `myGroups` snapshot (the same source that fills the Community tab), so the
+// card reflects membership without an extra read per message render.
+function amIGroupMember(groupId) {
+  if (!groupId) return false;
+  return (myGroups || []).some(g => g.id === groupId);
+}
+
+// Same question for a channel, answered from `myChannels`.
+function amIChannelFollower(channelId) {
+  if (!channelId) return false;
+  return (myChannels || []).some(c => c.id === channelId);
+}
+
 // Build a clickable in-chat invite card for group/channel invites
 function buildInviteCardHTML(msg) {
   const inv = msg.invite || {};
@@ -14844,23 +14862,37 @@ function buildInviteCardHTML(msg) {
   // out of the inline onclick JS string.
   const nameB64 = typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(inv.name || ''))).replace(/=+$/, '') : encodeURIComponent(inv.name || '');
   if (inv.kind === 'group') {
-    return `<div class="nexa-invite-card" data-kind="group">
+    const joined = amIGroupMember(inv.id);
+    const sub = joined
+      ? '✓ You’re already in this group'
+      : escapeHtml(inv.description || 'Join the group conversation');
+    const cta = joined
+      ? `<button class="nexa-invite-cta is-member" onclick="resolveGroupInviteWithName('${inv.id}', '${nameB64}')">Open</button>`
+      : `<button class="nexa-invite-cta" onclick="resolveGroupInviteWithName('${inv.id}', '${nameB64}')">Join</button>`;
+    return `<div class="nexa-invite-card${joined ? ' is-member' : ''}" data-kind="group">
       <div class="nexa-invite-icon">👥</div>
       <div class="nexa-invite-body">
         <div class="nexa-invite-title">${escapeHtml(inv.name || 'Group Invite')}</div>
-        <div class="nexa-invite-sub">${escapeHtml(inv.description || 'Join the group conversation')}</div>
+        <div class="nexa-invite-sub${joined ? ' is-member' : ''}">${sub}</div>
       </div>
-      <button class="nexa-invite-cta" onclick="resolveGroupInviteWithName('${inv.id}', '${nameB64}')">Join</button>
+      ${cta}
     </div>`;
   }
   if (inv.kind === 'channel') {
-    return `<div class="nexa-invite-card" data-kind="channel">
+    const following = amIChannelFollower(inv.id);
+    const sub = following
+      ? '✓ You’re already following this channel'
+      : escapeHtml(inv.description || 'Follow the channel to get updates');
+    const cta = following
+      ? `<button class="nexa-invite-cta is-member" onclick="resolveChannelFromInvite('${inv.id}')">Open</button>`
+      : `<button class="nexa-invite-cta" onclick="resolveChannelFromInvite('${inv.id}')">Follow</button>`;
+    return `<div class="nexa-invite-card${following ? ' is-member' : ''}" data-kind="channel">
       <div class="nexa-invite-icon">📢</div>
       <div class="nexa-invite-body">
         <div class="nexa-invite-title">${escapeHtml(inv.name || 'Channel Invite')}</div>
-        <div class="nexa-invite-sub">${escapeHtml(inv.description || 'Follow the channel to get updates')}</div>
+        <div class="nexa-invite-sub${following ? ' is-member' : ''}">${sub}</div>
       </div>
-      <button class="nexa-invite-cta" onclick="resolveChannelFromInvite('${inv.id}')">Follow</button>
+      ${cta}
     </div>`;
   }
   return '';

@@ -88,6 +88,37 @@ console.log("\n2) vertical scrolling is never hijacked");
   ok("a mostly-vertical drag does not switch tabs", switched.length === 0, JSON.stringify(switched));
 }
 
+console.log("\n2b) the chat list itself is swipeable");
+{
+  // The list you land on could not be swiped at all, so the gesture only
+  // worked after tapping into another tab first.
+  const { fire, switched } = makeEnv({ targetCls: "user-item" });
+  fire("touchstart", 300, 400);
+  fire("touchmove", 180, 405);
+  ok("a swipe starting on a chat row switches tabs", switched[0] === "stories", JSON.stringify(switched));
+}
+{
+  const { fire, switched } = makeEnv({ targetCls: "users" });
+  fire("touchstart", 300, 400);
+  fire("touchmove", 180, 402);
+  ok("a swipe starting on the list container switches tabs", switched[0] === "stories", JSON.stringify(switched));
+}
+{
+  // ...but a vertical drag through the list must still scroll it.
+  const { fire, switched } = makeEnv({ targetCls: "user-item" });
+  fire("touchstart", 200, 300);
+  fire("touchmove", 210, 470);
+  ok("scrolling the chat list does not switch tabs", switched.length === 0, JSON.stringify(switched));
+}
+{
+  // ...and the reverse direction: a right-swipe from Moments returns to Chats.
+  const { fire, switched, ctx } = makeEnv({ targetCls: "user-item" });
+  ctx.currentTab = "stories";
+  fire("touchstart", 120, 400);
+  fire("touchmove", 260, 402);
+  ok("right-swipe from Moments goes back to Chats", switched[0] === "chats", JSON.stringify(switched));
+}
+
 console.log("\n3) gestures that belong to other controls are left alone");
 {
   const { fire, switched } = makeEnv({ targetCls: "messages" });
