@@ -2948,3 +2948,66 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   reverse Moments→Chats swipe) and `tests/invite-card-membership.test.js` (23 —
   member/non-member per entity, cross-entity isolation, escaping, join.html
   wiring). Both were confirmed to FAIL against the old behaviour.
+
+## Archive + Lock chats (1:1 and groups) — do NOT regress
+- **Both are device-local list organisation**, like mute/favourite/block: maps in
+  `nexaPrefs` (`archivedChats`, `lockedChats`) keyed by CHAT KEY. A 1:1 key is
+  `getChatKey(me, uid)` (sorted, so both sides derive the same key); a group key is
+  `'g_' + groupId` via `groupChatKey()`, which cannot collide with a uid. Helpers:
+  `isArchivedChat` / `isLockedChat` / `setArchivedChat` / `setLockedChat` /
+  `contactChatKey` / `groupChatKey` in app-main.js (~line 3319).
+- **The long-press sheet is SHARED** — `openChatActionSheet(user, group)` handles
+  both. Archive/Lock rows are rebuilt on every open (`archiveLockSheetRows`) and
+  inserted at the TOP of `#chatActionList` (replacing the previous `#chatActionArchiveLock`
+  wrapper, so opening twice never stacks duplicates). The Block and Delete rows are
+  HIDDEN for groups: Block is 1:1-only, and there is **no `leaveGroup`** in this
+  app — do NOT invent one. Group deletion is owner-only via `deleteCurrentGroup`.
+- **Archived rows leave the main list** (`renderUsers` filters `!isArchivedChat(...)`
+  on the unfiltered list only; a SEARCH still shows them, so a lookup by @username
+  surfaces an archived conversation). They render in a collapsible section mounted
+  OUTSIDE the diff-rendered lists (`#archivedSectionChats` in the chats pane,
+  `#archivedSectionGroups` in the groups pane) because those lists' `innerHTML`
+  renders would wipe it. `renderArchivedChats()` / `renderArchivedGroups()` are
+  called from every list render.
+- **The section hides while a search is active** (both panes): the search results
+  already include archived rows, so an archive drawer underneath would duplicate
+  them. Do NOT remove that guard.
+- **A new message does NOT unarchive** a chat. That is deliberate — the point of
+  archiving a busy group is to stop it coming back. Unread counts still accumulate
+  and show on the archived header (`archivedUnreadCount`) and on the row.
+- **`.archived-section` is pinned below the chat scroller**, so it needs its own
+  `max-height: 46vh; overflow-y: auto; overscroll-behavior: contain` — without it
+  an expanded archive pushes the list out of the pane.
+- **Lock reuses App Lock** (`APP_LOCK_KEY`, `hashAppLockPin`). `ensureChatUnlocked(key)`
+  is the single gate, called from `selectChat`, `selectGroupChat`/`handleSelectGroupItem`,
+  and `openArchivedContact`. `requestChatUnlock` renders the PIN UI in the existing
+  `#appLockSetupModal` and offers **fingerprint first** when `biometricEnabled()`
+  (auto-clicks the bio button ~220ms after open, falling back to the PIN field).
+  - A device with **no PIN** (`appLockAvailable()` false) opens the chat anyway —
+    never trap a user in a chat they cannot read. `toggleLockChat` routes through
+    `openAppLockSetupModal()` instead of locking.
+  - `unlockedThisSession` keeps a chat open after the first unlock for the session;
+    it re-locks on reload. Do NOT prompt on every tap.
+- **`escapeJsAttr(str)`** (app-main.js, next to `escapeHtml`) is REQUIRED for any
+  value interpolated into an inline `onclick` inside a single-quoted JS string.
+  `escapeHtml` alone is NOT enough: it emits `&#39;` for an apostrophe, the HTML
+  parser decodes that back to `'` before the handler is parsed, and a contact named
+  `O'Brien` then breaks the whole handler — Archive/Lock silently do nothing. It
+  backslash-escapes first, then HTML-encodes. Unit-tested with `O'Brien`, quotes,
+  backslashes and a `</div><script>` payload.
+- Tests: `tests/archive-lock.test.js` (60 — archive/lock state, key symmetry,
+  the unlock gate incl. refusal-blocks and session-does-not-nag, the REAL
+  `renderArchivedChats` output against a DOM stub, and `escapeJsAttr` round-trips).
+
+## Tab swipe must yield to real horizontal scrollers
+- `nexaScrollsHorizontally(el)` walks up from the touched node and returns true
+  when an ancestor is an actual horizontal strip. Do NOT go back to a hardcoded
+  selector list (it missed the "Find channels" carousel, so swiping it scrolled
+  the cards AND changed tab).
+- It must compare **sideways overflow against vertical overflow** (`overX >= overY`).
+  CSS computes `overflow-x: auto` whenever only `overflow-y` is set, so a purely
+  vertical list (the chat list) reports as horizontally scrollable; without the
+  comparison the chat list would stop swiping tabs entirely. `tests/tab-swipe.test.js`
+  has a case for each side (carousel blocked, vertical list still swipes).
+- When stubbing this in tests, `getComputedStyle` must be on the `window` object —
+  the real code calls `window.getComputedStyle`.
