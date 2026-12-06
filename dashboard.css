@@ -8573,23 +8573,81 @@ a:focus-visible, [tabindex]:focus-visible {
   text-align: center;
   animation: nexaFadeIn 0.45s ease;
 }
+.nexa-splash-orbit {
+  position: relative;
+  width: 106px;
+  height: 106px;
+  display: grid;
+  place-items: center;
+}
+/* The rolling arc. A conic gradient masked to a thin ring, spun forever. */
+.nexa-splash-orbit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg,
+    rgba(74, 148, 240, 0) 0deg, rgba(74, 148, 240, 0) 190deg,
+    #4a94f0 275deg, #35c98a 335deg, rgba(53, 201, 138, 0) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  animation: nexaOrbit 1.45s linear infinite;
+}
+.nexa-splash-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border-radius: 30px;
+  background: radial-gradient(circle, rgba(22, 111, 229, 0.34) 0%, rgba(22, 111, 229, 0) 70%);
+  filter: blur(7px);
+  animation: nexaOrbitGlow 2.6s ease-in-out infinite;
+}
+:root[data-theme="nexa"] .nexa-splash-orbit::after {
+  background: radial-gradient(circle, rgba(74, 148, 240, 0.42) 0%, rgba(74, 148, 240, 0) 70%);
+}
 .nexa-splash-logo {
-  width: 86px;
-  height: 86px;
-  border-radius: 26px;
+  position: relative;
+  z-index: 1;
+  width: 84px;
+  height: 84px;
+  border-radius: 25px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 46px;
+  overflow: hidden;
+  font-size: 45px;
   font-weight: 700;
   color: #fff;
   background: linear-gradient(135deg, #4a94f0 0%, #166fe5 50%, #0b5bd3 100%);
   box-shadow: 0 18px 50px rgba(22, 111, 229, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
 }
+.nexa-splash-logo::after {
+  content: "";
+  position: absolute;
+  top: -40%;
+  left: -70%;
+  width: 55%;
+  height: 180%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: rotate(12deg);
+  animation: nexaSweep 2.8s ease-in-out infinite;
+}
 .nexa-splash-name {
   font-size: 30px;
   font-weight: 800;
   letter-spacing: 0.5px;
+}
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .nexa-splash-name {
+    background-image: linear-gradient(100deg,
+      currentColor 0%, currentColor 38%, #4a94f0 48%,
+      #35c98a 54%, currentColor 64%, currentColor 100%);
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: nexaRoll 3.2s linear infinite;
+  }
 }
 .nexa-splash-tag {
   font-size: 13px;
@@ -8598,72 +8656,61 @@ a:focus-visible, [tabindex]:focus-visible {
   text-transform: uppercase;
   color: var(--sp-mid);
 }
-.nexa-splash-dots {
+.nexa-splash-wave {
   display: flex;
-  gap: 7px;
+  gap: 8px;
+  align-items: center;
+  height: 14px;
 }
-.nexa-splash-dots span {
+.nexa-splash-wave span {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--sp-dot);
-  animation: splashPulse 1.2s infinite;
+  animation: nexaWave 1.15s ease-in-out infinite;
 }
-.nexa-splash-dots span:nth-child(2) { animation-delay: 0.18s; }
-.nexa-splash-dots span:nth-child(3) { animation-delay: 0.36s; }
-@keyframes splashPulse {
-  0%, 100% { opacity: 0.25; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1); }
-}
-@keyframes nexaFadeIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nexa-splash-dots span { animation: none; }
-}
-
-/* Boot progress — a slim bar + percentage that tracks real init milestones.
-   The width transition makes each milestone glide in rather than jump. */
-.nexa-splash-progress {
-  width: 210px;
-  max-width: 70vw;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-.nexa-splash-bar {
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--sp-track);
-  overflow: hidden;
-}
-.nexa-splash-bar-fill {
-  width: 0%;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #4a94f0 0%, #166fe5 60%, #35c98a 100%);
-  box-shadow: 0 0 12px rgba(22, 111, 229, 0.55);
-  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.nexa-splash-pct {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  color: var(--sp-mid);
-  font-variant-numeric: tabular-nums;
-}
-/* Honest "still working" hint: shown only while the bar is below 100%, so a
-   slow load reads as progress rather than a stuck screen. */
+.nexa-splash-wave span:nth-child(2) { animation-delay: 0.15s; }
+.nexa-splash-wave span:nth-child(3) { animation-delay: 0.3s; }
+/* Status line: what is happening, never how far along. */
 .nexa-splash-hold {
-  min-height: 14px;
+  min-height: 15px;
+  max-width: 76vw;
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.2px;
   color: var(--sp-faint);
   text-align: center;
+}
+@keyframes nexaOrbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes nexaOrbitGlow {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+@keyframes nexaSweep {
+  0% { left: -70%; }
+  55%, 100% { left: 130%; }
+}
+@keyframes nexaRoll {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+@keyframes nexaWave {
+  0%, 100% { transform: translateY(0) scale(0.85); opacity: 0.28; }
+  40% { transform: translateY(-5px) scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nexa-splash-orbit::before,
+  .nexa-splash-orbit::after,
+  .nexa-splash-logo::after,
+  .nexa-splash-wave span { animation: none; }
+  .nexa-splash-name {
+    animation: none;
+    background: none;
+    color: currentColor;
+    -webkit-text-fill-color: currentColor;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════ */

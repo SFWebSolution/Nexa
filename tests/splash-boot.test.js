@@ -1,0 +1,159 @@
+/* Splash / boot invariants.
+   The bug these lock down: 'paint' was declared in NEXA_BOOT_STEPS but no
+   nexaBootStep('paint') call existed anywhere, so the milestone total capped at
+   96, nexaBootFinish() never ran, and EVERY app open sat on the splash for the
+   full 8s safety timeout. Nothing failed — it just felt slow. These checks make
+   that class of bug impossible to reintroduce silently. */
+const fs = require("fs");
+const vm = require("vm");
+const path = require("path");
+
+const APP_RAW = fs.readFileSync(path.join(__dirname, "..", "app-main.js"), "utf8");
+
+/* Strip comments before scanning for calls. A comment that merely MENTIONS
+   nexaBootStep('paint') would otherwise satisfy the check — which is exactly
+   how a missing call slipped past review the first time. */
+function stripComments(src) {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+}
+const APP = stripComments(APP_RAW);
+const HTML = fs.readFileSync(path.join(__dirname, "..", "dashboard.html"), "utf8");
+const CSS = fs.readFileSync(path.join(__dirname, "..", "dashboard.css"), "utf8");
+
+let pass = 0, fail = 0;
+const ok = (n, c, e) => {
+  if (c) { pass++; console.log("  \u2713 " + n); }
+  else { fail++; console.log("  \u2717 " + n + (e ? " \u2014 " + e : "")); }
+};
+
+function stepsTable() {
+  const m = APP.match(/const NEXA_BOOT_STEPS = \{([\s\S]*?)\n\};/);
+  if (!m) return null;
+  const body = m[1].replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const out = {};
+  body.replace(/(\w+)\s*:\s*(\d+)/g, (_, k, v) => { out[k] = Number(v); });
+  return out;
+}
+
+console.log("1) every declared boot step is actually fired");
+{
+  const steps = stepsTable();
+  ok("the steps table is present", !!steps);
+  const never = Object.keys(steps).filter(
+    (k) => !new RegExp("nexaBootStep\\(['\"]" + k + "['\"]\\)").test(APP)
+  );
+  ok("no declared step is orphaned", never.length === 0, never.join(", "));
+  // 'paint' specifically was the orphan that caused the 8s stall.
+  ok("'paint' is fired", /nexaBootStep\(['"]paint['"]\)/.test(APP));
+}
+
+console.log("\n2) the weights add up to the completion total");
+{
+  const steps = stepsTable();
+  const sum = Object.values(steps).reduce((a, b) => a + b, 0);
+  const total = Number((APP.match(/const NEXA_BOOT_TOTAL = (\d+)/) || [])[1]);
+  ok("a completion total is declared", Number.isFinite(total), String(total));
+  ok("the weights sum to that total", sum === total, sum + " vs " + total);
+  ok("the total is 100", total === 100, String(total));
+}
+
+console.log("\n3) completing every step reveals the app (no safety timeout needed)");
+{
+  // Pull in the real boot machinery, starting before the steps table so the
+  // splash flag declaration is included too.
+  // Use the RAW source here: stripComments() is a line-based heuristic and
+  // would corrupt regex literals that contain //.
+  const start = APP_RAW.indexOf("let _nexaSplashShown = false;");
+  const end = APP_RAW.indexOf("/* Play the send button's \"sent\" pulse once");
+  let code = APP_RAW.slice(start, end);
+  // Drop the IIFE safety timer: it would fire a real setTimeout in the test.
+  code = code.replace(/\(function \(\) \{[\s\S]*?\}\)\(\);/, "");
+
+  // revealNexaApp() lives inside the extracted slice, so it can't be stubbed.
+  // The reveal signal we assert on is the splash flag it sets.
+  const ctx = {
+    console, Set, Math, String, Number, Object,
+    document: { getElementById: () => null },
+    requestAnimationFrame: () => {},
+    setTimeout: () => {},
+  };
+  vm.createContext(ctx);
+  vm.runInContext(
+    code + "\n;globalThis.__t = { nexaBootStep, nexaBootPct, shown: () => _nexaSplashShown };",
+    ctx
+  );
+
+  const steps = stepsTable();
+  const keys = Object.keys(steps);
+
+  // One step short of the full set must NOT reveal.
+  keys.slice(0, -1).forEach((k) => ctx.__t.nexaBootStep(k));
+  ok("a partial boot does not reveal the app", ctx.__t.shown() === false);
+  ok("a partial boot is below 100", ctx.__t.nexaBootPct() < 100, String(ctx.__t.nexaBootPct()));
+
+  // The final step completes the total and reveals.
+  ctx.__t.nexaBootStep(keys[keys.length - 1]);
+  ok("the app is revealed once every step completes", ctx.__t.shown() === true);
+  ok("progress reaches 100", ctx.__t.nexaBootPct() === 100, String(ctx.__t.nexaBootPct()));
+}
+
+console.log("\n4) the splash no longer shows a percentage");
+{
+  ok("no percentage element in the markup", !/id="nexaSplashPct"/.test(HTML));
+  ok("no progress bar element in the markup", !/id="nexaSplashBarFill"/.test(HTML));
+  ok("no percentage element is written by JS", !/nexaSplashPct/.test(APP));
+  ok("no bar fill is written by JS", !/nexaSplashBarFill/.test(APP));
+  ok("the dead CSS rules are gone", !/\.nexa-splash-bar-fill/.test(CSS));
+}
+
+console.log("\n5) the rolling loader is present and animated");
+{
+  ok("the orbit element is in the markup", /class="nexa-splash-orbit"/.test(HTML));
+  ok("the orbit is animated in the inline first-paint CSS", /@keyframes nexaOrbit/.test(HTML));
+  ok("the orbit is animated in dashboard.css too", /@keyframes nexaOrbit/.test(CSS));
+  ok("the wave replaced the dots", /class="nexa-splash-wave"/.test(HTML));
+  ok("the wave animates", /@keyframes nexaWave/.test(CSS));
+  ok("the wordmark light rolls", /@keyframes nexaRoll/.test(CSS));
+  ok("the logo sweep exists", /@keyframes nexaSweep/.test(CSS));
+  ok("reduced motion disables every splash animation",
+    /prefers-reduced-motion: reduce\)[\s\S]{0,320}nexa-splash-orbit::before[\s\S]{0,320}nexa-splash-wave span \{ animation: none; \}/.test(CSS));
+  ok("the status line still exists (no dead splash if init is slow)",
+    /id="nexaSplashHold"/.test(HTML));
+}
+
+console.log("\n6) the boot does not block on non-critical work");
+{
+  ok("presence is not awaited on the critical path", !/await updateOnline\(true\)/.test(APP));
+  ok("FCM is still fire-and-forget", /initFCM\(user\.uid\)\.catch/.test(APP));
+  // 'community' must wait for real data, not just for listeners to start.
+  ok("community is gated on both snapshots", /_maybeBootCommunity\('groups'\)/.test(APP) &&
+    /_maybeBootCommunity\('channels'\)/.test(APP));
+  const communityFiredInline = /checkVideoUrlParam\(\);\s*nexaBootStep\('community'\)/.test(APP);
+  ok("community is NOT fired right after starting the listeners", !communityFiredInline);
+  ok("a listener error still completes the milestone (no stranded splash)",
+    (APP.match(/_maybeBootCommunity\('groups'\)/g) || []).length >= 2 &&
+    (APP.match(/_maybeBootCommunity\('channels'\)/g) || []).length >= 2);
+}
+
+console.log("\n7) the final milestone order is preserved");
+{
+  // 'settle' must remain last and must come after 'paint', so the freshly
+  // ordered list paints before the splash lifts.
+  const paintIdx = APP.indexOf("nexaBootStep('paint')");
+  const settleIdx = APP.indexOf("nexaBootStep('settle')");
+  ok("paint is fired", paintIdx > -1);
+  ok("settle is fired", settleIdx > -1);
+  ok("paint comes before settle", paintIdx < settleIdx, paintIdx + " vs " + settleIdx);
+  ok("settle is still the final barrier", /requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => nexaBootStep\('settle'\)\)\)/.test(APP));
+}
+
+console.log("\n8) chat ordering is settled before the reveal");
+{
+  ok("initial chat timestamps are awaited before chats completes",
+    /await loadInitialChatTimestamps\(\);\s*[\s\S]{0,600}?nexaBootStep\('chats'\)/.test(APP));
+}
+
+console.log("\n" + (fail === 0 ? "\u2713 PASSED" : "\u2717 FAILED") + " \u2014 " + pass + " passed, " + fail + " failed");
+process.exit(fail === 0 ? 0 : 1);

@@ -768,16 +768,19 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   uninstall; the web update card carries the `.app-update-hint` note for that.
 
 ## Sign-in handoff + tap snappiness (do NOT regress)
-- **`NEXA_BOOT_STEPS` totals EXACTLY 100 and `settle` (1) is the LAST/most-completing
-  step.** `paint` is 4, so the bar does NOT reach 100% at paint — only when the
-  `settle` rAF chain fires does `nexaBootPct()` hit 100 and `revealNexaApp()` run.
-  Do NOT set `settle: 0` (then paint completes 100 and the splash lifts before the
-  chat list settles) and do NOT raise any other weight, or the reveal bypasses
-  `settle` and the list re-sorts after the handoff (the "not perfect when signing
-  in" bug).
-- **`await loadInitialChatTimestamps()`** before marking `chats`/`community` done —
-  it fetches the newest messages per partner and ONLY THEN is the chat order final.
-  It used to run un-awaited, so the list re-sorted a beat AFTER the splash faded.
+- **`NEXA_BOOT_STEPS` totals EXACTLY `NEXA_BOOT_TOTAL` (100) and `settle` (1) is the
+  LAST/most-completing step.** `paint` is 4, so 100 is NOT reached at paint — only
+  when the `settle` rAF chain fires does `nexaBootPct()` hit 100 and
+  `revealNexaApp()` run. Do NOT set `settle: 0` (then paint completes 100 and the
+  splash lifts before the chat list settles) and do NOT raise any other weight, or
+  the reveal bypasses `settle` and the list re-sorts after the handoff (the "not
+  perfect when signing in" bug). **Every weight added to the table needs a matching
+  `nexaBootStep('<name>')` call** — a declared-but-unfired step caps the total below
+  100 and makes every open wait out the 8s safety timeout (see the splash section).
+- **`await loadInitialChatTimestamps()` before firing `chats`** — it fetches the
+  newest messages per partner and ONLY THEN is the chat order final. It used to run
+  un-awaited, so the list re-sorted a beat AFTER the splash faded. (`community` is
+  separate: it waits for the groups/channels snapshots, see the splash section.)
 - The **welcome toast is deferred** via `showWelcomeToastAfterReveal()` /
   `flushWelcomeToast()` and fires ~250ms after `nexa-splash.nexa-done` — never on
   top of the splash or a half-settled dashboard.
@@ -1616,11 +1619,63 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   preview pauses, the blob URL is revoked and the element is muted on close
   (mutation-verified: removing the teardown fails 3 checks).
 
-## Boot progress bar (dashboard.html splash + app-main.js)
-- The splash now carries a real 0→100% bar (`#nexaSplashProgress` / `#nexaSplashBarFill` / `#nexaSplashPct` / `#nexaSplashHold`) driven by `nexaBootStep(name)` in app-main.js. Milestones are WEIGHTED (`NEXA_BOOT_STEPS`: auth 15, profile 10, users 15, listeners 20, chats 20, community 15, paint 5) and idempotent; `nexaBootPaint()` only ever moves the bar FORWARD. `revealNexaApp()` fires exactly when the total hits 100 (the `paint` step) — the app is NOT revealed earlier. Do NOT revert to a fixed-timer bar — 100% must mean "ready".
-- **100% is a PROMISE, and it is never faked.** 100% is only reached when EVERY milestone (including `users`) has actually completed — i.e. the user list is loaded and showing. There are two reveal paths and they are deliberately different: `nexaBootFinish()` (all milestones done → 100% → reveal) and `nexaBootRevealIncomplete()` (the safety timeout / first-run profile-setup path → reveals at the CURRENT held progress, **capped at 99**, leaving the bar short of 100). The old code called `nexaBootFinish()` from the 12s hard timeout and from the `profileSetupRequired` branch, which forced 100% for an app that wasn't loaded — that is the "splash hit 100% but no users were showing" bug. Do NOT reintroduce a `nexaBootPaint(100)` / `nexaBootFinish()` call on any path that isn't genuinely fully loaded. `nexaBootStep` routes `pct >= 100` through `nexaBootFinish()` so the hold label is cleared at the same time.
-- While the bar is below 100%, `#nexaSplashHold` shows "Loading your chats and contacts…" so a slow load reads as progress, not a stuck screen; `nexaBootFinish()` clears it. CSS `.nexa-splash-hold` in dashboard.css.
-- `nexaBootStep('users')` is fired from INSIDE the `users` onSnapshot (after `renderUsers()`), not at kick-off, so the bar reflects the real chat-list readiness. All boot globals (`_nexaBootDone`, `_nexaBootShownPct`, `_nexaSplashShown`) are `let`, so the boot functions must run before/with them (they live together near the reveal block, ~line 555).
+## Splash loader (rolling) + boot milestones (dashboard.html + app-main.js + dashboard.css)
+- **There is NO percentage and NO progress bar on the splash.** The old 0→100% bar
+  (`#nexaSplashProgress` / `#nexaSplashBarFill` / `#nexaSplashPct`) was removed on
+  request — a counter on every open reads as slow. It is replaced by a **rolling
+  loader**: `.nexa-splash-orbit` (a 106px conic-gradient arc masked to a thin ring,
+  spun by `@keyframes nexaOrbit` 1.45s linear) around the logo badge, a light that
+  sweeps the badge (`nexaSweep`), a light that rolls across the "Nexa" wordmark
+  (`nexaRoll`, behind an `@supports (background-clip: text)` guard so a browser
+  without it keeps solid readable text), and a 3-dot rolling wave
+  (`.nexa-splash-wave` / `nexaWave`) in place of the old pulsing dots.
+  `#nexaSplashHold` remains and carries words only ("Loading your chats…",
+  "Loading your chats and contacts…") — never a number. Every animation is
+  disabled under `prefers-reduced-motion: reduce` (the wordmark also drops its
+  gradient so it can't render invisible).
+- **The splash CSS lives in TWO places and both must stay in sync:** the inline
+  `<style>` in `dashboard.html` (paints on the very first frame, before the
+  external stylesheets arrive) and the `.nexa-splash*` block in `dashboard.css`.
+  Edit both or the first paint and the settled paint disagree.
+- **Milestones are WEIGHTED and the weights MUST sum to `NEXA_BOOT_TOTAL` (100):**
+  auth 15, profile 10, users 10, connections 10, listeners 20, chats 20,
+  community 10, paint 4, settle 1. `nexaBootStep(name)` is idempotent; `nexaBootPct()`
+  sums completed weights; `nexaBootFinish()` (only at a genuine 100) clears the hold
+  label and calls `revealNexaApp()`.
+- **THE 8-SECOND-STALL BUG (do not reintroduce).** `paint` was declared in
+  `NEXA_BOOT_STEPS` but **no `nexaBootStep('paint')` call existed anywhere**. The
+  total therefore capped at 96, `nexaBootFinish()` never ran, and EVERY app open
+  silently sat on the splash until the 8s safety timeout — the "opening takes a lot
+  of time" complaint. Nothing errored; it just waited. The call now sits in the
+  same double-rAF chain as `settle` (paint first, then settle) so both land after
+  the freshly-ordered chat list has painted. **`tests/splash-boot.test.js` asserts
+  (a) every declared step is actually fired, (b) the weights sum to
+  `NEXA_BOOT_TOTAL`, and (c) completing every step reveals the app without the
+  timeout** — it strips comments before scanning, because a comment that merely
+  mentions `nexaBootStep('paint')` otherwise satisfies the check (that is how the
+  bug got past review).
+- **`community` completes on DATA, not on "listener started".** `_maybeBootCommunity('groups'|'channels')`
+  is called from each listener's first snapshot (and from its error handler, so a
+  failing listener can't strand the splash) and only fires `nexaBootStep('community')`
+  when BOTH have arrived. Firing it right after `listenMyGroups()`/`listenMyChannels()`
+  let the splash lift before the Community panes painted — the "not perfect when
+  opened" symptom. Either snapshot may legitimately be empty; this counts arrivals.
+- **`chats` must still be fired AFTER `await loadInitialChatTimestamps()`**, which is
+  what makes the chat order final before the reveal (otherwise the list re-sorts a
+  beat after the splash fades).
+- **Presence is NOT awaited on the boot path.** `updateOnline(true)` is a network
+  WRITE and nothing in the first paint depends on it (our own dot resolves from the
+  shared presence listener a moment later); awaiting it put a full round-trip on the
+  critical path of every open. `initFCM()` stays fire-and-forget for the same reason.
+- **100% is a PROMISE and is never faked.** `nexaBootFinish()` runs only when every
+  milestone genuinely completed. `nexaBootRevealIncomplete()` is the safety net
+  (8s timeout / first-run profile setup) and reveals at whatever was really reached
+  without claiming completion. Do NOT call `nexaBootFinish()` from a path that isn't
+  fully loaded.
+- Boot globals (`_nexaBootDone`, `_nexaBootShownPct`, `_nexaSplashShown`) are `let`
+  and live together with the reveal block, so the boot functions must run before/with
+  them. `nexaBootStep('users')` is fired from INSIDE the `users` onSnapshot (after
+  `renderUsers()`), not at kick-off.
 
 ## Story composer redesign (dashboard.html `.status-modal` + app-main.js + dashboard.css)
 - The story composer (`#statusModalBox`) is now a **full-screen WhatsApp-style editor**: floating top bar (close / "New Story" / 😀 sticker button) over a tall editor canvas (`.status-preview-wrap`, flex-grow, `height:88vh` modal), with a bottom `.status-sheet` holding the tabs, music search, caption textarea and Cancel/Share. The empty state is `.status-empty-state` (`#statusEmptyState`), painted by `openStatusModal()` and replaced by `setStatusPreview(html)` on image/video preview. Preview media uses `object-fit: contain` (not `cover`) so nothing is cropped.
@@ -1733,7 +1788,7 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - **Composer**: `#text { max-height: min(22vh, 140px) }` caps the auto-grow so the composer can't balloon on tiny screens.
 
 ## Splash boot gating + "new update available" prompt (do NOT regress)
-- **The splash cannot reach 100% until the CONNECTIONS snapshot has landed.**
+- **The splash cannot finish (reach 100, so it lifts) until the CONNECTIONS snapshot has landed.**
   `NEXA_BOOT_STEPS` has a dedicated `connections: 10` milestone (users/community
   were lowered to 10 to keep the total at 100) fired from `startConnectionsListener`'s
   first snapshot alongside `_connectionsLoaded = true`. Without this the dashboard

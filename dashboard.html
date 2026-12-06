@@ -57,28 +57,99 @@
       color: #e6ebf2;
     }
     .nexa-splash-inner { display: flex; flex-direction: column; align-items: center; gap: 22px; text-align: center; }
+    /* Logo badge inside a slowly rolling arc — the "rolling" loader. */
+    .nexa-splash-orbit {
+      position: relative;
+      width: 106px; height: 106px;
+      display: grid; place-items: center;
+    }
+    .nexa-splash-orbit::before {
+      content: ""; position: absolute; inset: 0; border-radius: 50%;
+      background: conic-gradient(from 0deg,
+        rgba(74,148,240,0) 0deg, rgba(74,148,240,0) 190deg,
+        #4a94f0 275deg, #35c98a 335deg, rgba(53,201,138,0) 360deg);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+              mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+      animation: nexaOrbit 1.45s linear infinite;
+    }
+    .nexa-splash-orbit::after {
+      content: ""; position: absolute; inset: 12px; border-radius: 30px;
+      background: radial-gradient(circle, rgba(22,111,229,.34) 0%, rgba(22,111,229,0) 70%);
+      filter: blur(7px);
+      animation: nexaOrbitGlow 2.6s ease-in-out infinite;
+    }
+    html[data-theme="nexa"] .nexa-splash-orbit::after {
+      background: radial-gradient(circle, rgba(74,148,240,.42) 0%, rgba(74,148,240,0) 70%);
+    }
     .nexa-splash-logo {
-      width: 86px; height: 86px; border-radius: 26px;
+      position: relative; z-index: 1;
+      width: 84px; height: 84px; border-radius: 25px;
       display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-size: 46px; font-weight: 700; color: #fff;
+      font-size: 45px; font-weight: 700; color: #fff;
       background: linear-gradient(135deg, #4a94f0 0%, #166fe5 50%, #0b5bd3 100%);
       box-shadow: 0 18px 50px rgba(22,111,229,.45), 0 0 0 1px rgba(255,255,255,.12) inset;
     }
+    /* A light that sweeps across the badge. */
+    .nexa-splash-logo::after {
+      content: ""; position: absolute; top: -40%; left: -70%;
+      width: 55%; height: 180%;
+      background: linear-gradient(100deg, transparent, rgba(255,255,255,.55), transparent);
+      transform: rotate(12deg);
+      animation: nexaSweep 2.8s ease-in-out infinite;
+    }
     .nexa-splash-name { font-size: 30px; font-weight: 800; letter-spacing: .5px; }
+    /* Light rolls across the wordmark. Guarded so a browser without
+       background-clip:text keeps solid, readable text. */
+    @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+      .nexa-splash-name {
+        background-image: linear-gradient(100deg,
+          currentColor 0%, currentColor 38%, #4a94f0 48%,
+          #35c98a 54%, currentColor 64%, currentColor 100%);
+        background-size: 250% 100%;
+        -webkit-background-clip: text; background-clip: text;
+        color: transparent;
+        animation: nexaRoll 3.2s linear infinite;
+      }
+    }
     .nexa-splash-tag { font-size: 13px; font-weight: 600; letter-spacing: 3.5px; text-transform: uppercase; opacity: .55; }
-    .nexa-splash-dots { display: flex; gap: 7px; }
-    .nexa-splash-dots span { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .28; animation: splashPulse 1.2s infinite; }
-    .nexa-splash-dots span:nth-child(2) { animation-delay: .18s; }
-    .nexa-splash-dots span:nth-child(3) { animation-delay: .36s; }
-    .nexa-splash-progress { width: 210px; max-width: 70vw; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-    .nexa-splash-bar { width: 100%; height: 4px; border-radius: 999px; background: rgba(13,24,48,.12); overflow: hidden; }
-    html[data-theme="nexa"] .nexa-splash-bar { background: rgba(230,235,242,.14); }
-    .nexa-splash-bar-fill { width: 0%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4a94f0 0%, #166fe5 60%, #35c98a 100%); box-shadow: 0 0 12px rgba(22,111,229,.55); transition: width .45s cubic-bezier(.22,1,.36,1); }
-    .nexa-splash-pct { font-size: 12px; font-weight: 700; letter-spacing: 1px; opacity: .6; font-variant-numeric: tabular-nums; }
-    .nexa-splash-hold { min-height: 14px; font-size: 11.5px; font-weight: 500; letter-spacing: .2px; opacity: .5; }
-    @keyframes splashPulse { 0%,100% { opacity:.25; transform:scale(.85); } 50% { opacity:1; transform:scale(1); } }
-    @media (prefers-reduced-motion: reduce) { .nexa-splash-dots span { animation: none; } }
+    /* Rolling wave, in place of the old dots + percentage bar. */
+    .nexa-splash-wave { display: flex; gap: 8px; align-items: center; height: 14px; }
+    .nexa-splash-wave span {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: currentColor; opacity: .3;
+      animation: nexaWave 1.15s ease-in-out infinite;
+    }
+    .nexa-splash-wave span:nth-child(2) { animation-delay: .15s; }
+    .nexa-splash-wave span:nth-child(3) { animation-delay: .3s; }
+    .nexa-splash-hold {
+      min-height: 15px; max-width: 76vw;
+      font-size: 11.5px; font-weight: 500; letter-spacing: .2px;
+      opacity: .5; text-align: center;
+    }
+    @keyframes nexaOrbit { to { transform: rotate(360deg); } }
+    @keyframes nexaOrbitGlow {
+      0%, 100% { opacity: .55; transform: scale(1); }
+      50%      { opacity: 1;    transform: scale(1.1); }
+    }
+    @keyframes nexaSweep {
+      0%       { left: -70%; }
+      55%, 100% { left: 130%; }
+    }
+    @keyframes nexaRoll {
+      from { background-position: 180% 0; }
+      to   { background-position: -80% 0; }
+    }
+    @keyframes nexaWave {
+      0%, 100% { transform: translateY(0) scale(.85); opacity: .28; }
+      40%      { transform: translateY(-5px) scale(1); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .nexa-splash-orbit::before, .nexa-splash-orbit::after,
+      .nexa-splash-logo::after, .nexa-splash-wave span { animation: none; }
+      .nexa-splash-name { animation: none; background: none; color: currentColor; -webkit-text-fill-color: currentColor; }
+    }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -144,20 +215,15 @@
        hard timeout so the UI is never stuck behind it). -->
   <div class="nexa-splash" id="nexaSplash" aria-hidden="true">
     <div class="nexa-splash-inner">
-      <div class="nexa-splash-logo">N</div>
+      <div class="nexa-splash-orbit"><div class="nexa-splash-logo">N</div></div>
       <div class="nexa-splash-name">Nexa</div>
       <div class="nexa-splash-tag">Chat · Moments · Video · Live</div>
-      <div class="nexa-splash-dots"><span></span><span></span><span></span></div>
-      <!-- Real boot progress: advances as actual init milestones complete, so
-           100% genuinely means "everything is loaded, including the user list".
-           Driven by nexaBoot*() in app-main.js; the dashboard is revealed once
-           the app is genuinely ready. The bar is NEVER pushed to 100% for an
-           app that isn't ready — if init stalls, it reveals below 100. -->
-      <div class="nexa-splash-progress" id="nexaSplashProgress">
-        <div class="nexa-splash-bar"><div class="nexa-splash-bar-fill" id="nexaSplashBarFill"></div></div>
-        <div class="nexa-splash-pct" id="nexaSplashPct">0%</div>
-        <div class="nexa-splash-hold" id="nexaSplashHold"></div>
-      </div>
+      <div class="nexa-splash-wave"><span></span><span></span><span></span></div>
+      <!-- No percentage: the rolling arc + wave carry the wait. The label only
+           ever says what is happening, never how far along, so a slow load
+           cannot read as a stuck counter. Reveal timing still comes from the
+           real init milestones (nexaBoot*() in app-main.js). -->
+      <div class="nexa-splash-hold" id="nexaSplashHold">Loading your chats…</div>
     </div>
   </div>
 

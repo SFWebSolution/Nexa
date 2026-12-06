@@ -712,7 +712,10 @@ auth.onAuthStateChanged(async (user) => {
     loadUnreadCounts();
     listenIncoming();
     initPWA();
-    await updateOnline(true);
+    // Presence is a network WRITE and nothing in the first paint depends on it
+    // (our own dot resolves from the shared presence listener a moment later).
+    // Awaiting it put a full round-trip on the critical path of every open.
+    updateOnline(true);
     nexaBootStep('chats');
     maybeReopenLastChat();
     listenMyGroups();
@@ -722,7 +725,10 @@ auth.onAuthStateChanged(async (user) => {
     checkGroupInviteUrlParam();
     checkChannelInviteUrlParam();
     checkVideoUrlParam();
-    nexaBootStep('community');
+    // 'community' is fired by the groups/channels snapshots themselves (see
+    // _maybeBootCommunity). Firing it here would only mean "listeners started",
+    // so the splash could lift before the community panes had painted and the
+    // user would watch them fill in — the "not perfect when opened" symptom.
     console.log("✅ App fully ready");
     // Final milestone: let the browser paint the ready dashboard behind the
     // splash, then fade it. Reaching 100% here is what actually reveals the app.
@@ -730,7 +736,12 @@ auth.onAuthStateChanged(async (user) => {
     // list paint (and the reopened chat finish selecting) before the splash
     // lifts, so the user never sees the list re-sort or the pane pop after the
     // handoff — "everything perfect before the splash switches".
+    // 'paint' must be fired before 'settle': it is a declared weight, and a
+    // declared-but-unfired step caps the total below 100 so the splash never
+    // lifts on its own. Both are rAF-chained so they land AFTER the browser has
+    // painted the freshly-ordered chat list.
     requestAnimationFrame(() => requestAnimationFrame(() => {
+      nexaBootStep('paint');
       requestAnimationFrame(() => requestAnimationFrame(() => nexaBootStep('settle')));
     }));
     // Re-engagement nudge: pops a fun welcome-back popup when the user
@@ -769,29 +780,36 @@ const NEXA_BOOT_STEPS = {
   chats: 20,       // chats / unread / FCM ready
   community: 10,   // groups + channels + stories ready
   paint: 4,        // dashboard painted
-  settle: 1        // final barrier: 100% is reached only AFTER the
+  settle: 1        // final barrier: 100 is reached only AFTER the
                    // freshly-ordered chat list has painted (see below)
 };
+/* Must equal the sum of NEXA_BOOT_STEPS. A step declared here but never fired
+   leaves the total short of 100, nexaBootFinish() never runs, and EVERY open
+   silently waits out the safety timeout — which is exactly what happened when
+   'paint' was added to the table without a matching nexaBootStep('paint') call
+   (the total topped out at 96 and every cold start sat on the splash for the
+   full 8s safety timeout). tests/splash-boot.test.js asserts this sum and that
+   every declared step is actually fired. */
+const NEXA_BOOT_TOTAL = 100;
+
 let _nexaBootDone = new Set();
 let _nexaBootShownPct = 0;
 
 function nexaBootPct() {
   let sum = 0;
   _nexaBootDone.forEach(k => { sum += (NEXA_BOOT_STEPS[k] || 0); });
-  return Math.min(100, sum);
+  return Math.min(NEXA_BOOT_TOTAL, sum);
 }
 
+// The splash no longer shows a number, so painting is just the status line.
+// A slow load reads as activity ("still working") instead of a stuck counter.
 function nexaBootPaint(pct) {
-  const fill = document.getElementById('nexaSplashBarFill');
-  const label = document.getElementById('nexaSplashPct');
-  if (fill) fill.style.width = pct + '%';
-  if (label) label.textContent = pct + '%';
   const hold = document.getElementById('nexaSplashHold');
-  if (hold && pct < 100) hold.textContent = 'Loading your chats and contacts…';
+  if (hold && pct < NEXA_BOOT_TOTAL) hold.textContent = 'Loading your chats and contacts…';
 }
 
 // Mark a milestone complete. Idempotent, and paints a smooth intermediate
-// value so the bar glides instead of snapping.
+// value so the reveal never jumps ahead of the real work.
 function nexaBootStep(name) {
   if (!NEXA_BOOT_STEPS[name] || _nexaBootDone.has(name)) return;
   _nexaBootDone.add(name);
@@ -800,29 +818,23 @@ function nexaBootStep(name) {
     _nexaBootShownPct = pct;
     nexaBootPaint(pct);
   }
-  if (pct >= 100) nexaBootFinish();
+  if (pct >= NEXA_BOOT_TOTAL) nexaBootFinish();
 }
 
-// Genuine completion: every milestone is done, so 100% really does mean
-// "the dashboard is fully loaded and the user list is showing".
+// Genuine completion: every milestone is done, so reaching here really does
+// mean "the dashboard is fully loaded and the user list is showing".
 function nexaBootFinish() {
-  _nexaBootShownPct = 100;
+  _nexaBootShownPct = NEXA_BOOT_TOTAL;
   const hold = document.getElementById('nexaSplashHold');
   if (hold) hold.textContent = '';
-  nexaBootPaint(100);
+  nexaBootPaint(NEXA_BOOT_TOTAL);
   revealNexaApp();
 }
 
-// Safety net: if something upstream hangs, we still can't trap the user behind
-// the splash — BUT we must never claim 100% for an app that isn't ready (100%
-// is the promise that everything, including the user list, is loaded). So we
-// reveal at the current, held progress and leave the bar short of 100.
+// Safety net: if something upstream hangs we still can't trap the user behind
+// the splash. We reveal at whatever progress was genuinely reached — we never
+// claim completion for an app that isn't loaded.
 function nexaBootRevealIncomplete() {
-  if (_nexaBootShownPct < 100) {
-    const held = Math.min(99, Math.max(_nexaBootShownPct, 5));
-    _nexaBootShownPct = held;
-    nexaBootPaint(held);
-  }
   revealNexaApp();
 }
 
@@ -855,9 +867,11 @@ function revealNexaApp() {
     setTimeout(flushWelcomeToast, 250);
   });
 }
-// Hard timeout: never trap the user behind the splash. It reveals at the
-// current progress (capped below 100) so the bar stays honest — reaching 100%
-// is reserved for a genuinely loaded dashboard.
+/* Safety timeout: never trap the user behind the splash if init hangs. This is
+   a genuine last resort and should essentially never fire — a healthy boot
+   reveals itself when the milestones complete. It is deliberately NOT the
+   mechanism that ends a normal open (that was the bug: a never-fired step made
+   it so). */
 (function () {
   setTimeout(() => {
     try {
@@ -13965,6 +13979,18 @@ async function submitCreateGroup() {
 }
 
 // ── Listen to user's joined groups ─────────────────────────────────────────
+/* 'community' completes only once BOTH the groups and the channels listeners
+   have delivered their first snapshot, so the Community tab is populated before
+   the splash lifts. Either snapshot may legitimately be empty (a user with no
+   groups), so this counts arrivals, not row counts. */
+let _bootGroupsSeen = false;
+let _bootChannelsSeen = false;
+function _maybeBootCommunity(which) {
+  if (which === 'groups') _bootGroupsSeen = true;
+  else if (which === 'channels') _bootChannelsSeen = true;
+  if (_bootGroupsSeen && _bootChannelsSeen) nexaBootStep('community');
+}
+
 function listenMyGroups() {
   if (unsubMyGroups) unsubMyGroups();
   unsubMyGroups = db.collection('groups')
@@ -13977,9 +14003,12 @@ function listenMyGroups() {
       myGroups.sort((a, b) => (b.lastMessageTime || 0) - (a.lastMessageTime || 0));
       renderMyGroups();
       updateCommunityTabDot();
+      _maybeBootCommunity('groups');
     }, err => {
       console.error('Groups listener error:', err);
       nexaNoteQuotaError(err);
+      // No snapshot is coming — don't strand the splash waiting for one.
+      _maybeBootCommunity('groups');
     });
 }
 
@@ -15397,9 +15426,14 @@ function listenMyChannels() {
         renderChannelsFollowing();
       }
       updateCommunityTabDot();
+      _maybeBootCommunity('channels');
       // Auto-reopen the last channel the user was in (first snapshot only).
       maybeReopenLastChannel();
-    }, err => { console.error('Channels listener error:', err); nexaNoteQuotaError(err); });
+    }, err => {
+      console.error('Channels listener error:', err);
+      nexaNoteQuotaError(err);
+      _maybeBootCommunity('channels');
+    });
 }
 
 function renderChannelsFollowing() {
