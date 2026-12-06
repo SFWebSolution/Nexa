@@ -1594,17 +1594,12 @@ select:focus-visible {
   transition: transform var(--t);
 }
 
-/* Videos show the whole frame. `cover` cropped landscape clips to a strip and
-   cut the top/bottom off vertical ones — "it appears like cropped ones at
-   times, not the full video". Images keep `cover` above: a photo thumbnail is
-   meant to be a crop. */
 .media-container video {
   width: 100%;
   max-height: 250px;
-  object-fit: contain;
+  object-fit: cover;
   display: block;
   border-radius: var(--radius-sm);
-  background: #000;
 }
 
 .media-container:hover img,
@@ -10266,12 +10261,9 @@ input:user-valid {
 .channel-post-media video {
   width: 100%;
   height: 100%;
+  object-fit: cover;
   display: block;
 }
-/* Images crop to fill (they read as a banner); video must show its whole
-   frame or the post looks truncated. */
-.channel-post-media img { object-fit: cover; }
-.channel-post-media video { object-fit: contain; background: #000; }
 
 /* Voice notes broadcast to a channel use the same modern waveform player as
    1:1/group chats; widen it to fill the post card and drop the max-width cap

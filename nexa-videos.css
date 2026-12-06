@@ -61,10 +61,9 @@
   color: #fff;
 }
 /* `contain`, not `cover`: a vertical 9:16 recording fills the card, but a
-   landscape or square clip was being cropped to its centre — people posted a
-   video and it "appeared cropped". The card's dark background reads as a
-   deliberate letterbox, and we avoid a duplicated blurred layer (that would
-   double the decode cost on Android for no real gain). */
+   landscape or square clip was cropped to its centre — you posted a video to
+   Moments and it came back cropped. Chat bubbles and channel posts keep
+   `cover` on purpose; this rule is Moments only. */
 .nv-video {
   position: absolute;
   inset: 0;
