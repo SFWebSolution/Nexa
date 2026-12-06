@@ -277,6 +277,9 @@
         <div class="users" id="users">
           <div class="no-users">Loading users…</div>
         </div>
+        <!-- Archived 1:1 chats. Rendered separately from #users so the chat
+             list's diff-render never wipes it. -->
+        <div class="archived-section" id="archivedSectionChats"></div>
         <!-- ROUND LIVE-ROOM LAUNCHER — pinned bottom-right of the chat list,
              WhatsApp-style (same round footprint as the voice-note mic). -->
         <button class="live-fab start-voice-chat-btn" id="liveFabBtn" title="Start a Live room" aria-label="Start a Live room">
@@ -1097,6 +1100,9 @@
               <div class="comm-empty-desc">Groups are private and invite-only. Tap "New group" above to create your first group.</div>
             </div>
           </div>
+          <!-- Archived groups. Outside #commGroupsList so that list's
+               innerHTML render never wipes it. -->
+          <div class="archived-section archived-section-groups" id="archivedSectionGroups"></div>
         </div>
 
         <!-- CHANNELS CONTAINER (WhatsApp Style) -->
@@ -1843,14 +1849,14 @@
       <div class="delete-chat-title" id="chatActionSheetTitle">Chat Options</div>
       <button class="delete-chat-close" onclick="closeChatActionSheet()"><i data-lucide="x" style="width:14px;height:14px;"></i></button>
     </div>
-    <div class="chat-action-list">
+    <div class="chat-action-list" id="chatActionList">
       <div class="chat-action-item" id="chatActionBlock" onclick="blockFromActionSheet()">
         <span class="chat-action-icon"><i data-lucide="user-x" style="width: 18px; height: 18px;"></i></span>
         <span class="chat-action-text" id="chatActionBlockLabel">Block Contact</span>
       </div>
-      <div class="chat-action-item danger" onclick="deleteFromActionSheet()">
+      <div class="chat-action-item danger" id="chatActionDelete" onclick="deleteFromActionSheet()">
         <span class="chat-action-icon"><i data-lucide="trash-2" style="width: 18px; height: 18px;"></i></span>
-        <span class="chat-action-text">Delete Chat</span>
+        <span class="chat-action-text" id="chatActionDeleteLabel">Delete Chat</span>
       </div>
     </div>
   </div>

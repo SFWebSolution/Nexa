@@ -1592,6 +1592,13 @@ let unreadMessages = {};
 let mutedChats = {};
 let favoritedChats = {};
 let blockedUsers = {};
+// Archived / locked rows. Keyed by the same chat key the rest of the app uses:
+// a contact uid for 1:1 (getChatKey sorts and joins, so self-chat is just the
+// uid) and `g_<groupId>` for groups, which keeps the two namespaces apart.
+// Device-local, like mute/favourite/block — this is list organisation, not
+// account state, so it lives in nexaPrefs and costs no Firestore reads.
+let archivedChats = {};
+let lockedChats = {};
 let enterToSendPref = true;
 let deletedChats = {};
 let latestMsgTime = {};
@@ -1817,6 +1824,10 @@ function renderUsers() {
   const q = document.getElementById("userSearch")?.value.trim().toLowerCase() || "";
   let list = allUsersData.filter(u => !blockedUsers[u.uid] && isConnectedTo(u.uid));
   if (!q) list = list.filter(u => !deletedChats[u.uid]);
+  // Archived rows live in the Archived section, not the main list. A search
+  // still finds them (same rule as deleted chats) so archiving never makes a
+  // conversation unfindable.
+  if (!q) list = list.filter(u => !isArchivedChat(contactChatKey(u.uid)));
   // "Still loading" (users or connections not in yet) must never read as
   // "no connections" — otherwise a cold start flashes "No users found"
   // before the connections snapshot lands.
@@ -1878,6 +1889,7 @@ function renderUserList(list, loading) {
       ? '<div class="no-users">⏳ Loading your chats…</div>'
       : '<div class="no-users">👋 No users found</div>'; 
     lastRenderedUserOrder = "";
+    renderArchivedChats();
     return; 
   }
 
@@ -1891,6 +1903,8 @@ function renderUserList(list, loading) {
   if (noUsersEl) {
     noUsersEl.remove();
   }
+
+  renderArchivedChats();
 
   // Build a uid -> node map ONCE so the render below is O(n) instead of doing
   // a querySelector() per user (the old O(n^2) which made every re-render drag
@@ -1930,7 +1944,7 @@ function renderUserList(list, loading) {
           <div class="status-dot ${online ? 'online' : ''}" id="dot-${user.uid}"></div>
         </div>
         <div class="user-info">
-          <div class="user-name">${isSelf ? '📝 ' : (favoritedChats[user.uid] ? '⭐ ' : '')}${name}</div>
+          <div class="user-name">${isSelf ? '📝 ' : (favoritedChats[user.uid] ? '⭐ ' : '')}${isLockedChat(contactChatKey(user.uid)) ? '🔒 ' : ''}${name}</div>
           <div class="user-handle" id="handle-${user.uid}" ${user.username && user.username !== (user.displayName || '').toLowerCase() ? '' : 'style="display:none"'}>${user.username && user.username !== (user.displayName || '').toLowerCase() ? '@' + escapeHtml(user.username) : ''}</div>
           <div class="user-preview" id="prev-${user.uid}">${escapeHtml(prevText)}</div>
         </div>
@@ -1946,7 +1960,7 @@ function renderUserList(list, loading) {
       if (dot) dot.className = `status-dot ${online ? 'online' : ''}`;
       
       const nameEl = el.querySelector(`.user-name`);
-      if (nameEl) nameEl.innerHTML = `${isSelf ? '📝 ' : (favoritedChats[user.uid] ? '⭐ ' : '')}${name}`;
+      if (nameEl) nameEl.innerHTML = `${isSelf ? '📝 ' : (favoritedChats[user.uid] ? '⭐ ' : '')}${isLockedChat(contactChatKey(user.uid)) ? '🔒 ' : ''}${name}`;
 
       const handleEl = el.querySelector(`.user-handle`);
       if (handleEl) {
@@ -2654,9 +2668,40 @@ function nexaOverlayOpen() {
   return false;
 }
 
+/* Does this element (or any ancestor) scroll horizontally right now?
+
+   A horizontal strip — the "Find channels" carousel, the stories bar, the
+   status tabs — owns a left/right drag: the user is moving through the cards,
+   not asking for another tab. The old code tried to list these by selector,
+   which missed the channel carousel entirely, so swiping over it scrolled the
+   cards AND changed tab. Asking the DOM directly covers every strip, including
+   ones added later, and only blocks when there is actually something to scroll
+   (a strip that fits on screen has nothing to move, so the tab swipe wins). */
+function nexaScrollsHorizontally(el) {
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    if (n.nodeType !== 1) continue;
+    let style;
+    try { style = window.getComputedStyle(n); } catch (e) { continue; }
+    if (!style) continue;
+    const ox = style.overflowX;
+    if (ox !== 'auto' && ox !== 'scroll' && ox !== 'overlay') continue;
+    const overX = n.scrollWidth - n.clientWidth;
+    if (overX <= 2) continue;                 // sub-pixel overflow is noise
+    // `overflow-y: auto` makes overflow-x COMPUTE to auto too, so a vertical
+    // list (the chat list) reports as horizontally scrollable. Only treat the
+    // element as a horizontal strip when the sideways overflow is at least as
+    // large as the vertical one — a carousel has nothing to scroll vertically,
+    // a chat list has thousands of pixels.
+    const overY = n.scrollHeight - n.clientHeight;
+    if (overX >= overY) return true;
+  }
+  return false;
+}
+
 function nexaSwipeBlocked(target) {
   if (!target || !target.closest) return true;
   if (target.closest(NEXA_SWIPE_IGNORE)) return true;
+  if (nexaScrollsHorizontally(target.nodeType === 1 ? target : target.parentElement)) return true;
   // A chat open full-screen on a phone has its own gestures.
   if (document.body.classList.contains('chat-open-mobile')) return true;
   if (document.getElementById('app')?.classList.contains('chat-open-mobile')) return true;
@@ -3210,21 +3255,354 @@ function unblockCurrentChat() {
 /* ── Chat list long-press action sheet (Block / Delete) ─────────────────── */
 
 let actionSheetUser = null;
+let actionSheetGroup = null;
 
-function openChatActionSheet(user) {
-  if (!user || user.isSelf) return;
-  actionSheetUser = user;
+/* Long-press sheet, shared by 1:1 contacts and groups. `group` is null for a
+   contact. Block/Delete only make sense for a 1:1, so those rows are hidden
+   for groups rather than shown and no-oped. */
+function openChatActionSheet(user, group) {
+  if (!group && (!user || user.isSelf)) return;
+  actionSheetUser = user || null;
+  actionSheetGroup = group || null;
+
+  const isGroup = !!group;
+  const key = isGroup ? groupChatKey(group.id) : contactChatKey(user.uid);
+  const name = isGroup
+    ? (group.name || 'Group')
+    : (user.displayName || user.name || 'Chat Options');
+
   const title = document.getElementById('chatActionSheetTitle');
-  if (title) title.textContent = user.displayName || user.name || 'Chat Options';
+  if (title) title.textContent = name;
+
+  const blockRow = document.getElementById('chatActionBlock');
+  if (blockRow) blockRow.style.display = isGroup ? 'none' : '';
   const label = document.getElementById('chatActionBlockLabel');
-  if (label) label.textContent = blockedUsers[user.uid] ? 'Unblock Contact' : 'Block Contact';
+  if (label) label.textContent = blockedUsers[user && user.uid] ? 'Unblock Contact' : 'Block Contact';
+
+  // Delete removes a 1:1 conversation. A group has no per-member delete (you
+  // leave or delete the group itself from Group Info), so the row is hidden
+  // rather than shown and rejected.
+  const delRow = document.getElementById('chatActionDelete');
+  if (delRow) delRow.style.display = isGroup ? 'none' : '';
+
+  // Archive / Lock sit above Block: they are everyday list actions, blocking
+  // is not. Rebuilt each open so the labels reflect the current state.
+  const list = document.getElementById('chatActionList');
+  const extra = document.getElementById('chatActionArchiveLock');
+  if (extra) extra.remove();
+  if (list) {
+    const wrap = document.createElement('div');
+    wrap.id = 'chatActionArchiveLock';
+    wrap.innerHTML = archiveLockSheetRows(key, name);
+    list.insertBefore(wrap, list.firstChild);
+  }
+
+  const groupSlot = document.getElementById('chatActionGroup');
+  if (groupSlot) groupSlot.innerHTML = '';
+
   const sheet = document.getElementById('chatActionSheet');
   if (sheet) sheet.classList.add('active');
   if (window.lucide) lucide.createIcons();
 }
 
+/* ── Archive & Lock (1:1 chats and groups) ─────────────────────────────────
+   Both are list organisation, so they follow mute/favourite/block: a device-
+   local map in nexaPrefs, keyed by chat key. Keys are a contact uid for a 1:1
+   (self-chat is just your own uid) and `g_<groupId>` for a group, so a group id
+   can never collide with a uid.
+
+   Archive: the row leaves the main list and shows under an "Archived" row with
+   its unread count. A new message does NOT pop it back out — that is the point
+   of archiving a busy group, and it matches what the owner asked for.
+
+   Lock: opening the chat asks for the App Lock PIN (or biometrics). It is a
+   shoulder-surfing guard on this device, not encryption — the messages are
+   still plain in Firestore and readable by anyone with the account. Reusing
+   the App Lock PIN means one code to remember instead of two. */
+
+function isGroupChatKey(key) { return typeof key === 'string' && key.startsWith('g_'); }
+
+// Chat key for a 1:1 contact row.
+function contactChatKey(uid) {
+  if (!uid) return '';
+  const me = currentUser && currentUser.uid;
+  if (!me) return uid;
+  return getChatKey(me, uid);
+}
+
+function groupChatKey(groupId) { return groupId ? 'g_' + groupId : ''; }
+
+function isArchivedChat(key) { return !!(key && archivedChats[key]); }
+function isLockedChat(key) { return !!(key && lockedChats[key]); }
+
+function setArchivedChat(key, on) {
+  if (!key) return;
+  if (on) archivedChats[key] = true; else delete archivedChats[key];
+  savePrefs();
+  if (typeof renderUsers === 'function') renderUsers();
+  if (typeof renderMyGroups === 'function') renderMyGroups();
+}
+
+function setLockedChat(key, on) {
+  if (!key) return;
+  if (on) lockedChats[key] = true; else delete lockedChats[key];
+  savePrefs();
+  if (typeof renderUsers === 'function') renderUsers();
+  if (typeof renderMyGroups === 'function') renderMyGroups();
+}
+
+// Group rows carry their own state so the long-press sheet knows what it is
+// acting on without a second lookup.
+function groupHasUnread(g) {
+  const seen = (typeof getCommunitySeen === 'function') ? getCommunitySeen() : {};
+  const seenAt = seen['g_' + g.id] || 0;
+  return (g.lastMessageTime || 0) > seenAt;
+}
+
+/* Is App Lock usable right now? Locking a chat needs a PIN to unlock it, so we
+   never let a chat be locked on a device with no PIN — that would be a chat
+   you cannot open. */
+function appLockAvailable() {
+  try { return !!localStorage.getItem(APP_LOCK_KEY); } catch (e) { return false; }
+}
+
+/* Ask for the PIN before opening a locked chat. Resolves true when unlocked.
+
+   Reuses the App Lock modal markup so there is one PIN UI in the app. The
+   biometric path is offered first when the device supports it and the user
+   enabled it, because that is the nicer unlock. */
+function requestChatUnlock(key) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('appLockSetupModal');
+    const body = document.getElementById('appLockSetupBody');
+    const title = document.getElementById('appLockSetupTitle');
+    if (!modal || !body) { resolve(true); return; }   // no UI -> never trap the user
+    if (title) title.textContent = 'Locked chat';
+
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      modal.classList.remove('active');
+      resolve(ok);
+    };
+
+    const bio = biometricEnabled();
+    body.innerHTML = `
+      <div class="als-intro">This chat is locked. ${bio ? 'Unlock with your fingerprint or PIN.' : 'Enter your PIN to open it.'}</div>
+      ${bio ? `
+      <button class="als-method" id="alsChatBio">
+        <span class="als-method-icon bio"><i data-lucide="fingerprint" style="width:20px;height:20px;"></i></span>
+        <span class="als-method-text">
+          <span class="als-method-title">Use fingerprint / Face</span>
+          <span class="als-method-sub">Or enter your PIN below</span>
+        </span>
+      </button>` : ''}
+      <div class="als-field">
+        <label class="als-label">PIN</label>
+        <input class="als-input" id="alsChatPin" type="password" inputmode="numeric"
+               maxlength="4" placeholder="••••" autocomplete="off">
+      </div>
+      <div class="als-error" id="alsChatError"></div>
+      <div class="als-actions">
+        <button class="als-btn ghost" id="alsChatCancel">Cancel</button>
+        <button class="als-btn primary" id="alsChatUnlock">Unlock</button>
+      </div>
+    `;
+    modal.classList.add('active');
+    if (window.lucide) lucide.createIcons();
+
+    const pinEl = document.getElementById('alsChatPin');
+    const errEl = document.getElementById('alsChatError');
+    const tryUnlock = () => {
+      const pin = (pinEl && pinEl.value) || '';
+      if (hashAppLockPin(pin) !== localStorage.getItem(APP_LOCK_KEY)) {
+        if (errEl) errEl.textContent = 'Wrong PIN — try again';
+        if (pinEl) { pinEl.value = ''; pinEl.focus(); }
+        return;
+      }
+      finish(true);
+    };
+    const bioBtn = document.getElementById('alsChatBio');
+    if (bioBtn) {
+      bioBtn.addEventListener('click', async () => {
+        bioBtn.disabled = true;
+        const okBio = await verifyBiometric();
+        bioBtn.disabled = false;
+        if (okBio) { finish(true); return; }
+        if (errEl) errEl.textContent = 'Fingerprint not recognised — use your PIN';
+        if (pinEl) pinEl.focus();
+      });
+      // Offer the fingerprint straight away: the user opened a locked chat
+      // intending to get in, so make the fast path the default one.
+      setTimeout(() => { if (!settled && bioBtn) bioBtn.click(); }, 220);
+    }
+    document.getElementById('alsChatUnlock').addEventListener('click', tryUnlock);
+    document.getElementById('alsChatCancel').addEventListener('click', () => finish(false));
+    if (pinEl) {
+      pinEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+      if (!bio) setTimeout(() => pinEl.focus(), 140);
+    }
+  });
+}
+
+/* Toggle lock from a long-press sheet. Locking on a device with no PIN sends
+   the user through App Lock setup first — locking without a way in would make
+   the chat unopenable. */
+async function toggleLockChat(key, label) {
+  if (!key) return;
+  const name = label || 'this chat';
+  if (isLockedChat(key)) {
+    setLockedChat(key, false);
+    showNotifToast('Unlocked — ' + name + ' can be opened normally', 'info');
+    return;
+  }
+  if (!appLockAvailable()) {
+    const wantsSetup = await nexaConfirm(
+      'Locked chats need a PIN to open. Set up App Lock now, then lock this chat.',
+      { title: 'Set up a PIN first', okLabel: 'Set up PIN' }
+    );
+    if (wantsSetup) openAppLockSetupModal();
+    return;
+  }
+  setLockedChat(key, true);
+  showNotifToast('🔒 Locked — PIN required to open ' + name, 'success');
+}
+
+function toggleArchiveChat(key, label) {
+  if (!key) return;
+  const name = label || 'this chat';
+  const on = !isArchivedChat(key);
+  setArchivedChat(key, on);
+  showNotifToast(on ? '📦 Archived — ' + name : 'Unarchived — ' + name, on ? 'info' : 'success');
+}
+
+// Escape a value for use INSIDE a single-quoted JS string that itself lives in
+// an HTML attribute. escapeHtml alone is not enough: it emits &#39; for an
+// apostrophe, the HTML parser decodes it back to ' before the handler is
+// parsed, and a contact named O'Brien then breaks the whole onclick. The
+// backslash is escaped first so the added backslashes are not doubled.
+function escapeJsAttr(str) {
+  return escapeHtml(String(str == null ? '' : str).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+}
+
+// Rows for the long-press sheet (1:1 and group).
+function archiveLockSheetRows(key, label) {
+  const archived = isArchivedChat(key);
+  const locked = isLockedChat(key);
+  const k = escapeJsAttr(key);
+  const l = escapeJsAttr(label || '');
+  return `
+    <div class="chat-action-item" onclick="event.stopPropagation();toggleArchiveChat('${k}','${l}');closeChatActionSheet();">
+      <span class="chat-action-icon"><i data-lucide="${archived ? 'archive-restore' : 'archive'}" style="width:18px;height:18px;"></i></span>
+      <span class="chat-action-text">${archived ? 'Unarchive Chat' : 'Archive Chat'}</span>
+    </div>
+    <div class="chat-action-item" onclick="event.stopPropagation();toggleLockChat('${k}','${l}');closeChatActionSheet();">
+      <span class="chat-action-icon"><i data-lucide="${locked ? 'lock-open' : 'lock'}" style="width:18px;height:18px;"></i></span>
+      <span class="chat-action-text">${locked ? 'Unlock Chat' : 'Lock Chat'}</span>
+    </div>`;
+}
+
+/* Gate for opening a locked chat. Returns true when the caller may proceed.
+
+   Unlocked chats and chats with no PIN set (nothing to verify against) pass
+   straight through — a device that lost its App Lock must not be left with
+   chats it can never open. Within one session the chat stays open after the
+   first unlock; it re-locks on app reload, which is what a lock is for. */
+const unlockedThisSession = {};
+
+async function ensureChatUnlocked(key) {
+  if (!key || !isLockedChat(key)) return true;
+  if (unlockedThisSession[key]) return true;
+  if (!appLockAvailable()) return true;
+  const ok = await requestChatUnlock(key);
+  if (ok) unlockedThisSession[key] = true;
+  return ok;
+}
+
+/* ── Archived section ──────────────────────────────────────────────────────
+   One collapsible row ("📦 Archived  N") that expands into the archived chats.
+   It is its own container, not part of #users, because the chat list re-renders
+   by diffing its own children — appending archived rows there would fight it.
+   The unread count is the sum across archived conversations, so archiving a
+   busy group still tells you something arrived. */
+
+let archivedSectionOpen = false;
+
+function archivedUnreadCount() {
+  let n = 0;
+  allUsersData.forEach(u => {
+    if (isArchivedChat(contactChatKey(u.uid))) n += unreadMessages[u.uid] || 0;
+  });
+  myGroups.forEach(g => {
+    if (isArchivedChat(groupChatKey(g.id)) && groupHasUnread(g)) n += 1;
+  });
+  return n;
+}
+
+function toggleArchivedSection() {
+  archivedSectionOpen = !archivedSectionOpen;
+  renderArchivedChats();
+}
+
+function renderArchivedChats() {
+  const box = document.getElementById('archivedSectionChats');
+  if (!box) return;
+
+  const q = (document.getElementById('userSearch')?.value || '').trim();
+  if (q) { box.innerHTML = ''; return; }
+
+  const chats = allUsersData.filter(u =>
+    !blockedUsers[u.uid] && isConnectedTo(u.uid) && isArchivedChat(contactChatKey(u.uid))
+  );
+  const total = chats.length;
+  if (!total) { box.innerHTML = ''; return; }
+
+  const unread = archivedUnreadCount();
+  const rows = archivedSectionOpen ? chats.map(u => {
+    const name = escapeHtml(u.displayName || 'User');
+    const n = unreadMessages[u.uid] || 0;
+    const locked = isLockedChat(contactChatKey(u.uid));
+    const badge = n > 0 ? `<span class="unread-badge">${n > 99 ? '99+' : n}</span>` : '';
+    return `
+      <div class="user-item archived-item" data-uid="${escapeHtml(u.uid)}"
+           onclick="openArchivedContact('${escapeJsAttr(u.uid)}')">
+        <div class="user-avatar-wrap">
+          <img class="user-avatar" src="${safeMediaUrl(u.photo) || 'https://i.imgur.com/HeIi0wU.png'}"
+               onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+        </div>
+        <div class="user-info">
+          <div class="user-name">${locked ? '🔒 ' : ''}${name}</div>
+          <div class="user-preview">${escapeHtml(latestMsgText[u.uid] || 'Archived chat')}</div>
+        </div>
+        ${badge}
+      </div>`;
+  }).join('') : '';
+
+  box.innerHTML = `
+    <div class="archived-header" onclick="toggleArchivedSection()">
+      <span class="archived-icon"><i data-lucide="archive" style="width:16px;height:16px;"></i></span>
+      <span class="archived-title">Archived</span>
+      <span class="archived-count">${total}</span>
+      ${unread > 0 ? `<span class="unread-badge archived-unread">${unread > 99 ? '99+' : unread}</span>` : ''}
+      <span class="archived-chevron${archivedSectionOpen ? ' open' : ''}"><i data-lucide="chevron-down" style="width:16px;height:16px;"></i></span>
+    </div>
+    ${rows}`;
+
+  if (window.lucide) lucide.createIcons();
+}
+
+/* Opening an archived chat goes through the same lock gate as any other. */
+async function openArchivedContact(uid) {
+  const contact = allUsersData.find(u => u.uid === uid);
+  if (!contact) return;
+  if (!await ensureChatUnlocked(contactChatKey(uid))) return;
+  selectChat(contact);
+}
+
 function closeChatActionSheet() {
   actionSheetUser = null;
+  actionSheetGroup = null;
   const sheet = document.getElementById('chatActionSheet');
   if (sheet) sheet.classList.remove('active');
 }
@@ -4414,6 +4792,15 @@ async function changeDisappearingSetting(value) {
 }
 
 function selectChat(user, el) {
+  if (!user) return;
+  // Locked chats ask for the PIN first. selectChat is synchronous everywhere
+  // else, so we re-enter it after the unlock resolves rather than making every
+  // caller await.
+  const lockKey = contactChatKey(user.uid);
+  if (isLockedChat(lockKey) && !unlockedThisSession[lockKey]) {
+    ensureChatUnlocked(lockKey).then(ok => { if (ok) selectChat(user, el); });
+    return;
+  }
   closeAttachMenu();
   pendingMentionUids = new Set();
   if (currentChatMode !== 'direct') resetCommunityChatMode();
@@ -12808,6 +13195,8 @@ function savePrefs() {
     muted: mutedChats,
     favorited: favoritedChats,
     blocked: blockedUsers,
+    archived: archivedChats,
+    locked: lockedChats,
     enterToSend: enterToSendPref,
     globalWallpaper: globalWallpaper,
     perChatWallpapers: perChatWallpapers
@@ -12828,6 +13217,8 @@ function loadPrefs() {
     mutedChats = prefs.muted || {};
     favoritedChats = prefs.favorited || {};
     blockedUsers = prefs.blocked || {};
+    archivedChats = prefs.archived || {};
+    lockedChats = prefs.locked || {};
     enterToSendPref = typeof prefs.enterToSend === 'boolean' ? prefs.enterToSend : true;
     globalWallpaper = prefs.globalWallpaper || null;
     perChatWallpapers = prefs.perChatWallpapers || {};
@@ -13330,7 +13721,12 @@ function renderMyGroups() {
   if (!container) return;
 
   const query = (document.getElementById('commGroupSearchInput')?.value || '').toLowerCase().trim();
-  const filtered = myGroups.filter(g => (g.name || '').toLowerCase().includes(query));
+  // Archived groups live in the Archived section below, unless the user is
+  // searching — a search should still find an archived group.
+  const visible = query
+    ? myGroups
+    : myGroups.filter(g => !isArchivedChat(groupChatKey(g.id)));
+  const filtered = visible.filter(g => (g.name || '').toLowerCase().includes(query));
 
   if (!filtered.length) {
     container.innerHTML = `
@@ -13365,11 +13761,11 @@ function renderMyGroups() {
           : '');
 
     return `
-      <div class="comm-group-item${activeClass}" onclick="handleSelectGroupItem('${g.id}')">
+      <div class="comm-group-item${activeClass}" data-group-id="${g.id}" onclick="handleSelectGroupItem('${escapeJsAttr(g.id)}')">
         <img src="${escapeHtml(avatar)}" class="comm-group-avatar" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
         <div class="comm-group-info">
           <div class="comm-group-name-row">
-            <div class="comm-group-name">${escapeHtml(g.name || 'Group')}</div>
+            <div class="comm-group-name">${isLockedChat(groupChatKey(g.id)) ? '🔒 ' : ''}${escapeHtml(g.name || 'Group')}</div>
             <div class="comm-group-time">${timeStr}</div>
           </div>
           <div class="comm-group-preview-row">
@@ -13381,6 +13777,88 @@ function renderMyGroups() {
     `;
   }).join('');
 
+  // Long-press a group row for Archive / Lock, same as the 1:1 list. Rows are
+  // rebuilt on every paint, so bind here (guarded) rather than at creation.
+  container.querySelectorAll('.comm-group-item[data-group-id]').forEach(row => {
+    if (row.dataset.longPressBound) return;
+    row.dataset.longPressBound = 'true';
+    let timer = null;
+    let fired = false;
+    const start = () => {
+      fired = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        fired = true;
+        openGroupActionSheet(row.dataset.groupId);
+      }, 500);
+    };
+    const cancel = () => clearTimeout(timer);
+    row.addEventListener('touchstart', start, { passive: true });
+    row.addEventListener('touchend', cancel);
+    row.addEventListener('touchmove', cancel, { passive: true });
+    row.addEventListener('touchcancel', cancel);
+    // The row's inline onclick would otherwise fire when the finger lifts
+    // after a long-press, opening the chat behind the sheet.
+    row.addEventListener('click', (e) => {
+      if (!fired) return;
+      fired = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openGroupActionSheet(row.dataset.groupId);
+    });
+  });
+
+  if (window.lucide) lucide.createIcons();
+  renderArchivedGroups();
+}
+
+/* Archived groups get the same collapsible row as archived 1:1 chats. */
+function renderArchivedGroups() {
+  const box = document.getElementById('archivedSectionGroups');
+  if (!box) return;
+
+  // Same rule as the 1:1 pane: a search already surfaces archived groups in
+  // the results, so an archive drawer underneath would duplicate them.
+  const q = (document.getElementById('commGroupSearchInput')?.value || '').trim();
+  if (q) { box.innerHTML = ''; return; }
+
+  const groups = myGroups.filter(g => isArchivedChat(groupChatKey(g.id)));
+  if (!groups.length) { box.innerHTML = ''; return; }
+
+  const unread = groups.filter(groupHasUnread).length;
+  const rows = archivedSectionOpen ? groups.map(g => {
+    const name = escapeHtml(g.name || 'Group');
+    const locked = isLockedChat(groupChatKey(g.id));
+    const badge = groupHasUnread(g) ? '<span class="unread-badge">1</span>' : '';
+    return `
+      <div class="comm-group-item archived-item" onclick="handleSelectGroupItem('${escapeJsAttr(g.id)}')">
+        <img src="${escapeHtml(safeMediaUrl(g.avatarUrl) || 'https://i.imgur.com/HeIi0wU.png')}"
+             class="comm-group-avatar" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+        <div class="comm-group-info">
+          <div class="comm-group-name-row">
+            <div class="comm-group-name">${locked ? '🔒 ' : ''}${name}</div>
+          </div>
+          <div class="comm-group-preview-row">
+            <div class="comm-group-preview">${escapeHtml(g.lastMessage || 'Archived group')}</div>
+          </div>
+        </div>
+        ${badge}
+      </div>`;
+  }).join('') : '';
+
+  box.innerHTML = `
+    <div class="archived-header" onclick="toggleArchivedSection()">
+      <span class="archived-icon"><i data-lucide="archive" style="width:16px;height:16px;"></i></span>
+      <span class="archived-title">Archived</span>
+      <span class="archived-count">${groups.length}</span>
+      ${unread > 0 ? `<span class="unread-badge archived-unread">${unread}</span>` : ''}
+      <span class="archived-chevron${archivedSectionOpen ? ' open' : ''}"><i data-lucide="chevron-down" style="width:16px;height:16px;"></i></span>
+    </div>
+    ${rows}`;
+
   if (window.lucide) lucide.createIcons();
 }
 
@@ -13390,7 +13868,19 @@ function filterMyGroups() {
 
 function handleSelectGroupItem(groupId) {
   const grp = myGroups.find(g => g.id === groupId);
-  if (grp) selectGroupChat(grp);
+  if (!grp) return;
+  const key = groupChatKey(groupId);
+  if (isLockedChat(key) && !unlockedThisSession[key]) {
+    ensureChatUnlocked(key).then(ok => { if (ok) selectGroupChat(grp); });
+    return;
+  }
+  selectGroupChat(grp);
+}
+
+// Long-press on a group row opens the same sheet the 1:1 list uses.
+function openGroupActionSheet(groupId) {
+  const grp = myGroups.find(g => g.id === groupId);
+  if (grp) openChatActionSheet(null, grp);
 }
 
 // ── Select and Open Group Chat Room ────────────────────────────────────────

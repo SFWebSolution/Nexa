@@ -22,14 +22,26 @@ const ignoreLine = src.match(/const NEXA_SWIPE_IGNORE = 'input,[\s\S]*?\.message
 let pass = 0, fail = 0;
 const ok = (n, c, e) => { if (c) { pass++; console.log("  \u2713 " + n); } else { fail++; console.log("  \u2717 " + n + (e ? " \u2014 " + e : "")); } };
 
-function makeEnv({ overlays = [], chatOpen = false, targetCls = "" } = {}) {
+function makeEnv({ overlays = [], chatOpen = false, targetCls = "", hScroll = false, vList = false } = {}) {
   const listeners = {};
   const switched = [];
   const overlayEls = overlays.map((cls) => ({
     classList: { contains: (c) => c === cls },
     offsetParent: {},
   }));
+  // `hScroll` models a horizontal strip (carousel) the touch started inside:
+  // the ancestor reports overflow-x:auto and more content than it shows.
+  // hScroll: a real carousel — wide content, no vertical overflow.
+  // vList:  the chat list — tall content that also computes overflow-x:auto,
+  //         which must NOT count as a horizontal strip.
+  const scroller = hScroll
+    ? { nodeType: 1, scrollWidth: 900, clientWidth: 300, scrollHeight: 300, clientHeight: 300, parentElement: null }
+    : vList
+      ? { nodeType: 1, scrollWidth: 302, clientWidth: 300, scrollHeight: 5000, clientHeight: 600, parentElement: null }
+      : null;
   const target = {
+    nodeType: 1,
+    parentElement: scroller,
     closest: (sel) => (targetCls && sel.includes(targetCls.split(",")[0].trim()) ? {} : null),
   };
   const doc = {
@@ -40,14 +52,20 @@ function makeEnv({ overlays = [], chatOpen = false, targetCls = "" } = {}) {
   };
   const ctx = {
     document: doc,
-    window: { innerWidth: 390, _nexaSwipeBound: false },
+    window: {
+      innerWidth: 390,
+      _nexaSwipeBound: false,
+      getComputedStyle: (n) => ({
+        overflowX: ((hScroll || vList) && n === scroller) ? "auto" : "visible",
+      }),
+    },
     navigator: { vibrate: () => {} },
     currentTab: "chats",
     switchTab: (t) => switched.push(t),
     console,
   };
   vm.createContext(ctx);
-  vm.runInContext(orderLine + "\n" + ignoreLine + "\n" + grab("nexaOverlayOpen") + "\n" + grab("nexaSwipeBlocked") + "\n" + grab("initTabSwipe"), ctx);
+  vm.runInContext(orderLine + "\n" + ignoreLine + "\n" + grab("nexaOverlayOpen") + "\n" + grab("nexaScrollsHorizontally") + "\n" + grab("nexaSwipeBlocked") + "\n" + grab("initTabSwipe"), ctx);
   ctx.initTabSwipe();
   const fire = (type, x, y, tgt = target) => (listeners[type] || []).forEach((fn) => fn({ touches: type === "touchend" || type === "touchcancel" ? [] : [{ clientX: x, clientY: y }], target: tgt }));
   return { fire, switched, ctx };
@@ -117,6 +135,30 @@ console.log("\n2b) the chat list itself is swipeable");
   fire("touchstart", 120, 400);
   fire("touchmove", 260, 402);
   ok("right-swipe from Moments goes back to Chats", switched[0] === "chats", JSON.stringify(switched));
+}
+
+console.log("\n2c) a horizontal strip keeps the gesture for itself");
+{
+  // The "Find channels" carousel is a horizontal scroller. Swiping it used to
+  // scroll the cards AND change tab, because the ignore list was a hardcoded
+  // selector list that never mentioned it.
+  const { fire, switched } = makeEnv({ hScroll: true });
+  fire("touchstart", 300, 400);
+  fire("touchmove", 180, 405);
+  fire("touchend", 180, 405);
+  ok("swiping the channel carousel does not switch tabs", switched.length === 0, "switched to " + switched.join(","));
+}
+
+console.log("\n2d) the vertical chat list still swipes");
+{
+  // The chat list scrolls vertically and, because CSS computes overflow-x to
+  // auto when only overflow-y is set, it looks horizontally scrollable too.
+  // It must keep the tab swipe or the whole list stops swiping.
+  const { fire, switched } = makeEnv({ vList: true });
+  fire("touchstart", 300, 400);
+  fire("touchmove", 180, 405);
+  fire("touchend", 180, 405);
+  ok("the vertical chat list still swipes tabs", switched.length === 1, "switched " + switched.length);
 }
 
 console.log("\n3) gestures that belong to other controls are left alone");

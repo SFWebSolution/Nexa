@@ -1594,12 +1594,17 @@ select:focus-visible {
   transition: transform var(--t);
 }
 
+/* Videos show the whole frame. `cover` cropped landscape clips to a strip and
+   cut the top/bottom off vertical ones — "it appears like cropped ones at
+   times, not the full video". Images keep `cover` above: a photo thumbnail is
+   meant to be a crop. */
 .media-container video {
   width: 100%;
   max-height: 250px;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   border-radius: var(--radius-sm);
+  background: #000;
 }
 
 .media-container:hover img,
@@ -10261,9 +10266,12 @@ input:user-valid {
 .channel-post-media video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
   display: block;
 }
+/* Images crop to fill (they read as a banner); video must show its whole
+   frame or the post looks truncated. */
+.channel-post-media img { object-fit: cover; }
+.channel-post-media video { object-fit: contain; background: #000; }
 
 /* Voice notes broadcast to a channel use the same modern waveform player as
    1:1/group chats; widen it to fill the post card and drop the max-width cap
@@ -14732,7 +14740,7 @@ html.nexa-native .story-viewer-main {
   position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px;
   font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
-.nx-pv-likes svg { fill: #ff3b5c; color: #ff3b5c; }
+.nx-pv-likes svg { fill: var(--primary, #166fe5); color: var(--primary, #166fe5); }
 .nx-profile-empty { grid-column: 1 / -1; text-align: center; color: var(--text-3); font-size: 13px; padding: 34px 10px; }
 .nx-pv-manage { position: absolute; top: 5px; right: 5px; display: flex; gap: 4px; }
 .nx-pv-fallback { width: 100%; height: 100%; display: grid; place-items: center; color: var(--text-3); background: var(--bg-2); }
@@ -15626,4 +15634,71 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
   .sidebar { width: 380px; min-width: 380px; }
   :root { --desk-col: 1180px; }
   .msg { max-width: min(70%, 680px); }
+}
+
+/* ── ARCHIVED SECTION ───────────────────────────────────────────────────────
+   One collapsible row at the bottom of the chat / group list. Deliberately
+   quiet: an archive is a place you visit occasionally, not a headline. */
+.archived-section {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border, rgba(0,0,0,0.07));
+  margin-top: 4px;
+  /* The section is pinned below the chat scroller, so an expanded archive
+     scrolls on its own instead of pushing the list off-screen. */
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.archived-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--t, 0.18s ease);
+}
+
+.archived-header:hover { background: var(--bg-2, rgba(0,0,0,0.03)); }
+
+.archived-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3, #8a93a3);
+}
+
+.archived-title {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2, #4a5262);
+}
+
+.archived-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3, #8a93a3);
+  font-variant-numeric: tabular-nums;
+}
+
+.archived-unread { margin-left: 2px; }
+
+.archived-chevron {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3, #8a93a3);
+  transition: transform 0.2s ease;
+}
+
+.archived-chevron.open { transform: rotate(180deg); }
+
+/* Archived rows sit indented under the header so they read as a sub-list. */
+.archived-item { padding-left: 20px; }
+
+.archived-section-groups { margin-top: 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .archived-chevron { transition: none; }
 }
