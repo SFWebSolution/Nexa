@@ -2995,9 +2995,36 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `O'Brien` then breaks the whole handler — Archive/Lock silently do nothing. It
   backslash-escapes first, then HTML-encodes. Unit-tested with `O'Brien`, quotes,
   backslashes and a `</div><script>` payload.
-- Tests: `tests/archive-lock.test.js` (60 — archive/lock state, key symmetry,
+- **Archived rows carry their own gestures — the drawer is not a dead end.**
+  `bindArchivedRowGestures(row, {onOpen, onMenu, onUnarchive})` (app-main.js,
+  bound at the end of `renderArchivedChats()` / `renderArchivedGroups()`) gives
+  every archived row: tap = open (through the lock gate), long-press / right-click
+  = the SHARED action sheet (which is where Unarchive and Unlock live), and swipe
+  LEFT = unarchive directly. Before this the drawer rows had only a bare
+  `onclick`, so once something was archived there was no way to reach the sheet
+  at all — no Unarchive, no Unlock. That is the bug the user reported as "we
+  should have unarchive and unlock too".
+  - A `swallowClick` flag eats the `click` the browser fires after a long press,
+    a right-click or a swipe, so the gesture never also opens the chat behind
+    the sheet. Do NOT remove it — without it every swipe also opens the chat.
+  - The gesture claims a drag only when it is clearly sideways
+    (`|dx| > 10 && |dx| > |dy| * 1.4`), so scrolling the drawer vertically still
+    works; `touch-action: pan-y` on the wrapper backs that up. Swipe threshold is
+    `dx <= -72px`. Leftwards only.
+  - **The row is a WRAPPER plus an inner sliding row**: `.archived-item` (holds
+    still, `overflow:hidden`, clips) > `.archived-swipe-hint` (pinned to the
+    wrapper, so it stays put) + `.archived-row-inner` (the part that translates).
+    Do NOT put the transform on `.archived-item` itself — the hint is its child,
+    so it would slide away with the row and never show. The hint is
+    `display:none` at rest and only shown via `.archived-swiping`, which is why
+    the row needs no opaque background (an opaque `--bg-1` row broke the dark
+    theme by painting a white band).
+- Tests: `tests/archive-lock.test.js` (78 — archive/lock state, key symmetry,
   the unlock gate incl. refusal-blocks and session-does-not-nag, the REAL
-  `renderArchivedChats` output against a DOM stub, and `escapeJsAttr` round-trips).
+  `renderArchivedChats` output against a DOM stub, `escapeJsAttr` round-trips,
+  and the archived-row gestures driven through a row stub with a controllable
+  500ms timer: tap/long-press/right-click/swipe-left/short-swipe/vertical-drag/
+  cancel, plus a behavioural check that the painted drawer really wires them).
 
 ## Tab swipe must yield to real horizontal scrollers
 - `nexaScrollsHorizontally(el)` walks up from the touched node and returns true

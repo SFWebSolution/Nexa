@@ -26,12 +26,44 @@ function grab(name) {
 let pass = 0, fail = 0;
 const ok = (n, c, e) => { if (c) { pass++; console.log("  \u2713 " + n); } else { fail++; console.log("  \u2717 " + n + (e ? " \u2014 " + e : "")); } };
 
+/* Minimal row element: records listeners so a test can fire them, plus a
+   timer queue so the 500ms long-press can be run on demand instead of waited
+   for. */
+function makeRow() {
+  const listeners = {};
+  const timers = [];
+  const classes = new Set();
+  const inner = { style: {} };
+  return {
+    style: {},
+    dataset: {},
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+    },
+    _classes: classes,
+    _inner: inner,
+    addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
+    querySelector: (sel) => (sel === ".archived-row-inner" ? inner : null),
+    fire: (type, ev) => {
+      const e = Object.assign({ preventDefault() {}, stopPropagation() {} }, ev || {});
+      (listeners[type] || []).forEach((fn) => fn(e));
+    },
+    runTimers: () => { const t = timers.splice(0); t.forEach((fn) => fn()); },
+    _timers: timers,
+  };
+}
+
 function makeEnv({ pin = null, bio = false, archived = {}, locked = {} } = {}) {
   const store = {};
   if (pin) store["nexa_app_lock_hash"] = pin;
   if (bio) { store["nexa_app_lock_bio"] = "1"; store["nexa_app_lock_cred"] = "abc"; }
 
   const ctx = {
+    setTimeout: (fn) => { ctx._timers.push(fn); return ctx._timers.length; },
+    clearTimeout: (id) => { if (id) ctx._timers[id - 1] = () => {}; },
+    _timers: [],
     localStorage: {
       getItem: (k) => (k in store ? store[k] : null),
       setItem: (k, v) => { store[k] = String(v); },
@@ -186,7 +218,13 @@ console.log("\n5) the archived section renders");
 {
   // Drive the REAL renderArchivedChats against a stub element so the HTML it
   // produces is checked, not just that the function exists.
-  const box = { innerHTML: "" };
+  // The drawer binds gestures after painting, so the container needs a
+  // querySelectorAll that hands back usable rows.
+  const paintedRows = [];
+  const box = {
+    innerHTML: "",
+    querySelectorAll: () => paintedRows,
+  };
   const env = {
     allUsersData: [
       { uid: "a", displayName: "Ada" },
@@ -220,6 +258,7 @@ console.log("\n5) the archived section renders");
     grab("escapeJsAttr"),
     grab("groupHasUnread"),
     grab("archivedUnreadCount"),
+    grab("bindArchivedRowGestures"),
     grab("renderArchivedChats"),
   ].join("\n"), env);
 
@@ -287,7 +326,150 @@ console.log("\n6) names survive the sheet handlers");
     env.escapeJsAttr("O'Brien"));
 }
 
-console.log("\n7) structural wiring");
+console.log("\n7) archived rows can be unarchived and unlocked");
+{
+  // The drawer paints its own markup, so it never inherited the main list's
+  // long press. Without these gestures an archived chat was a dead end: you
+  // could open it, but there was no route back to Unarchive or Unlock.
+  const row = makeRow();
+  const calls = [];
+  // The long-press timer is queued rather than run, so the test can fire it.
+  const env = {
+    navigator: {},
+    window: {},
+    setTimeout: (fn) => { row._timers.push(fn); return row._timers.length; },
+    clearTimeout: (id) => { if (id) row._timers[id - 1] = () => {}; },
+  };
+  vm.createContext(env);
+  vm.runInContext(grab("bindArchivedRowGestures"), env);
+  env.bindArchivedRowGestures(row, {
+    onOpen: () => calls.push("open"),
+    onMenu: () => calls.push("menu"),
+    onUnarchive: () => calls.push("unarchive"),
+  });
+
+  const press = (x, y) => row.fire("pointerdown", { pointerType: "touch", button: 0, clientX: x, clientY: y });
+  const dragTo = (x, y) => row.fire("pointermove", { clientX: x, clientY: y });
+
+  // A plain tap opens the chat.
+  press(200, 100); row.fire("pointerup", {}); row.fire("click", {});
+  ok("a tap opens the chat", calls.join(",") === "open", calls.join(","));
+
+  // A long press opens the sheet, which carries Unarchive / Unlock.
+  calls.length = 0;
+  press(200, 100); row.runTimers();
+  ok("a long press opens the action sheet", calls.join(",") === "menu", calls.join(","));
+
+  // The click that follows a long press must not also open the chat.
+  calls.length = 0;
+  row.fire("pointerup", {}); row.fire("click", {});
+  ok("the click after a long press is swallowed", calls.join(",") === "", calls.join(","));
+
+  // Right-click opens the sheet too (desktop / Android contextmenu).
+  calls.length = 0;
+  row.fire("contextmenu", {});
+  ok("a right-click opens the action sheet", calls.join(",") === "menu", calls.join(","));
+  row.fire("click", {});
+  ok("the click after a right-click is swallowed", calls.join(",") === "menu", calls.join(","));
+
+  // Swiping left far enough unarchives, and the trailing click is swallowed.
+  calls.length = 0;
+  press(200, 100); dragTo(150, 102); dragTo(100, 104); row.fire("pointerup", {});
+  ok("swiping left unarchives", calls.join(",") === "unarchive", calls.join(","));
+  ok("the row is reset after the swipe", row._inner.style.transform === "", row._inner.style.transform);
+  row.fire("click", {});
+  ok("the click after a swipe does not open the chat", calls.join(",") === "unarchive", calls.join(","));
+
+  // A short swipe settles back without unarchiving.
+  calls.length = 0;
+  press(200, 100); dragTo(185, 101); row.fire("pointerup", {});
+  ok("a short swipe does nothing", calls.join(",") === "", calls.join(","));
+
+  // A vertical drag is scrolling, not a swipe.
+  calls.length = 0;
+  press(200, 100); dragTo(197, 190); row.fire("pointerup", {});
+  ok("a vertical drag does not unarchive", calls.join(",") === "", calls.join(","));
+
+  // Swiping right is not the gesture.
+  calls.length = 0;
+  press(100, 100); dragTo(190, 101); row.fire("pointerup", {});
+  ok("swiping right does nothing", calls.join(",") === "", calls.join(","));
+
+  // A cancelled drag leaves the row where it was.
+  calls.length = 0;
+  press(200, 100); dragTo(120, 101); row.fire("pointercancel", {});
+  ok("a cancelled drag does not unarchive", calls.join(",") === "", calls.join(","));
+  ok("a cancelled drag resets the row", row._inner.style.transform === "", row._inner.style.transform);
+
+  // The markup has to actually bind, in both panes.
+  ok("archived 1:1 rows bind the gestures",
+    /renderArchivedChats[\s\S]{0,4000}bindArchivedRowGestures/.test(src));
+  ok("archived group rows bind the gestures",
+    /renderArchivedGroups[\s\S]{0,4000}bindArchivedRowGestures/.test(src));
+  ok("archived rows carry the swipe hint", (src.match(/archived-swipe-hint/g) || []).length >= 2);
+  ok("the long press routes to the shared action sheet",
+    /onMenu:\s*\(\)\s*=>\s*\{[^}]*openChatActionSheet/.test(src));
+
+  // Prove the drawer actually wires the rows: paint it for real, then drive a
+  // long press on a painted row and check the sheet opened for that contact.
+  // A regex over the source cannot catch a binding that is present but never
+  // reached (or is dead code), so this runs the real render.
+  const rowA = makeRow();
+  rowA.dataset.uid = "a";
+  const painted = [rowA];
+  const menuFor = [];
+  const env2 = {
+    allUsersData: [
+      { uid: "a", displayName: "Ada" },
+      { uid: "b", displayName: "Bola" },
+    ],
+    blockedUsers: {},
+    unreadMessages: {},
+    latestMsgText: {},
+    archivedChats: {},
+    lockedChats: {},
+    myGroups: [],
+    archivedSectionOpen: true,
+    isConnectedTo: () => true,
+    escapeHtml: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
+    safeMediaUrl: (u) => u || "",
+    navigator: {},
+    showNotifToast: () => {},
+    window: {},
+    setTimeout: (fn) => { rowA._timers.push(fn); return rowA._timers.length; },
+    clearTimeout: (id) => { if (id) rowA._timers[id - 1] = () => {}; },
+    openChatActionSheet: (user) => menuFor.push(user && user.uid),
+    openArchivedContact: () => {},
+    toggleArchiveChat: () => {},
+    document: {
+      getElementById: (id) => (id === "archivedSectionChats"
+        ? { innerHTML: "", querySelectorAll: () => painted }
+        : (id === "userSearch" ? { value: "" } : null)),
+    },
+  };
+  vm.createContext(env2);
+  vm.runInContext([
+    "function getChatKey(a,b){ return [a,b].sort().join('_'); }",
+    "function contactChatKey(uid){ return getChatKey('me', uid); }",
+    "function groupChatKey(id){ return 'g_' + id; }",
+    grab("isArchivedChat"),
+    grab("isLockedChat"),
+    grab("escapeJsAttr"),
+    grab("archivedUnreadCount"),
+    grab("bindArchivedRowGestures"),
+    grab("renderArchivedChats"),
+  ].join("\n"), env2);
+
+  env2.archivedChats[env2.contactChatKey("a")] = true;
+  env2.renderArchivedChats();
+
+  rowA.fire("pointerdown", { pointerType: "touch", button: 0, clientX: 200, clientY: 100 });
+  rowA.runTimers();
+  ok("the painted drawer row opens the sheet on a long press",
+    menuFor.join(",") === "a", menuFor.join(","));
+}
+
+console.log("\n8) structural wiring");
 {
   const needs = [
     ["renderArchivedChats is defined", /function renderArchivedChats\(/],

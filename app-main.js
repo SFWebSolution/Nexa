@@ -3540,6 +3540,108 @@ function archivedUnreadCount() {
   return n;
 }
 
+/* Gestures for a row inside the Archived drawer.
+   An archived row is otherwise a dead end: the drawer is painted from its own
+   markup, so it never got the main list's long-press and there was no way to
+   reach Unarchive or Unlock once something went in. Three gestures, matching
+   the main list plus the swipe people expect here:
+     tap       -> open (through the lock gate)
+     long-press-> the action sheet, which carries Unarchive / Unlock
+     swipe left-> unarchive straight away, the WhatsApp gesture
+   `touch-action: pan-y` on the row leaves vertical scrolling to the browser
+   and keeps horizontal drags for us, so the drawer still scrolls normally. */
+function bindArchivedRowGestures(row, opts) {
+  if (!row) return;
+  const onOpen = opts.onOpen || function () {};
+  const onMenu = opts.onMenu || function () {};
+  const onUnarchive = opts.onUnarchive || function () {};
+
+  let timer = null;
+  let swallowClick = false;   // a long press or a swipe already handled this tap
+  let swiping = false;
+  let startX = 0, startY = 0, dx = 0;
+
+  const cancelHold = () => { if (timer) { clearTimeout(timer); timer = null; } };
+
+  // The wrapper holds still and clips; the inner row is what slides.
+  const inner = row.querySelector('.archived-row-inner') || row;
+  const resetSwipe = () => {
+    row.classList.remove('archived-swiping');
+    inner.style.transform = '';
+    swiping = false;
+    dx = 0;
+  };
+
+  row.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    swallowClick = false;
+    resetSwipe();
+    startX = e.clientX;
+    startY = e.clientY;
+    cancelHold();
+    timer = setTimeout(() => {
+      timer = null;
+      swallowClick = true;
+      if (navigator.vibrate) { try { navigator.vibrate(40); } catch (err) {} }
+      onMenu();
+    }, 500);
+  });
+
+  row.addEventListener('pointermove', (e) => {
+    if (!timer && !swiping) return;
+    const mx = e.clientX - startX;
+    const my = e.clientY - startY;
+    if (!swiping) {
+      // Only claim the gesture once it is clearly sideways, so scrolling the
+      // drawer vertically is never mistaken for a swipe.
+      if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.4) {
+        swiping = true;
+        cancelHold();
+        row.classList.add('archived-swiping');
+      } else {
+        return;
+      }
+    }
+    dx = Math.min(0, mx);                      // leftwards only
+    inner.style.transform = 'translateX(' + dx + 'px)';
+  });
+
+  row.addEventListener('pointerup', () => {
+    cancelHold();
+    if (!swiping) return;
+    const passed = dx <= -72;
+    // The browser still delivers a click after the drag; it must not open the
+    // chat the row was just swiped away from.
+    swallowClick = true;
+    resetSwipe();
+    if (passed) onUnarchive();
+  });
+
+  row.addEventListener('pointercancel', () => { cancelHold(); resetSwipe(); });
+  row.addEventListener('pointerleave', () => { if (swiping) { cancelHold(); resetSwipe(); } });
+
+  // Desktop right-click, and the Android fallback when a long press arrives as
+  // a contextmenu instead of our timer.
+  row.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cancelHold();
+    resetSwipe();
+    swallowClick = true;
+    onMenu();
+  });
+
+  row.addEventListener('click', (e) => {
+    if (swallowClick) {
+      swallowClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    onOpen();
+  });
+}
+
 function toggleArchivedSection() {
   archivedSectionOpen = !archivedSectionOpen;
   renderArchivedChats();
@@ -3565,17 +3667,19 @@ function renderArchivedChats() {
     const locked = isLockedChat(contactChatKey(u.uid));
     const badge = n > 0 ? `<span class="unread-badge">${n > 99 ? '99+' : n}</span>` : '';
     return `
-      <div class="user-item archived-item" data-uid="${escapeHtml(u.uid)}"
-           onclick="openArchivedContact('${escapeJsAttr(u.uid)}')">
-        <div class="user-avatar-wrap">
-          <img class="user-avatar" src="${safeMediaUrl(u.photo) || 'https://i.imgur.com/HeIi0wU.png'}"
-               onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+      <div class="archived-item" data-uid="${escapeHtml(u.uid)}">
+        <span class="archived-swipe-hint"><i data-lucide="archive-restore" style="width:14px;height:14px;"></i> Unarchive</span>
+        <div class="archived-row-inner">
+          <div class="user-avatar-wrap">
+            <img class="user-avatar" src="${safeMediaUrl(u.photo) || 'https://i.imgur.com/HeIi0wU.png'}"
+                 onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+          </div>
+          <div class="user-info">
+            <div class="user-name">${locked ? '🔒 ' : ''}${name}</div>
+            <div class="user-preview">${escapeHtml(latestMsgText[u.uid] || 'Archived chat')}</div>
+          </div>
+          ${badge}
         </div>
-        <div class="user-info">
-          <div class="user-name">${locked ? '🔒 ' : ''}${name}</div>
-          <div class="user-preview">${escapeHtml(latestMsgText[u.uid] || 'Archived chat')}</div>
-        </div>
-        ${badge}
       </div>`;
   }).join('') : '';
 
@@ -3588,6 +3692,16 @@ function renderArchivedChats() {
       <span class="archived-chevron${archivedSectionOpen ? ' open' : ''}"><i data-lucide="chevron-down" style="width:16px;height:16px;"></i></span>
     </div>
     ${rows}`;
+
+  box.querySelectorAll('.archived-item[data-uid]').forEach(row => {
+    const uid = row.dataset.uid;
+    const contact = chats.find(c => c.uid === uid);
+    bindArchivedRowGestures(row, {
+      onOpen: () => openArchivedContact(uid),
+      onMenu: () => { if (contact) openChatActionSheet(contact); },
+      onUnarchive: () => toggleArchiveChat(contactChatKey(uid), contact && (contact.displayName || 'User'))
+    });
+  });
 
   if (window.lucide) lucide.createIcons();
 }
@@ -13834,18 +13948,21 @@ function renderArchivedGroups() {
     const locked = isLockedChat(groupChatKey(g.id));
     const badge = groupHasUnread(g) ? '<span class="unread-badge">1</span>' : '';
     return `
-      <div class="comm-group-item archived-item" onclick="handleSelectGroupItem('${escapeJsAttr(g.id)}')">
-        <img src="${escapeHtml(safeMediaUrl(g.avatarUrl) || 'https://i.imgur.com/HeIi0wU.png')}"
-             class="comm-group-avatar" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
-        <div class="comm-group-info">
-          <div class="comm-group-name-row">
-            <div class="comm-group-name">${locked ? '🔒 ' : ''}${name}</div>
+      <div class="archived-item" data-group-id="${escapeHtml(g.id)}">
+        <span class="archived-swipe-hint"><i data-lucide="archive-restore" style="width:14px;height:14px;"></i> Unarchive</span>
+        <div class="archived-row-inner comm-group-item">
+          <img src="${escapeHtml(safeMediaUrl(g.avatarUrl) || 'https://i.imgur.com/HeIi0wU.png')}"
+               class="comm-group-avatar" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+          <div class="comm-group-info">
+            <div class="comm-group-name-row">
+              <div class="comm-group-name">${locked ? '🔒 ' : ''}${name}</div>
+            </div>
+            <div class="comm-group-preview-row">
+              <div class="comm-group-preview">${escapeHtml(g.lastMessage || 'Archived group')}</div>
+            </div>
           </div>
-          <div class="comm-group-preview-row">
-            <div class="comm-group-preview">${escapeHtml(g.lastMessage || 'Archived group')}</div>
-          </div>
+          ${badge}
         </div>
-        ${badge}
       </div>`;
   }).join('') : '';
 
@@ -13858,6 +13975,16 @@ function renderArchivedGroups() {
       <span class="archived-chevron${archivedSectionOpen ? ' open' : ''}"><i data-lucide="chevron-down" style="width:16px;height:16px;"></i></span>
     </div>
     ${rows}`;
+
+  box.querySelectorAll('.archived-item[data-group-id]').forEach(row => {
+    const groupId = row.dataset.groupId;
+    const grp = groups.find(g => g.id === groupId);
+    bindArchivedRowGestures(row, {
+      onOpen: () => handleSelectGroupItem(groupId),
+      onMenu: () => { if (grp) openChatActionSheet(null, grp); },
+      onUnarchive: () => toggleArchiveChat(groupChatKey(groupId), grp && grp.name)
+    });
+  });
 
   if (window.lucide) lucide.createIcons();
 }

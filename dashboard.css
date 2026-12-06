@@ -15686,8 +15686,51 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
 
 .archived-chevron.open { transform: rotate(180deg); }
 
-/* Archived rows sit indented under the header so they read as a sub-list. */
-.archived-item { padding-left: 20px; }
+/* Archived rows sit indented under the header so they read as a sub-list.
+   The row is a wrapper so the "Unarchive" hint can sit still behind it while
+   the row itself slides; `touch-action: pan-y` leaves vertical scrolling to
+   the browser and saves horizontal drags for the swipe gesture. */
+.archived-item {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  border-radius: var(--radius-sm);
+}
+
+/* The hint is pinned to the WRAPPER, so it holds still while the row slides
+   off it. Hidden at rest — showing it only during a drag avoids giving the row
+   an opaque background just to cover it, which would break the theme. */
+.archived-swipe-hint {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-right: 16px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(90deg, transparent 30%, var(--primary, #166fe5));
+  pointer-events: none;
+}
+
+.archived-item.archived-swiping .archived-swipe-hint { display: flex; }
+
+.archived-item > .archived-row-inner {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 10px 10px 20px;
+  transition: transform 0.18s ease;
+}
+
+/* While a drag is live the row must track the finger exactly. */
+.archived-item.archived-swiping > .archived-row-inner { transition: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .archived-item > .archived-row-inner { transition: none; }
+}
 
 .archived-section-groups { margin-top: 8px; }
 
