@@ -108,19 +108,73 @@ console.log("\n4) the splash no longer shows a percentage");
   ok("the dead CSS rules are gone", !/\.nexa-splash-bar-fill/.test(CSS));
 }
 
-console.log("\n5) the rolling loader is present and animated");
+console.log("\n5) the orb loader is present and animated");
 {
-  ok("the orbit element is in the markup", /class="nexa-splash-orbit"/.test(HTML));
-  ok("the orbit is animated in the inline first-paint CSS", /@keyframes nexaOrbit/.test(HTML));
-  ok("the orbit is animated in dashboard.css too", /@keyframes nexaOrbit/.test(CSS));
-  ok("the wave replaced the dots", /class="nexa-splash-wave"/.test(HTML));
-  ok("the wave animates", /@keyframes nexaWave/.test(CSS));
-  ok("the wordmark light rolls", /@keyframes nexaRoll/.test(CSS));
-  ok("the logo sweep exists", /@keyframes nexaSweep/.test(CSS));
-  ok("reduced motion disables every splash animation",
-    /prefers-reduced-motion: reduce\)[\s\S]{0,320}nexa-splash-orbit::before[\s\S]{0,320}nexa-splash-wave span \{ animation: none; \}/.test(CSS));
+  // The composition: aurora wash, two gyroscopic arcs, two satellites, a core.
+  ok("the aurora backdrop is in the markup", /class="nexa-splash-aurora"/.test(HTML));
+  ok("three aurora blobs drift", (HTML.match(/nexa-splash-blob--\d/g) || []).length >= 3);
+  ok("the orb is in the markup", /class="nexa-splash-orb"/.test(HTML));
+  const splashMarkup = HTML.slice(HTML.indexOf('<div class="nexa-splash" id="nexaSplash"'),
+                                 HTML.indexOf('<div id="pwaInstallBanner">'));
+  ok("two orbital rings",
+    (splashMarkup.match(/class="[^"]*nexa-splash-ring nexa-splash-ring--(outer|inner)/g) || []).length === 2);
+  ok("two travelling satellites",
+    (splashMarkup.match(/class="[^"]*nexa-splash-sat nexa-splash-sat--\d/g) || []).length === 2);
+  ok("the core badge is present", /class="nexa-splash-logo"/.test(HTML));
+  ok("the equaliser replaced the dots", /class="nexa-splash-eq"/.test(HTML));
+  ok("the equaliser has bars", (HTML.match(/<span><\/span>/g) || []).length >= 4);
+
+  // Every motion is declared in BOTH the inline first-paint CSS and dashboard.css.
+  for (const kf of ["nexaSplashDriftA", "nexaSplashRingSpin", "nexaSplashSatSpin",
+                    "nexaSplashTilt", "nexaSplashBreathe", "nexaSplashSweep",
+                    "nexaSplashRoll", "nexaSplashEq"]) {
+    ok(`@keyframes ${kf} exists in dashboard.css`, CSS.includes("@keyframes " + kf));
+    ok(`@keyframes ${kf} exists in the inline first-paint CSS`,
+      HTML.includes("@keyframes " + kf));
+  }
+
+  // The rings are genuinely 3D-tilted, which is what makes them read as orbits.
+  ok("the rings are tilted in 3D",
+    /nexa-splash-ring--outer\s*\{\s*transform:\s*rotateX\(/.test(CSS));
+
+  // The wordmark must never paint with a transparent ink: currentColor inside a
+  // gradient on an element whose color is transparent resolves to transparent,
+  // which made the wordmark vanish entirely (found by decoding the render).
+  const rollBlock = CSS.slice(CSS.indexOf("background-image: linear-gradient(100deg,"),
+                              CSS.indexOf("background-size: 250% 100%"));
+  ok("the wordmark gradient uses an explicit ink token",
+    /var\(--sp-ink\)/.test(rollBlock), rollBlock.slice(0, 80));
+  ok("the wordmark gradient never uses currentColor",
+    !/currentColor/.test(rollBlock), rollBlock.slice(0, 80));
+  ok("--sp-ink is defined for both themes",
+    /--sp-ink: var\(--text-0\)/.test(CSS) && /--sp-ink: #e6ebf2/.test(CSS));
+
   ok("the status line still exists (no dead splash if init is slow)",
     /id="nexaSplashHold"/.test(HTML));
+
+  // Reduced motion must compose a still frame rather than a frozen mess.
+  const rm = CSS.slice(CSS.indexOf("@media (prefers-reduced-motion: reduce) {",
+                                  CSS.indexOf("@keyframes nexaSplashEq")));
+  ok("reduced motion disables the aurora", /nexa-splash-blob[\s\S]{0,200}animation: none/.test(rm));
+  ok("reduced motion disables the rings and satellites",
+    /nexa-splash-ring > i[\s\S]{0,200}nexa-splash-sat/.test(rm));
+  ok("reduced motion disables the equaliser", /nexa-splash-eq span \{ transform: scaleY/.test(rm));
+  ok("reduced motion keeps the wordmark readable",
+    /nexa-splash-name \{[\s\S]{0,200}-webkit-text-fill-color: currentColor/.test(rm));
+
+  // Android WebView re-rasterises big blurs every frame (reads as a shake).
+  ok("the aurora is calmed on the native WebView",
+    /html\.nexa-native \.nexa-splash-blob \{ filter: blur\(24px\)/.test(CSS));
+  ok("the aurora stops animating on the native WebView",
+    /html\.nexa-native[\s\S]{0,240}nexa-splash::after \{\s*animation: none/.test(CSS));
+
+  // Small phones shrink the orb so the composition never crowds the viewport.
+  ok("the orb shrinks on small phones",
+    /@media \(max-width: 480px\)[\s\S]{0,200}nexa-splash-orb \{ width: 132px/.test(CSS));
+
+  // The exit lifts the orb instead of snapping it away.
+  ok("the exit animates the composition out",
+    /nexa-splash\.nexa-done \.nexa-splash-inner\s*\{\s*transform:\s*scale/.test(CSS));
 }
 
 console.log("\n6) the boot does not block on non-critical work");

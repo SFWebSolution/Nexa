@@ -1619,24 +1619,46 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   preview pauses, the blob URL is revoked and the element is muted on close
   (mutation-verified: removing the teardown fails 3 checks).
 
-## Splash loader (rolling) + boot milestones (dashboard.html + app-main.js + dashboard.css)
-- **There is NO percentage and NO progress bar on the splash.** The old 0→100% bar
-  (`#nexaSplashProgress` / `#nexaSplashBarFill` / `#nexaSplashPct`) was removed on
-  request — a counter on every open reads as slow. It is replaced by a **rolling
-  loader**: `.nexa-splash-orbit` (a 106px conic-gradient arc masked to a thin ring,
-  spun by `@keyframes nexaOrbit` 1.45s linear) around the logo badge, a light that
-  sweeps the badge (`nexaSweep`), a light that rolls across the "Nexa" wordmark
-  (`nexaRoll`, behind an `@supports (background-clip: text)` guard so a browser
-  without it keeps solid readable text), and a 3-dot rolling wave
-  (`.nexa-splash-wave` / `nexaWave`) in place of the old pulsing dots.
-  `#nexaSplashHold` remains and carries words only ("Loading your chats…",
-  "Loading your chats and contacts…") — never a number. Every animation is
-  disabled under `prefers-reduced-motion: reduce` (the wordmark also drops its
-  gradient so it can't render invisible).
+## Splash — "the Nexa orb" (dashboard.html + dashboard.css) + boot milestones (app-main.js)
+- **There is NO percentage and NO progress bar on the splash.** A counter on every
+  open reads as slow, so it was removed on request (the old `#nexaSplashProgress` /
+  `#nexaSplashBarFill` / `#nexaSplashPct` are gone). The wait is carried by motion.
+- **The composition, back to front:** `.nexa-splash-aurora` (three soft colour
+  fields, 62/54/46vmax, blurred, drifting on 19s/23s/27s so they never visibly
+  loop together) → a very low-contrast band of light crossing the whole screen
+  (`.nexa-splash::after`, 9s, opacity .16 — you only notice it out of the corner of
+  your eye) → `.nexa-splash-orb`: **two conic-gradient arcs** masked to a 3px ring
+  and `rotateX(66deg)` so they read as gyroscopic orbits, spinning opposite ways
+  (3.6s / 2.5s), each with a **travelling satellite** (6.4s / 4.6s) and a faint
+  static `::before` track → the **core badge** (84px, gradient, `rotate3d` tilt over
+  7s + breathing glow over 3.6s + a specular sweep) → wordmark with a light rolling
+  through the letters → tagline → a **5-bar equaliser** → the status line.
+- **`@supports (background-clip: text)` guards the wordmark gradient** so a browser
+  without it keeps solid readable text. Reduced motion drops the gradient entirely.
+- **THE INVISIBLE-WORDMARK TRAP (found by decoding the rendered PNG — do not
+  reintroduce).** The rolling gradient originally used `currentColor` at its stops
+  on an element whose `color` is `transparent` (that is what makes
+  `background-clip: text` work). `currentColor` resolves to *that* transparent
+  value, so the whole wordmark painted fully transparent — **invisible in both
+  themes**, and nothing in the DOM or computed style looked wrong. The stops now
+  use an explicit `var(--sp-ink)` token (defined per theme: `var(--text-0)` light,
+  `#e6ebf2` dark). `tests/splash-boot.test.js` asserts the gradient contains
+  `var(--sp-ink)` and **never** `currentColor`.
 - **The splash CSS lives in TWO places and both must stay in sync:** the inline
   `<style>` in `dashboard.html` (paints on the very first frame, before the
-  external stylesheets arrive) and the `.nexa-splash*` block in `dashboard.css`.
-  Edit both or the first paint and the settled paint disagree.
+  external stylesheet arrives) and the `.nexa-splash*` block in `dashboard.css`.
+  The inline copy deliberately duplicates the keyframes for the orb, the aurora and
+  the equaliser. Edit both or the first paint and the settled paint disagree.
+- **Exit is a lift, not a snap:** `.nexa-splash.nexa-done` fades the layer and
+  scales `.nexa-splash-inner` to 1.07 while fading it, then `visibility:hidden` +
+  `pointer-events:none` (verified: opacity 0, visibility hidden, nothing covering
+  the app). Keep all three — opacity alone leaves an invisible click-blocker.
+- **Android WebView:** the aurora blobs drop to `blur(24px)` and stop animating
+  under `html.nexa-native`, because a large blur is re-rasterised on every
+  composited frame and reads as a shake on-device. Keep this additive/native-only.
+- **Small phones (≤480px):** the orb shrinks to 132px, the core to 72px, the inner
+  ring/satellite inset to 23px and the wordmark to 27px. Verified at 390x844: no
+  overflow, ring never touches the wordmark.
 - **Milestones are WEIGHTED and the weights MUST sum to `NEXA_BOOT_TOTAL` (100):**
   auth 15, profile 10, users 10, connections 10, listeners 20, chats 20,
   community 10, paint 4, settle 1. `nexaBootStep(name)` is idempotent; `nexaBootPct()`
@@ -1676,6 +1698,12 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   and live together with the reveal block, so the boot functions must run before/with
   them. `nexaBootStep('users')` is fired from INSIDE the `users` onSnapshot (after
   `renderUsers()`), not at kick-off.
+- **Verifying a visual change like this: decode the screenshot, don't trust the DOM.**
+  Every animation reporting a live `animationName` and every element reporting sane
+  computed styles was true while the wordmark was invisible. Sampling the rendered
+  PNG (ink pixel counts per theme, badge glyph presence, arc pixels outside the core,
+  sampled aurora hues) is what caught it. A `getComputedStyle` check cannot see a
+  transparent paint.
 
 ## Story composer redesign (dashboard.html `.status-modal` + app-main.js + dashboard.css)
 - The story composer (`#statusModalBox`) is now a **full-screen WhatsApp-style editor**: floating top bar (close / "New Story" / 😀 sticker button) over a tall editor canvas (`.status-preview-wrap`, flex-grow, `height:88vh` modal), with a bottom `.status-sheet` holding the tabs, music search, caption textarea and Cancel/Share. The empty state is `.status-empty-state` (`#statusEmptyState`), painted by `openStatusModal()` and replaced by `setStatusPreview(html)` on image/video preview. Preview media uses `object-fit: contain` (not `cover`) so nothing is cropped.

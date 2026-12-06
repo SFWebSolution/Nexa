@@ -8534,19 +8534,35 @@ a:focus-visible, [tabindex]:focus-visible {
    dark screen snap to white when the app reveals (the "dark something
    skipping" flash). The theme is resolved by the inline pre-paint script in
    dashboard.html before this element is ever shown. */
+/* ═══════════════════════════════════════════════════════════════════════════
+   BRANDED SPLASH — "the Nexa orb"
+   An aurora backdrop drifts behind a gyroscopic pair of orbital rings carrying
+   travelling satellites, around a slowly tilting core badge; a light rolls
+   across the wordmark and a small equaliser breathes underneath. There is no
+   percentage and no bar — the motion carries the wait, and the status line only
+   ever says what is happening. Every animation is transform/opacity based so it
+   stays on the compositor.
+   This block is MIRRORED in dashboard.html's inline <style> (first paint).
+   ═══════════════════════════════════════════════════════════════════════════ */
 .nexa-splash {
   --sp-ink: var(--text-0);
   --sp-mid: rgba(13, 24, 48, 0.55);
-  --sp-dim: rgba(13, 24, 48, 0.48);
   --sp-faint: rgba(13, 24, 48, 0.42);
-  --sp-dot: rgba(13, 24, 48, 0.28);
-  --sp-track: rgba(13, 24, 48, 0.12);
+  --sp-blue: #166fe5;
+  --sp-blue-lt: #4a94f0;
+  --sp-green: #35c98a;
+  --sp-blob-a: rgba(74, 148, 240, 0.34);
+  --sp-blob-b: rgba(53, 201, 138, 0.22);
+  --sp-blob-c: rgba(122, 92, 240, 0.22);
+  --sp-sheen: rgba(255, 255, 255, 0.5);
+  --sp-ring: rgba(74, 148, 240, 0.18);
   position: fixed;
   inset: 0;
   z-index: 10000;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   background: var(--bg-0);
   color: var(--sp-ink);
   transition: opacity 0.55s ease, visibility 0.55s ease;
@@ -8554,60 +8570,174 @@ a:focus-visible, [tabindex]:focus-visible {
 :root[data-theme="nexa"] .nexa-splash {
   --sp-ink: #e6ebf2;
   --sp-mid: rgba(230, 235, 242, 0.62);
-  --sp-dim: rgba(230, 235, 242, 0.55);
   --sp-faint: rgba(230, 235, 242, 0.42);
-  --sp-dot: rgba(230, 235, 242, 0.35);
-  --sp-track: rgba(230, 235, 242, 0.14);
+  --sp-blob-a: rgba(74, 148, 240, 0.4);
+  --sp-blob-b: rgba(53, 201, 138, 0.26);
+  --sp-blob-c: rgba(122, 92, 240, 0.3);
+  --sp-sheen: rgba(255, 255, 255, 0.22);
+  --sp-ring: rgba(120, 176, 255, 0.22);
   background: radial-gradient(120% 120% at 50% 35%, #0c0f16 0%, #06080d 55%, #04050a 100%);
 }
+/* Exit: the orb lifts and dissolves rather than snapping away. */
 .nexa-splash.nexa-done {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }
+.nexa-splash.nexa-done .nexa-splash-inner {
+  transform: scale(1.07);
+  opacity: 0;
+}
+
+/* ── Aurora backdrop ─────────────────────────────────────────────────────── */
+.nexa-splash-aurora {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.nexa-splash-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  will-change: transform;
+}
+.nexa-splash-blob--1 {
+  width: 62vmax;
+  height: 62vmax;
+  left: -24vmax;
+  top: -26vmax;
+  background: radial-gradient(circle, var(--sp-blob-a) 0%, transparent 68%);
+  animation: nexaSplashDriftA 19s ease-in-out infinite;
+}
+.nexa-splash-blob--2 {
+  width: 54vmax;
+  height: 54vmax;
+  right: -22vmax;
+  bottom: -24vmax;
+  background: radial-gradient(circle, var(--sp-blob-b) 0%, transparent 70%);
+  animation: nexaSplashDriftB 23s ease-in-out infinite;
+}
+.nexa-splash-blob--3 {
+  width: 46vmax;
+  height: 46vmax;
+  left: 34%;
+  top: 46%;
+  background: radial-gradient(circle, var(--sp-blob-c) 0%, transparent 72%);
+  animation: nexaSplashDriftC 27s ease-in-out infinite;
+}
+/* A slow band of light crossing the whole screen. Very low contrast on purpose:
+   you notice it only out of the corner of your eye. */
+.nexa-splash::after {
+  content: "";
+  position: absolute;
+  top: -60%;
+  left: -80%;
+  width: 60%;
+  height: 220%;
+  background: linear-gradient(100deg, transparent, var(--sp-sheen), transparent);
+  transform: rotate(14deg);
+  opacity: 0.16;
+  pointer-events: none;
+  animation: nexaSplashSheen 9s ease-in-out infinite;
+}
+
+/* ── Composition ─────────────────────────────────────────────────────────── */
 .nexa-splash-inner {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 22px;
+  gap: 20px;
   text-align: center;
-  animation: nexaFadeIn 0.45s ease;
+  animation: nexaSplashFadeIn 0.5s ease both;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease;
 }
-.nexa-splash-orbit {
+
+/* ── The orb: rings, satellites, core ────────────────────────────────────── */
+.nexa-splash-orb {
   position: relative;
-  width: 106px;
-  height: 106px;
+  width: 156px;
+  height: 156px;
   display: grid;
   place-items: center;
+  perspective: 460px;
 }
-/* The rolling arc. A conic gradient masked to a thin ring, spun forever. */
-.nexa-splash-orbit::before {
+.nexa-splash-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.nexa-splash-ring > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg,
+    rgba(74, 148, 240, 0) 0deg, rgba(74, 148, 240, 0) 198deg,
+    var(--sp-blue-lt) 266deg, var(--sp-green) 330deg,
+    rgba(53, 201, 138, 0) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  animation: nexaSplashRingSpin 3.6s linear infinite;
+}
+.nexa-splash-ring--outer {
+  transform: rotateX(66deg);
+}
+.nexa-splash-ring--inner {
+  inset: 27px;
+  transform: rotateX(66deg);
+}
+.nexa-splash-ring--inner > i {
+  animation-duration: 2.5s;
+  animation-direction: reverse;
+  opacity: 0.72;
+}
+/* Faint static track under each arc so the orbit reads as a path, not a blur. */
+.nexa-splash-ring::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: conic-gradient(from 0deg,
-    rgba(74, 148, 240, 0) 0deg, rgba(74, 148, 240, 0) 190deg,
-    #4a94f0 275deg, #35c98a 335deg, rgba(53, 201, 138, 0) 360deg);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
-          mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
-  animation: nexaOrbit 1.45s linear infinite;
+  border: 1px solid var(--sp-ring);
 }
-.nexa-splash-orbit::after {
+.nexa-splash-sat {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: nexaSplashSatSpin 6.4s linear infinite;
+}
+.nexa-splash-sat::before {
   content: "";
   position: absolute;
-  inset: 12px;
-  border-radius: 30px;
-  background: radial-gradient(circle, rgba(22, 111, 229, 0.34) 0%, rgba(22, 111, 229, 0) 70%);
-  filter: blur(7px);
-  animation: nexaOrbitGlow 2.6s ease-in-out infinite;
+  top: -3px;
+  left: 50%;
+  margin-left: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a8d4ff;
+  box-shadow: 0 0 12px 3px rgba(74, 148, 240, 0.85);
 }
-:root[data-theme="nexa"] .nexa-splash-orbit::after {
-  background: radial-gradient(circle, rgba(74, 148, 240, 0.42) 0%, rgba(74, 148, 240, 0) 70%);
+.nexa-splash-sat--2 {
+  inset: 27px;
+  animation-duration: 4.6s;
+  animation-direction: reverse;
 }
+.nexa-splash-sat--2::before {
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: #9df0c6;
+  box-shadow: 0 0 10px 3px rgba(53, 201, 138, 0.8);
+}
+
+/* The core badge: breathes, tilts a few degrees, and gets a specular sweep. */
 .nexa-splash-logo {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   width: 84px;
   height: 84px;
   border-radius: 25px;
@@ -8615,11 +8745,15 @@ a:focus-visible, [tabindex]:focus-visible {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 45px;
   font-weight: 700;
   color: #fff;
-  background: linear-gradient(135deg, #4a94f0 0%, #166fe5 50%, #0b5bd3 100%);
-  box-shadow: 0 18px 50px rgba(22, 111, 229, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+  background: linear-gradient(140deg, #5aa2f5 0%, #166fe5 48%, #0b5bd3 100%);
+  box-shadow: 0 18px 50px rgba(22, 111, 229, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+  transform-style: preserve-3d;
+  animation: nexaSplashTilt 7s ease-in-out infinite,
+             nexaSplashBreathe 3.6s ease-in-out infinite;
 }
 .nexa-splash-logo::after {
   content: "";
@@ -8628,50 +8762,62 @@ a:focus-visible, [tabindex]:focus-visible {
   left: -70%;
   width: 55%;
   height: 180%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.6), transparent);
   transform: rotate(12deg);
-  animation: nexaSweep 2.8s ease-in-out infinite;
+  animation: nexaSplashSweep 3.2s ease-in-out infinite;
 }
+
+/* ── Wordmark, tagline ───────────────────────────────────────────────────── */
 .nexa-splash-name {
-  font-size: 30px;
+  font-size: 31px;
   font-weight: 800;
   letter-spacing: 0.5px;
 }
+/* A light rolls through the letters. Guarded: without background-clip:text the
+   wordmark keeps solid, readable text rather than vanishing. */
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
   .nexa-splash-name {
     background-image: linear-gradient(100deg,
-      currentColor 0%, currentColor 38%, #4a94f0 48%,
-      #35c98a 54%, currentColor 64%, currentColor 100%);
+      var(--sp-ink) 0%, var(--sp-ink) 34%, var(--sp-blue-lt) 46%,
+      var(--sp-green) 54%, var(--sp-ink) 66%, var(--sp-ink) 100%);
     background-size: 250% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    animation: nexaRoll 3.2s linear infinite;
+    animation: nexaSplashRoll 3.6s linear infinite;
   }
 }
 .nexa-splash-tag {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 3.5px;
+  letter-spacing: 3.4px;
   text-transform: uppercase;
   color: var(--sp-mid);
 }
-.nexa-splash-wave {
+
+/* ── Equaliser: the "rolling" wait indicator ─────────────────────────────── */
+.nexa-splash-eq {
   display: flex;
-  gap: 8px;
-  align-items: center;
-  height: 14px;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  height: 18px;
 }
-.nexa-splash-wave span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--sp-dot);
-  animation: nexaWave 1.15s ease-in-out infinite;
+.nexa-splash-eq span {
+  width: 3.5px;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--sp-green) 0%, var(--sp-blue-lt) 100%);
+  transform-origin: bottom center;
+  animation: nexaSplashEq 1.15s ease-in-out infinite;
 }
-.nexa-splash-wave span:nth-child(2) { animation-delay: 0.15s; }
-.nexa-splash-wave span:nth-child(3) { animation-delay: 0.3s; }
-/* Status line: what is happening, never how far along. */
+.nexa-splash-eq span:nth-child(1) { animation-delay: 0s; }
+.nexa-splash-eq span:nth-child(2) { animation-delay: 0.12s; }
+.nexa-splash-eq span:nth-child(3) { animation-delay: 0.24s; }
+.nexa-splash-eq span:nth-child(4) { animation-delay: 0.36s; }
+.nexa-splash-eq span:nth-child(5) { animation-delay: 0.48s; }
+
+/* Status line: words only, never a number. */
 .nexa-splash-hold {
   min-height: 15px;
   max-width: 76vw;
@@ -8681,36 +8827,97 @@ a:focus-visible, [tabindex]:focus-visible {
   color: var(--sp-faint);
   text-align: center;
 }
-@keyframes nexaOrbit {
+
+/* ── Keyframes ───────────────────────────────────────────────────────────── */
+@keyframes nexaSplashFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes nexaSplashDriftA {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(6vmax, 4vmax, 0) scale(1.12); }
+}
+@keyframes nexaSplashDriftB {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.06); }
+  50% { transform: translate3d(-5vmax, -4vmax, 0) scale(1); }
+}
+@keyframes nexaSplashDriftC {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(0.96); }
+  50% { transform: translate3d(-4vmax, -5vmax, 0) scale(1.1); }
+}
+@keyframes nexaSplashSheen {
+  0% { left: -80%; }
+  55%, 100% { left: 140%; }
+}
+@keyframes nexaSplashRingSpin {
   to { transform: rotate(360deg); }
 }
-@keyframes nexaOrbitGlow {
-  0%, 100% { opacity: 0.55; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.1); }
+@keyframes nexaSplashSatSpin {
+  to { transform: rotate(360deg); }
 }
-@keyframes nexaSweep {
+@keyframes nexaSplashTilt {
+  0%, 100% { transform: rotate3d(1, 0.7, 0, 0deg) translateZ(0); }
+  35% { transform: rotate3d(1, 0.7, 0, 5deg) translateZ(0); }
+  70% { transform: rotate3d(-1, 0.4, 0, 4deg) translateZ(0); }
+}
+@keyframes nexaSplashBreathe {
+  0%, 100% { box-shadow: 0 18px 50px rgba(22, 111, 229, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.14) inset; }
+  50% { box-shadow: 0 22px 62px rgba(22, 111, 229, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.22) inset; }
+}
+@keyframes nexaSplashSweep {
   0% { left: -70%; }
   55%, 100% { left: 130%; }
 }
-@keyframes nexaRoll {
+@keyframes nexaSplashRoll {
   from { background-position: 180% 0; }
   to { background-position: -80% 0; }
 }
-@keyframes nexaWave {
-  0%, 100% { transform: translateY(0) scale(0.85); opacity: 0.28; }
-  40% { transform: translateY(-5px) scale(1); opacity: 1; }
+@keyframes nexaSplashEq {
+  0%, 100% { transform: scaleY(0.26); opacity: 0.45; }
+  50% { transform: scaleY(1); opacity: 1; }
 }
+
+/* Reduced motion: hold a still, composed frame — no drift, no spin, and the
+   wordmark drops its gradient so it can never render invisible. */
 @media (prefers-reduced-motion: reduce) {
-  .nexa-splash-orbit::before,
-  .nexa-splash-orbit::after,
+  .nexa-splash-blob,
+  .nexa-splash::after,
+  .nexa-splash-ring > i,
+  .nexa-splash-sat,
+  .nexa-splash-logo,
   .nexa-splash-logo::after,
-  .nexa-splash-wave span { animation: none; }
+  .nexa-splash-eq span,
+  .nexa-splash-inner {
+    animation: none;
+  }
+  .nexa-splash::after { display: none; }
+  .nexa-splash-eq span { transform: scaleY(0.5); opacity: 0.7; }
   .nexa-splash-name {
     animation: none;
     background: none;
     color: currentColor;
     -webkit-text-fill-color: currentColor;
   }
+}
+
+/* Small phones: shrink the orb so the composition never crowds the viewport. */
+@media (max-width: 480px) {
+  .nexa-splash-orb { width: 132px; height: 132px; }
+  .nexa-splash-ring--inner { inset: 23px; }
+  .nexa-splash-sat--2 { inset: 23px; }
+  .nexa-splash-logo { width: 72px; height: 72px; border-radius: 22px; font-size: 39px; }
+  .nexa-splash-name { font-size: 27px; }
+  .nexa-splash-tag { font-size: 11px; letter-spacing: 2.8px; }
+}
+
+/* Android WebView: large blurs are re-rasterised on every composited frame and
+   read as a shake. Keep the aurora as soft static washes instead. */
+html.nexa-native .nexa-splash-blob { filter: blur(24px); }
+html.nexa-native .nexa-splash-blob--1,
+html.nexa-native .nexa-splash-blob--2,
+html.nexa-native .nexa-splash-blob--3,
+html.nexa-native .nexa-splash::after {
+  animation: none;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════ */
@@ -14572,35 +14779,6 @@ html.nexa-native .story-viewer-main {
 
 
 
-/* ---------- Splash polish: soft glow ring behind the logo ---------- */
-.nexa-splash-inner { position: relative; }
-.nexa-splash-logo { position: relative; z-index: 1; animation: nexaLogoIn 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
-.nexa-splash-inner::before {
-  content: "";
-  position: absolute;
-  top: 43px;
-  left: 50%;
-  width: 86px;
-  height: 86px;
-  margin-left: -43px;
-  border-radius: 26px;
-  background: radial-gradient(circle, rgba(22, 111, 229, 0.42) 0%, rgba(22, 111, 229, 0) 70%);
-  filter: blur(6px);
-  animation: nexaLogoHalo 2.4s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes nexaLogoIn {
-  from { opacity: 0; transform: scale(0.9); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes nexaLogoHalo {
-  0%, 100% { opacity: 0.55; transform: scale(1); }
-  50%      { opacity: 1;    transform: scale(1.12); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nexa-splash-logo { animation: none; }
-  .nexa-splash-inner::before { animation: none; }
-}
 
 
 /* ═══════════════════════════════════════════════════════════════════════════
