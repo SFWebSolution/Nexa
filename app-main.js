@@ -3371,7 +3371,15 @@ function appLockAvailable() {
    Reuses the App Lock modal markup so there is one PIN UI in the app. The
    biometric path is offered first when the device supports it and the user
    enabled it, because that is the nicer unlock. */
-function requestChatUnlock(key) {
+async function requestChatUnlock(key) {
+  // Fingerprint is offered whenever the DEVICE can do it, not only when the
+  // user already registered one during App Lock setup. That is the difference
+  // between "PIN alone" and "PIN or fingerprint" on a locked chat: a user who
+  // set App Lock up as PIN-only can still tap the fingerprint button here and
+  // enrol on the spot.
+  const canBio = await biometricSupported();
+  const hasBio = biometricEnabled();
+
   return new Promise((resolve) => {
     const modal = document.getElementById('appLockSetupModal');
     const body = document.getElementById('appLockSetupBody');
@@ -3387,15 +3395,14 @@ function requestChatUnlock(key) {
       resolve(ok);
     };
 
-    const bio = biometricEnabled();
     body.innerHTML = `
-      <div class="als-intro">This chat is locked. ${bio ? 'Unlock with your fingerprint or PIN.' : 'Enter your PIN to open it.'}</div>
-      ${bio ? `
+      <div class="als-intro">This chat is locked. ${canBio ? 'Unlock with your fingerprint or PIN.' : 'Enter your PIN to open it.'}</div>
+      ${canBio ? `
       <button class="als-method" id="alsChatBio">
         <span class="als-method-icon bio"><i data-lucide="fingerprint" style="width:20px;height:20px;"></i></span>
         <span class="als-method-text">
           <span class="als-method-title">Use fingerprint / Face</span>
-          <span class="als-method-sub">Or enter your PIN below</span>
+          <span class="als-method-sub">${hasBio ? 'Or enter your PIN below' : 'You will be asked to register it once'}</span>
         </span>
       </button>` : ''}
       <div class="als-field">
@@ -3427,21 +3434,40 @@ function requestChatUnlock(key) {
     if (bioBtn) {
       bioBtn.addEventListener('click', async () => {
         bioBtn.disabled = true;
-        const okBio = await verifyBiometric();
-        bioBtn.disabled = false;
-        if (okBio) { finish(true); return; }
-        if (errEl) errEl.textContent = 'Fingerprint not recognised — use your PIN';
-        if (pinEl) pinEl.focus();
+        try {
+          // No credential yet: register now, so fingerprint is usable from
+          // here on for this chat and for App Lock.
+          if (!biometricEnabled()) {
+            const enrolled = await registerBiometric();
+            if (!enrolled) {
+              if (errEl) errEl.textContent = 'Fingerprint setup cancelled — use your PIN';
+              if (pinEl) pinEl.focus();
+              return;
+            }
+            updateAppLockToggleUI();
+          }
+          const okBio = await verifyBiometric();
+          if (okBio) { finish(true); return; }
+          if (errEl) errEl.textContent = 'Fingerprint not recognised — use your PIN';
+          if (pinEl) pinEl.focus();
+        } catch (_) {
+          if (errEl) errEl.textContent = 'Fingerprint unavailable — use your PIN';
+          if (pinEl) pinEl.focus();
+        } finally {
+          bioBtn.disabled = false;
+        }
       });
       // Offer the fingerprint straight away: the user opened a locked chat
-      // intending to get in, so make the fast path the default one.
-      setTimeout(() => { if (!settled && bioBtn) bioBtn.click(); }, 220);
+      // intending to get in, so make the fast path the default one. Only
+      // auto-prompt when a credential already exists — the first-time
+      // registration should be a deliberate tap.
+      if (hasBio) setTimeout(() => { if (!settled && bioBtn) bioBtn.click(); }, 220);
     }
     document.getElementById('alsChatUnlock').addEventListener('click', tryUnlock);
     document.getElementById('alsChatCancel').addEventListener('click', () => finish(false));
     if (pinEl) {
       pinEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
-      if (!bio) setTimeout(() => pinEl.focus(), 140);
+      if (!hasBio) setTimeout(() => pinEl.focus(), 140);
     }
   });
 }
@@ -4056,6 +4082,12 @@ async function openAppLockSetupModal() {
   const body = document.getElementById('appLockSetupBody');
   const title = document.getElementById('appLockSetupTitle');
   if (!modal || !body) { showNotifToast('Unable to open App Lock setup', 'error'); return; }
+  // App Lock already on: this is the "add a fingerprint" entry point, so show
+  // the biometric choice instead of asking for a new PIN.
+  if (localStorage.getItem(APP_LOCK_KEY)) {
+    openAppLockBioSetupModal();
+    return;
+  }
   if (title) title.textContent = 'Set up App Lock';
 
   const hasBio = await biometricSupported();
@@ -4141,6 +4173,116 @@ async function confirmPinSetup(withBio) {
   showNotifToast(biometricEnabled() ? 'App Lock enabled with biometrics' : 'App Lock enabled', 'success');
 }
 
+/* Add or remove the fingerprint on an App Lock that already exists.
+
+   Before this, biometrics could only be chosen during the ORIGINAL setup — once
+   App Lock was on with a PIN, the settings row only offered "turn it off". So a
+   user who picked PIN-only could never switch fingerprint on without disabling
+   App Lock entirely and starting over. This is that missing path. */
+async function openAppLockBioSetupModal() {
+  const modal = document.getElementById('appLockSetupModal');
+  const body = document.getElementById('appLockSetupBody');
+  const title = document.getElementById('appLockSetupTitle');
+  if (!modal || !body) return;
+  const hasBio = await biometricSupported();
+  const on = biometricEnabled();
+  if (title) title.textContent = 'Fingerprint unlock';
+
+  body.innerHTML = `
+    <div class="als-intro">${
+      on ? 'Fingerprint unlock is on for App Lock and for locked chats.'
+         : 'Add your fingerprint or Face so you can open App Lock and locked chats without typing your PIN.'
+    }</div>
+    ${hasBio ? `
+    <button class="als-method" id="alsBioToggle" onclick="toggleLockBiometric()">
+      <span class="als-method-icon bio"><i data-lucide="fingerprint" style="width: 20px; height: 20px;"></i></span>
+      <span class="als-method-text">
+        <span class="als-method-title">${on ? 'Remove fingerprint' : 'Add fingerprint / Face'}</span>
+        <span class="als-method-sub">${on ? 'You will use your PIN only' : 'Your PIN still works as a backup'}</span>
+      </span>
+      <span class="als-method-go"><i data-lucide="chevron-right" style="width: 18px; height: 18px;"></i></span>
+    </button>` : `
+    <div class="als-note">Fingerprint unlock isn't available on this device or browser. Your PIN still works.</div>`}
+    <div class="als-error" id="alsError"></div>
+    <div class="als-actions">
+      <button class="als-btn ghost" onclick="closeAppLockSetup()">Done</button>
+    </div>
+  `;
+  modal.classList.add('active');
+  if (window.lucide) lucide.createIcons();
+}
+
+/* Turn the fingerprint on or off for an EXISTING App Lock. Removing requires
+   the PIN (proving it is the owner, same rule as turning App Lock off). */
+async function toggleLockBiometric() {
+  const errEl = document.getElementById('alsError');
+  if (biometricEnabled()) {
+    const pin = await nexaPromptPin('Remove fingerprint', 'Enter your PIN to remove fingerprint unlock.');
+    if (pin == null) return;
+    if (hashAppLockPin(pin) !== localStorage.getItem(APP_LOCK_KEY)) {
+      if (errEl) errEl.textContent = 'Wrong PIN — fingerprint is still on';
+      return;
+    }
+    localStorage.removeItem(APP_LOCK_BIO_KEY);
+    localStorage.removeItem(APP_LOCK_CRED_KEY);
+    showNotifToast('Fingerprint unlock removed — PIN only', 'info');
+    updateAppLockToggleUI();
+    openAppLockBioSetupModal();
+    return;
+  }
+  try {
+    const ok = await registerBiometric();
+    if (!ok) {
+      if (errEl) errEl.textContent = 'Could not register a fingerprint — try again';
+      return;
+    }
+  } catch (_) {
+    localStorage.removeItem(APP_LOCK_BIO_KEY);
+    localStorage.removeItem(APP_LOCK_CRED_KEY);
+    if (errEl) errEl.textContent = 'Fingerprint setup was cancelled';
+    return;
+  }
+  showNotifToast('Fingerprint unlock added', 'success');
+  updateAppLockToggleUI();
+  openAppLockBioSetupModal();
+}
+
+/* Small PIN prompt for flows that need to prove ownership (e.g. removing the
+   fingerprint). Resolves the typed PIN, or null when cancelled. */
+function nexaPromptPin(title, intro) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('appLockSetupModal');
+    const body = document.getElementById('appLockSetupBody');
+    const titleEl = document.getElementById('appLockSetupTitle');
+    if (!modal || !body) { resolve(null); return; }
+    if (titleEl) titleEl.textContent = title;
+    let settled = false;
+    const finish = (val) => { if (settled) return; settled = true; resolve(val); };
+    body.innerHTML = `
+      <div class="als-intro">${escapeHtml(intro)}</div>
+      <div class="als-field">
+        <label class="als-label">PIN</label>
+        <input class="als-input" id="alsPromptPin" type="password" inputmode="numeric"
+               maxlength="4" placeholder="••••" autocomplete="off">
+      </div>
+      <div class="als-actions">
+        <button class="als-btn ghost" id="alsPromptCancel">Cancel</button>
+        <button class="als-btn primary" id="alsPromptOk">Confirm</button>
+      </div>
+    `;
+    modal.classList.add('active');
+    if (window.lucide) lucide.createIcons();
+    const input = document.getElementById('alsPromptPin');
+    const submit = () => finish((input && input.value) || '');
+    document.getElementById('alsPromptOk').addEventListener('click', submit);
+    document.getElementById('alsPromptCancel').addEventListener('click', () => finish(null));
+    if (input) {
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+      setTimeout(() => input.focus(), 120);
+    }
+  });
+}
+
 function openAppLockDisableModal() {
   const setTitle = (t) => {
     const el = document.getElementById('appLockSetupTitle');
@@ -4209,12 +4351,23 @@ function removeAppLock() {
 function updateAppLockToggleUI() {
   const t = document.getElementById('appLockToggle');
   if (t) t.classList.toggle('active', !!localStorage.getItem(APP_LOCK_KEY));
+  const enabled = !!localStorage.getItem(APP_LOCK_KEY);
   const sub = document.getElementById('appLockSubText');
   if (sub) {
-    const enabled = !!localStorage.getItem(APP_LOCK_KEY);
     sub.textContent = !enabled
       ? 'Require a PIN or biometrics when Nexa opens'
       : biometricEnabled() ? 'On · PIN + biometrics' : 'On · PIN only';
+  }
+  // The dedicated fingerprint row only exists once there is a lock to attach a
+  // fingerprint to. It is the route for adding biometrics AFTER the original
+  // setup, which used to be impossible without turning App Lock off.
+  const bioRow = document.getElementById('appLockBioRow');
+  if (bioRow) bioRow.style.display = enabled ? '' : 'none';
+  const bioSub = document.getElementById('appLockBioSub');
+  if (bioSub) {
+    bioSub.textContent = biometricEnabled()
+      ? 'On — fingerprint or Face unlocks Nexa and locked chats'
+      : 'Use your fingerprint or Face instead of the PIN';
   }
 }
 

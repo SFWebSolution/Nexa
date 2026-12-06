@@ -655,12 +655,20 @@
               </button>
               <div class="settings-row settings-row-static">
                 <span class="settings-row-icon"><i data-lucide="fingerprint" style="width: 17px; height: 17px;"></i></span>
-                <span class="settings-row-text">
+                <span class="settings-row-text" onclick="openAppLockBioSetupModal()" style="cursor:pointer;">
                   <span class="settings-row-title">App Lock</span>
                   <span class="settings-row-sub" id="appLockSubText">Require a PIN or biometrics when Nexa opens</span>
                 </span>
                 <div class="notif-toggle" id="appLockToggle" onclick="toggleAppLock()"></div>
               </div>
+              <button class="settings-row" id="appLockBioRow" onclick="openAppLockBioSetupModal()" style="display:none;">
+                <span class="settings-row-icon"><i data-lucide="scan-face" style="width: 17px; height: 17px;"></i></span>
+                <span class="settings-row-text">
+                  <span class="settings-row-title">Fingerprint unlock</span>
+                  <span class="settings-row-sub" id="appLockBioSub">Use your fingerprint or Face instead of the PIN</span>
+                </span>
+                <i data-lucide="chevron-right" class="settings-row-chev"></i>
+              </button>
               <div class="settings-row settings-row-static">
                 <span class="settings-row-icon"><i data-lucide="bell-off" style="width: 17px; height: 17px;"></i></span>
                 <span class="settings-row-text">

@@ -2986,6 +2986,28 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   - A device with **no PIN** (`appLockAvailable()` false) opens the chat anyway —
     never trap a user in a chat they cannot read. `toggleLockChat` routes through
     `openAppLockSetupModal()` instead of locking.
+  - **A locked chat opens with the PIN *or* the fingerprint.** `requestChatUnlock`
+    offers the biometric button whenever `biometricSupported()` is true — NOT only
+    when a credential was already registered during App Lock setup. If none exists,
+    tapping it runs `registerBiometric()` first and then verifies, so a user whose
+    App Lock is PIN-only can still unlock a chat with their finger (it enrols on the
+    spot and stays enabled for App Lock too). The old gate was `biometricEnabled()`,
+    which required a pre-registered credential, so PIN-only users never saw the
+    button — that was the reported "lock chat only asks for PIN, I want fingerprint
+    too". The auto-prompt (the 220ms deferred click) still only fires when a
+    credential already exists, so first-time enrolment is always a deliberate tap.
+    When the device has no platform authenticator the button is simply not
+    rendered and the copy falls back to "Enter your PIN".
+  - **Biometrics can be added AFTER setup.** `openAppLockSetupModal()` now branches:
+    if a lock already exists it calls `openAppLockBioSetupModal()` instead of asking
+    for a new PIN. That screen has a single `toggleLockBiometric()` action to add or
+    remove the fingerprint; REMOVING requires the PIN via `nexaPromptPin()` (proving
+    ownership, same rule as turning App Lock off). The dedicated
+    `#appLockBioRow` settings row is shown only while a lock exists (toggled in
+    `updateAppLockToggleUI()`), so the Settings → Privacy & Security → Security
+    group gains a "Fingerprint unlock" row once App Lock is on. Before this the
+    only route to biometrics was the original setup choice, so switching a PIN-only
+    lock to fingerprint meant turning App Lock off and starting over.
   - `unlockedThisSession` keeps a chat open after the first unlock for the session;
     it re-locks on reload. Do NOT prompt on every tap.
 - **`escapeJsAttr(str)`** (app-main.js, next to `escapeHtml`) is REQUIRED for any
@@ -3019,6 +3041,15 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
     `display:none` at rest and only shown via `.archived-swiping`, which is why
     the row needs no opaque background (an opaque `--bg-1` row broke the dark
     theme by painting a white band).
+- Tests: `tests/chat-lock-biometric.test.js` (26 — drives the REAL
+  `requestChatUnlock()` against a stubbed WebAuthn surface and a DOM stub that
+  only resolves ids the markup actually emitted: fingerprint offered on a
+  PIN-only lock, enrol-then-unlock, rejected fingerprint falling back to the PIN,
+  no-hardware PIN-only, wrong/right PIN, auto-prompt only when already enrolled,
+  cancel leaves it locked, and the add-fingerprint-after-setup wiring). It has a
+  watchdog + per-await timeout because a regression here can leave the unlock
+  promise pending forever, and a stalled Node process would otherwise exit 0 and
+  read as PASS.
 - Tests: `tests/archive-lock.test.js` (78 — archive/lock state, key symmetry,
   the unlock gate incl. refusal-blocks and session-does-not-nag, the REAL
   `renderArchivedChats` output against a DOM stub, `escapeJsAttr` round-trips,
