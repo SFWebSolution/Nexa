@@ -317,7 +317,7 @@ console.log("\n9) in-app update gate");
   // in order. The NEWEST patch's target ("+") versionName must equal the web
   // constant. If a future patch bumps the APK version, publish the build first
   // and raise the constant in the same commit — otherwise this fails.
-  const patchOrder = ["android-deeplink.patch", "android-download.patch", "android-native-auth.patch"];
+  const patchOrder = ["android-deeplink.patch", "android-download.patch", "android-native-auth.patch", "android-biometric-lock.patch"];
   let removedVer = null;
   let addedVer = null;
   for (const name of patchOrder) {
@@ -327,7 +327,7 @@ console.log("\n9) in-app update gate");
     if (r) removedVer = r;
     if (a) addedVer = a;
   }
-  eq("newest patch bumps the version", (removedVer && removedVer[1]) + "->" + (addedVer && addedVer[1]), "1.5.0->1.5.1");
+  eq("newest patch bumps the version", (removedVer && removedVer[1]) + "->" + (addedVer && addedVer[1]), "1.5.1->1.5.2");
   eq("NEXA_LATEST_APP_VERSION == published APK version", latest, addedVer && addedVer[1]);
 
   // The download patch must keep the native bridge + in-app download routing
@@ -340,6 +340,18 @@ console.log("\n9) in-app update gate");
   ok("external assets download in-app", /looksLikeDownloadable\(url\) && enqueueDownload\(url, null\)/.test(dlPatch));
   ok("shared enqueueDownload helper exists", /private boolean enqueueDownload\(String url, String filename\)/.test(dlPatch));
   ok("DownloadListener reuses the helper", /if \(!enqueueDownload\(url, fileName\)\)/.test(dlPatch));
+
+  // WebView has no WebAuthn, so the biometric app-lock only works if the shell
+  // keeps exposing the bridge the web layer calls. Losing either method
+  // silently hides the fingerprint row on Android again.
+  const bioPatch = read("android-biometric-lock.patch");
+  ok("bridge exposes canUseBiometrics", /public void canUseBiometrics\(\)/.test(bioPatch));
+  ok("bridge exposes verifyBiometric", /public void verifyBiometric\(\)/.test(bioPatch));
+  ok("biometric methods are @JavascriptInterface", /@JavascriptInterface[^\n]*\n\+\s*public void canUseBiometrics/.test(bioPatch));
+  ok("native prompt uses BiometricPrompt", /BiometricPrompt\.PromptInfo\.Builder/.test(bioPatch));
+  ok("capability is reported to the web layer", /__nexaBioCapability/.test(bioPatch));
+  ok("result is reported to the web layer", /__nexaBioResult/.test(bioPatch));
+  ok("biometric dependency is declared", /androidx\.biometric:biometric/.test(bioPatch));
 
   const cmp = extractFn(src, "_cmpVersion") + "\n" + extractFn(src, "_verNum") + "\n_cmpVersion;";
   const f = run(cmp, {});

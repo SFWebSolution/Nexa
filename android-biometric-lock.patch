@@ -1,0 +1,113 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index c9e589d..3ceea95 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -18,8 +18,8 @@ android {
+         applicationId "com.nexa.messenger"
+         minSdk 23
+         targetSdk 34
+-        versionCode 7
+-        versionName "1.5.1"
++        versionCode 8
++        versionName "1.5.2"
+     }
+ 
+     // A FIXED signing key committed to the repo. CI builds otherwise use a
+@@ -64,6 +64,8 @@ dependencies {
+     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+     implementation 'androidx.core:core:1.12.0'
+     implementation 'androidx.activity:activity:1.8.2'
++    // WebView has no WebAuthn, so the app-lock fingerprint prompt must be native.
++    implementation 'androidx.biometric:biometric:1.1.0'
+ 
+     // Firebase Cloud Messaging — native push. Firebase Android BoM keeps the
+     // FCM/messaging versions aligned.
+diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
+index 27e24b7..81c0d6c 100644
+--- a/app/src/main/java/com/nexa/messenger/MainActivity.java
++++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
+@@ -16,6 +16,11 @@ import android.os.Bundle;
+ import android.os.Environment;
+ import android.view.View;
+ import androidx.core.view.WindowInsetsControllerCompat;
++import androidx.core.content.ContextCompat;
++import androidx.biometric.BiometricManager;
++import androidx.biometric.BiometricPrompt;
++import android.app.KeyguardManager;
++import java.util.concurrent.Executor;
+ import android.webkit.CookieManager;
+ import android.webkit.DownloadListener;
+ import android.webkit.PermissionRequest;
+@@ -409,6 +414,72 @@ public class MainActivity extends AppCompatActivity {
+             return BuildConfig.VERSION_NAME;
+         }
+ 
++        // Biometric app-lock support. WebView does NOT implement WebAuthn, so
++        // the web layer's platform-authenticator path can never work inside
++        // the APK - the fingerprint prompt has to come from native code.
++        // canUseBiometrics() is async, so it reports back through a JS callback.
++        @JavascriptInterface
++        public void canUseBiometrics() {
++            runOnUiThread(() -> {
++                boolean ok = false;
++                try {
++                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
++                        KeyguardManager kg = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
++                        ok = kg != null && kg.isDeviceSecure()
++                                && getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT);
++                    }
++                } catch (Throwable ignored) {}
++                final boolean result = ok;
++                webView.post(() -> webView.evaluateJavascript(
++                        "window.__nexaBioCapability && window.__nexaBioCapability(" + result + ")", null));
++            });
++        }
++
++        // Show the OS biometric prompt. Resolves true/false into the same
++        // callback channel; the web layer treats a false as "use the PIN".
++        @JavascriptInterface
++        public void verifyBiometric() {
++            runOnUiThread(() -> {
++                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
++                    resolveBiometric(false);
++                    return;
++                }
++                try {
++                    Executor executor = ContextCompat.getMainExecutor(MainActivity.this);
++                    BiometricPrompt prompt = new BiometricPrompt(MainActivity.this,
++                            executor, new BiometricPrompt.AuthenticationCallback() {
++                        @Override
++                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
++                            resolveBiometric(true);
++                        }
++                        @Override
++                        public void onAuthenticationError(int code, CharSequence msg) {
++                            resolveBiometric(false);
++                        }
++                        @Override
++                        public void onAuthenticationFailed() {
++                            // Leave the prompt up: one bad scan is not a failure.
++                        }
++                    });
++                    BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
++                            .setTitle("Unlock Nexa")
++                            .setSubtitle("Confirm your fingerprint or Face")
++                            .setNegativeButtonText("Use PIN")
++                            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
++                            .build();
++                    prompt.authenticate(info);
++                } catch (Throwable t) {
++                    android.util.Log.w("NexaBio", "prompt failed: " + t.getMessage());
++                    resolveBiometric(false);
++                }
++            });
++        }
++
++        private void resolveBiometric(boolean ok) {
++            webView.post(() -> webView.evaluateJavascript(
++                    "window.__nexaBioResult && window.__nexaBioResult(" + ok + ")", null));
++        }
++
+         // The web app reports the signed-in uid so we can tie the FCM token to it.
+         @JavascriptInterface
+         public void setUser(String uid, String name) {

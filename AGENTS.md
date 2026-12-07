@@ -1162,6 +1162,59 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - RELIABLE LOOP: author with placeholder chars `«`/`»` for parens in temp file → convert via `python3 -c` single-line → per-line brace/paren audit via bash `grep -o '('`/`')'` counts (subprocess-heavy on >8k lines.）→ append binary CRLF-safe via `python3 -c` (check `b'\r\n' in base` first）. For small patches prefer surgical `sed` line-delete/replace or file_editor on short unique strings,then node --check。
 - dashboard.css factual state: total parens are uneven ONLY inside comments(parser-fine);comment text with parens shifts the raw count — use brace balance(`{`==`}`) as the validity gate,not raw paren equalsofar。
 
+## Connect cards are IDENTITY-ONLY (do NOT re-add an activity feed)
+- A Connect card shows the name, the `@handle` and the action row. It must NOT
+  show the last message, its timestamp, a presence dot, or "last seen". Connect
+  is a directory, not an inbox: surfacing activity there leaks who is online and
+  what was last said, and the owner asked for a clean card.
+- `connectPresenceLine()` was DELETED and the presence tiebreaker was removed
+  from `renderConnectDiscover` / `renderConnectConnected` sorts — presence is no
+  longer rendered, so ordering by it would reshuffle the list for a reason the
+  user cannot see. Both sort by recency of request/conversation, then name.
+- The `request` variant keeps its own age ("Wants to connect · 2h ago"): that
+  describes the REQUEST, not the person's activity. Keep it.
+- The unread badge (`.nx-cc-unread`) stays — it is per-conversation state you
+  own, not a leak about them.
+
+## Biometric app lock (fingerprint / Face) — capability-gated, native in the APK
+- **The fingerprint row (`#appLockBioRow`) is gated on DEVICE CAPABILITY, not on
+  an existing App Lock.** It used to render only when App Lock was already on, so
+  the feature was undiscoverable and unenableable for anyone who had not already
+  set a PIN. `updateAppLockToggleUI()` now shows it whenever
+  `biometricSupported()` resolves true, and hides it otherwise.
+- **Tapping it with no App Lock yet runs the PIN setup with biometrics at the
+  end** (`openAppLockBioSetupModal()` → `startPinSetup(true)`). The PIN stays
+  MANDATORY: it is the only fallback when a sensor fails or is removed, so
+  biometrics are never a standalone unlock. `toggleLockBiometric()` guards the
+  same way (no lock ⇒ start PIN setup, never try to verify against a missing
+  hash).
+- **Android WebView does NOT implement WebAuthn.** `isUserVerifyingPlatformAuthenticatorAvailable()`
+  is absent inside the APK, so the pure-web path always reported false and the
+  row never appeared on the platform most people install. `biometricSupported`,
+  `registerBiometric` and `verifyBiometric` now prefer `window.NexaAndroid`
+  (`canUseBiometrics` / `verifyBiometric`) and only fall back to WebAuthn in a
+  browser. `_nativeBioBridge()` is the single detection point.
+- **The bridge answers ASYNCHRONOUSLY through JS callbacks**:
+  `window.__nexaBioCapability(bool)` and `window.__nexaBioResult(bool)`. Both web
+  call sites are bounded by a timeout (2500ms capability, 60s prompt) that
+  resolves `false`, so a silent/dead bridge hides the row or fails the unlock
+  instead of hanging the UI forever.
+- **Native enrolment = verify-then-mark.** The OS owns fingerprint enrolment
+  (Settings → Security), so there is no credential to create natively:
+  `registerBiometric()` runs one successful prompt and stores
+  `APP_LOCK_CRED_KEY = 'native'`. Browsers still create a real WebAuthn
+  credential and store its id.
+- Native side lives in `android-biometric-lock.patch` (repo root, applied to
+  `SFWebSolution/nexa-andriod`): `androidx.biometric:biometric:1.1.0`,
+  `BiometricPrompt` with `BIOMETRIC_WEAK`, `canUseBiometrics()` requiring a
+  secure keyguard + fingerprint hardware. Registered in
+  `tests/invite-links.test.js` `patchOrder`; the chain must end at the currently
+  published `versionName`.
+- Tests: `tests/biometric-unlock.test.js` (20) runs the REAL functions in a vm
+  with both transports stubbed — including cancellation and both timeout guards.
+  It was verified to fail when the bridge is ignored. `chat-lock-biometric` (28)
+  covers the row gating and the PIN-required fallback.
+
 ## Connect tab — connection-gated 1:1 chat + stories
 - New tab (after Stories) where ALL users appear; you send a Connect request and the recipient accepts before they show in the 1:1 Chats tab. Tab order: Chats · [voice] · Stories · Connect · Community · Settings.
 - **Firestore `connections` collection**, one doc per pair, id = the two uids SORTED and joined with `_` (`connKey`). Fields `members:[uidA,uidB]`, `from`, `to`, `status:"pending"|"accepted"`, `createdAt`, `updatedAt`. Client listener is a SINGLE `where("members","array-contains",myUid).onSnapshot` (single-field auto-index, NO composite index) feeding global `myConnections` (otherUid -> record). Do NOT open a listener per contact.
