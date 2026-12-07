@@ -2162,6 +2162,55 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   (an admin is not the owner) — re-add the UI and both endpoints together if that
   capability is ever wanted back.
 
+
+## Channel post share cards (`/s/post/<channelId>_<postId>`) — do NOT regress
+- **A channel post shares the POST, not the channel invite.** `shareChannelPost(postId)`
+  used to hand out `getOrCreateChannelInviteLink()`, so the recipient got a "follow
+  this channel" card with no trace of which post was meant. It now builds
+  `channelPostShareUrl(channelId, postId)` → `nexaSharePageUrl('post', '<channelId>_<postId>')`
+  (i.e. `https://nexa-backend-e6pq.onrender.com/s/post/<channelId>_<postId>`). The
+  invite link survives ONLY as a fallback when no post id is available.
+- **Token format is `<channelId>_<postId>` split on the FIRST underscore.**
+  Firestore auto-ids are `[A-Za-z0-9]{20}` and can never contain an underscore, so
+  the join is unambiguous. `parseChannelPostToken()` (app-main.js) and the backend
+  resolver both validate each half against `[A-Za-z0-9]+` before any Firestore
+  read — a crafted token like `chan_../../x` is rejected, not traversed. Do NOT
+  switch to a delimiter that auto-ids could contain.
+- **The card is a different SHAPE from the entity cards, deliberately.** Profile /
+  channel / group / video cards are "square avatar above a name" — right for an
+  entity. A post is CONTENT, so `renderPostCard()` (backend) makes the content the
+  hero: a 940×470 art strip, the post's own words set large underneath, and the
+  channel reduced to a corner chip. Reusing the entity card for posts would render
+  a shared post as a nameless avatar.
+- **Art per post kind:** photo → the image; video → a Cloudinary poster frame
+  (`cloudThumbFor()`, `so_0,w_940`, exactly the transform `nexa-videos.js`
+  `cloudThumb()` uses) plus a play badge; poll → drawn option bars; voice note →
+  a waveform panel; file → a page glyph. A dead/unfetchable image falls back to
+  the drawn panel rather than leaving a hole.
+- **Privacy: a post in a non-public channel resolves to `null`** (`isPublic ===
+  false`), same rule videos already use. Two guessed ids must not leak private
+  channel content into a public card.
+- **`?post=` deep link** (`checkChannelPostUrlParam`, booted next to
+  `checkVideoUrlParam`): strips the param, opens the Community tab + the channel
+  feed, then scrolls to and flashes `#post_<id>`. The feed listener only loads the
+  newest **40** posts, so a shared OLDER post is fetched directly and **pinned**
+  (`pinChannelPost` → `window._nexaPinnedPost`) into the rendered list with a
+  `.channel-pinned-note` banner ("Showing the shared post" / "Back to latest").
+  Without the pin a valid deep link to an older post would read as "post no longer
+  available". `selectChannelFeed()` clears the pin so it never carries across
+  channels, and pinned posts skip `recordPostView` so re-rendering the feed does
+  not inflate view counts.
+- **The landing page's "Open in browser" link carries the post deep link.** It
+  points at `entity.deepLink` for posts; for other kinds it still points at the
+  bare dashboard. Pointing a desktop recipient at `dashboard.html` with no
+  parameter drops them in an empty app with no idea what was shared.
+- Regression suite: `node tests/channel-post-share.test.js` (56 checks) —
+  URL/token rules, snippet per post kind, `shareChannelPost` no longer leading
+  with the invite link, the deep-link handler's pin/private/malformed paths, the
+  banner UI, and CRLF + CSS brace integrity. Backend side:
+  `node share-pages.test.js` in `nexa-backend` (107 checks).
+
+
 ## Invite/preview regression suite
 - `node tests/invite-links.test.js` — headless checks (403 at last count). It extracts
   the REAL functions from app-main.js/login.html/signup.html/join.html via brace

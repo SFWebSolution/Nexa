@@ -725,6 +725,7 @@ auth.onAuthStateChanged(async (user) => {
     checkGroupInviteUrlParam();
     checkChannelInviteUrlParam();
     checkVideoUrlParam();
+    checkChannelPostUrlParam();
     // 'community' is fired by the groups/channels snapshots themselves (see
     // _maybeBootCommunity). Firing it here would only mean "listeners started",
     // so the splash could lift before the community panes had painted and the
@@ -15905,6 +15906,8 @@ function selectChannelFeed(channel) {
   selectedChannel = channel;
   selectedGroup = null;
   selectedUser = null;
+  // A pin belongs to the channel it came from; leaving must not carry it over.
+  window._nexaPinnedPost = null;
   // Remember this channel so it auto-reopens on the next app open.
   setLastOpenChannel(channel.id);
 
@@ -15991,6 +15994,15 @@ function selectChannelFeed(channel) {
   if (window.lucide) lucide.createIcons();
 }
 
+/* A shared post can be older than the newest 40 the live listener loads, so a
+   ?post= deep link to it would otherwise land on a channel that looks like it
+   never contained the post. The deep link fetches that single post and parks it
+   here; the posts snapshot unshifts it into the rendered list (flagged, with a
+   banner) until the user switches channel. */
+function pinChannelPost(post) {
+  window._nexaPinnedPost = (post && post.id) ? post : null;
+}
+
 function loadChannelPosts(channelId) {
   if (unsubChannelPosts) unsubChannelPosts();
   const box = document.getElementById('messages');
@@ -16005,8 +16017,12 @@ function loadChannelPosts(channelId) {
   window._nexaChannelPostsChannelId = channelId;
 
   const cachedPosts = loadCommMsgCache('channel', channelId);
-  if (cachedPosts.length) {
-    renderChannelPostsList(cachedPosts);
+  const pinnedPost = window._nexaPinnedPost;
+  const paintPosts = (pinnedPost && pinnedPost.id && !cachedPosts.some(p => p.id === pinnedPost.id))
+    ? [Object.assign({}, pinnedPost, { _pinned: true })].concat(cachedPosts)
+    : cachedPosts;
+  if (paintPosts.length) {
+    renderChannelPostsList(paintPosts);
   } else if (box) {
     box.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-3);">Loading broadcast posts…</div>';
   }
@@ -16022,6 +16038,10 @@ function loadChannelPosts(channelId) {
         posts.push({ id: doc.id, ...doc.data() });
       });
       posts.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      const pin = window._nexaPinnedPost;
+      if (pin && pin.id && !posts.some(p => p.id === pin.id)) {
+        posts.unshift(Object.assign({}, pin, { _pinned: true }));
+      }
       const prev = window._nexaChannelPostsCache || [];
       // Reactions-only delta? Patch just the pill strips in place instead of
       // re-rendering the whole list (no scroll jump, and recordPostView isn't
@@ -16082,9 +16102,17 @@ function renderChannelPostsList(posts) {
   }
 
   box.innerHTML = '';
+  if (posts.some(p => p && p._pinned)) {
+    box.insertAdjacentHTML('beforeend', `
+      <div class="channel-pinned-note">
+        <span>Showing the shared post</span>
+        <button type="button" onclick="clearPinnedChannelPost()">Back to latest</button>
+      </div>`);
+  }
   posts.forEach(post => {
-    // Record view impression accurately per unique user
-    recordPostView(post);
+    // A pinned post was already counted when it was first posted; re-rendering
+    // the feed must not add another view impression for it.
+    if (!post._pinned) recordPostView(post);
 
     // A media post stores the author's caption in `caption` (the media composer
     // writes it there, same field 1:1 and group messages use); text posts store it
@@ -16257,6 +16285,15 @@ function renderChannelPostsList(posts) {
   if (window.lucide) lucide.createIcons();
 }
 
+// Drop the pinned older post and show the channel's normal newest-first feed.
+function clearPinnedChannelPost() {
+  window._nexaPinnedPost = null;
+  const posts = (window._nexaChannelPostsCache || []).filter(p => !p._pinned);
+  window._nexaChannelPostsCache = posts;
+  renderChannelPostsList(posts);
+  scrollChatToBottom();
+}
+
 async function deleteChannelPost(postId) {
   if (!selectedChannel || !postId) return;
   const isAdmin = (selectedChannel.admins || []).includes(currentUser.uid) || selectedChannel.ownerUid === currentUser.uid;
@@ -16297,19 +16334,51 @@ async function recordPostView(post) {
   }
 }
 
+/* Channel posts share the POST itself, not the channel invite.
+   The invite link previewed as the CHANNEL card, so a shared post arrived as
+   "follow this channel" with no trace of which post was meant. The backend's
+   /s/post/<channelId>_<postId> page resolves the post, renders a post-shaped
+   card (the post's own words, its media, the channel as a chip) and deep-links
+   back to it with ?post=.
+   Firestore auto-ids are [A-Za-z0-9]{20} with no underscore, so joining the two
+   with "_" is unambiguous — the resolver splits on the first one. */
+function channelPostShareToken(channelId, postId) {
+  return String(channelId) + '_' + String(postId);
+}
+
+function channelPostShareUrl(channelId, postId) {
+  if (!channelId || !postId) return '';
+  return nexaSharePageUrl('post', channelPostShareToken(channelId, postId));
+}
+
+/** One-line description of a post for share sheets / clipboard text. */
+function channelPostShareSnippet(post) {
+  if (!post) return '';
+  const t = String(post.text || '').trim();
+  if (post.type === 'poll' && post.pollQuestion) return '📊 ' + String(post.pollQuestion);
+  if (t) return t;
+  if (post.image) return '📷 Photo';
+  if (post.video) return '🎥 Video';
+  if (post.audio) return '🎤 Voice note';
+  if (post.fileUrl) return '📎 ' + (post.fileName || 'Document');
+  return 'Channel post';
+}
+
 async function shareChannelPost(postId) {
   if (!selectedChannel) return;
   const card = document.getElementById(`post_${postId}`);
-  const text = card ? (card.querySelector('.channel-post-text')?.textContent || '').trim() : '';
-  // Share the channel, not window.location.href. A bare dashboard.html URL has
-  // no channel in it: it previews as the generic card and the recipient cannot
-  // find the channel at all. The share page carries the channel card.
-  let url = '';
-  try { url = await getOrCreateChannelInviteLink(); } catch (e) {}
+  const cached = (window._nexaChannelPostsCache || []).find(p => p && p.id === postId);
+  const cardText = card ? (card.querySelector('.channel-post-text')?.textContent || '').trim() : '';
+  const snippet = channelPostShareSnippet(cached) || cardText;
+
+  let url = channelPostShareUrl(selectedChannel.id, postId);
+  if (!url) {
+    try { url = await getOrCreateChannelInviteLink(); } catch (e) {}
+  }
   if (!url) url = nexaJoinUrl('joinChannel', selectedChannel.id);
   const shareData = {
-    title: `${selectedChannel.name} broadcast on Nexa`,
-    text: `"${text}" — via ${selectedChannel.name} (${selectedChannel.handle || ''})`,
+    title: `${selectedChannel.name} on Nexa`,
+    text: `"${snippet}" — via ${selectedChannel.name}`,
     url
   };
 
@@ -18490,6 +18559,92 @@ async function checkVideoUrlParam() {
   if (window.NexaVideos) {
     if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(vid);
     else window.NexaVideos.open(vid);
+  }
+}
+
+/* ?post=<channelId>_<postId> deep link (from a shared channel post).
+   Mirrors checkVideoUrlParam: strip the param, open the channel feed, then
+   scroll to the post and flash it. The feed listener only loads the newest 40
+   posts, so a shared OLDER post is fetched directly and PINNED into the feed
+   instead of being reported as missing — it exists, it just fell out of the
+   window. */
+function parseChannelPostToken(token) {
+  const t = String(token || '');
+  const cut = t.indexOf('_');
+  if (cut <= 0 || cut === t.length - 1) return null;
+  const channelId = t.slice(0, cut);
+  const postId = t.slice(cut + 1);
+  // Firestore auto-ids are alphanumeric; anything else is a malformed link.
+  if (!/^[A-Za-z0-9]+$/.test(channelId) || !/^[A-Za-z0-9]+$/.test(postId)) return null;
+  return { channelId, postId };
+}
+
+/** Wait (briefly) for the channel feed to paint the given post. */
+function waitForChannelPostEl(postId, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 4000);
+  return new Promise(resolve => {
+    const tick = () => {
+      const el = document.getElementById('post_' + postId);
+      if (el) return resolve(el);
+      if (Date.now() > deadline) return resolve(null);
+      setTimeout(tick, 120);
+    };
+    tick();
+  });
+}
+
+async function checkChannelPostUrlParam() {
+  if (!currentUser) return;
+  const params = new URLSearchParams(window.location.search);
+  const parsed = parseChannelPostToken(params.get('post'));
+  if (!parsed) return;
+
+  try {
+    window.history.replaceState({}, document.title, window.location.pathname);
+  } catch (e) {}
+
+  const chan = await _resolveChannelData(parsed.channelId);
+  if (!chan) {
+    showNotifToast('That post is no longer available', 'error');
+    return;
+  }
+
+  // Opening a channel feed requires access, same as any other route into it.
+  const isSubscribed = (chan.subscriberUids || []).includes(currentUser.uid)
+    || chan.ownerUid === currentUser.uid;
+  if (!isSubscribed && chan.isPublic === false) {
+    showNotifToast('🚫 This post is in a private channel', 'error');
+    return;
+  }
+
+  switchTab('community');
+  switchCommunitySubTab('channels');
+  selectChannelFeed(chan);
+
+  // If the post is inside the loaded window the listener paints it quickly.
+  let el = await waitForChannelPostEl(parsed.postId, 2500);
+  if (!el) {
+    // Older than the 40-post window: fetch just that post and pin it in.
+    try {
+      const snap = await db.collection('channels').doc(chan.id)
+        .collection('posts').doc(parsed.postId).get();
+      if (!snap.exists) {
+        showNotifToast('That post is no longer available', 'error');
+        return;
+      }
+      pinChannelPost({ id: snap.id, ...snap.data() });
+      const posts = window._nexaChannelPostsCache || [];
+      renderChannelPostsList([Object.assign({ id: snap.id, ...snap.data() }, { _pinned: true })].concat(posts));
+      el = await waitForChannelPostEl(parsed.postId, 2000);
+    } catch (e) {
+      console.warn('checkChannelPostUrlParam error:', e);
+      showNotifToast('Could not open that post', 'error');
+      return;
+    }
+  }
+  if (el) {
+    el.classList.add('channel-post-shared');
+    flashMsgEl(el);
   }
 }
 
