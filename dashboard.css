@@ -13603,93 +13603,6 @@ html, body, .app, .sidebar, .chat-header, .input-area, .messages, .bubble, .user
 .connect-view { display: none; flex: 1; min-height: 0; overflow-y: auto; }
 .connect-view.active { display: block; }
 .connect-list { padding: 6px 8px 16px; }
-.connect-section-title {
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--text-3);
-  padding: 12px 8px 6px;
-}
-.connect-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 10px;
-  border-radius: var(--radius-sm);
-  transition: background var(--t);
-}
-.connect-item:hover { background: var(--bg-2); }
-.connect-item .user-avatar-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
-.connect-item .user-avatar {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  object-fit: cover;
-  display: block;
-}
-.connect-info { flex: 1; min-width: 0; }
-.connect-name {
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--text-0);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.connect-handle {
-  font-size: 12px;
-  color: var(--primary-lt);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.connect-action { display: flex; gap: 6px; flex-shrink: 0; }
-.connect-btn {
-  padding: 7px 14px;
-  border-radius: 20px;
-  border: 1px solid transparent;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all var(--tf) var(--ease);
-  white-space: nowrap;
-}
-.connect-btn:active { transform: scale(0.95); }
-.connect-btn-connect {
-  background: var(--primary);
-  color: #fff;
-  border-color: var(--primary);
-  box-shadow: 0 2px 8px var(--primary-glow);
-}
-.connect-btn-connect:hover { filter: brightness(1.08); }
-.connect-btn-pending {
-  background: transparent;
-  color: var(--text-3);
-  border-color: var(--border-md);
-}
-.connect-btn-accept {
-  background: #25d366;
-  color: #06210f;
-  border-color: #25d366;
-}
-.connect-btn-accept:hover { filter: brightness(1.06); }
-.connect-btn-decline {
-  background: transparent;
-  color: var(--text-2);
-  border-color: var(--border-md);
-}
-.connect-btn-decline:hover { color: #ff6b6b; border-color: #ff6b6b; }
-.connect-btn-msg {
-  background: var(--bg-3);
-  color: var(--text-0);
-  border-color: var(--border-md);
-}
-.connect-btn-msg:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
 
 /* Green "update" dot on the Connect tab (desktop sidebar + mobile nav) */
 .s-tab-btn .connect-tab-dot,
@@ -15997,4 +15910,469 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
 
 @media (prefers-reduced-motion: reduce) {
   .archived-chevron { transition: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════ */
+/* CONNECT 2026 — segmented views + channel-style person cards                 */
+/*                                                                           */
+/* Connect used to be one flat list of everybody, with the people you could  */
+/* already message merely sorted to the top of it. It is now three views     */
+/* (Connected / Requests / Discover) and each person is a card carrying a    */
+/* cover strip, their presence and what they are to you. Additive only —     */
+/* every rule is namespaced nx-cc-* so nothing else in the app is touched.   */
+/* ═══════════════════════════════════════════════════════════════════════════ */
+
+.connect-pane-header { padding-bottom: 2px; }
+
+/* Underlined segmented tabs — the same language as Community's, so Connect
+   and Community read as siblings rather than two different apps. */
+.connect-seg-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-dk, var(--border-md));
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.connect-seg-tabs::-webkit-scrollbar { display: none; }
+.connect-seg-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 12px 11px;
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: color .18s ease, border-color .18s ease;
+}
+.connect-seg-tab:hover { color: var(--text-0); }
+.connect-seg-tab.active {
+  color: #25d366;
+  border-bottom-color: #25d366;
+}
+.connect-seg-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--bg-3, rgba(255,255,255,.1));
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+.connect-seg-tab.active .connect-seg-count {
+  background: rgba(37,211,102,.16);
+  color: #25d366;
+}
+.connect-seg-tab.active .connect-req-count {
+  background: #25d366;
+  color: #06210f;
+}
+
+/* ── The card ─────────────────────────────────────────────────────────── */
+.nx-cc {
+  position: relative;
+  margin: 10px 12px;
+  border-radius: var(--radius-lg, 18px);
+  background: var(--bg-1);
+  border: 1px solid var(--border-dk, var(--border-md));
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.nx-cc:hover {
+  border-color: var(--primary);
+  box-shadow: 0 6px 22px rgba(0,0,0,.16);
+}
+.nx-cc:active { transform: scale(.988); }
+
+/* Cover strip. The gradient comes from the uid (inline style), so a person
+   keeps the same colour everywhere; the initials give the strip something to
+   say even before their photo loads. */
+.nx-cc-cover {
+  position: relative;
+  height: 62px;
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 8px 10px;
+}
+.nx-cc-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,.04), rgba(0,0,0,.22));
+  pointer-events: none;
+}
+.nx-cc-cover-initials {
+  position: absolute;
+  left: 12px;
+  bottom: -2px;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  color: rgba(255,255,255,.22);
+  letter-spacing: -2px;
+  pointer-events: none;
+  user-select: none;
+}
+.nx-cc-unread {
+  position: relative;
+  z-index: 2;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: #25d366;
+  color: #06210f;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 22px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,.28);
+}
+
+/* Body: avatar overlapping the cover, then name + meta. */
+.nx-cc-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 0 14px 10px;
+  margin-top: -24px;
+}
+.nx-cc-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+  z-index: 2;
+}
+.nx-cc-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: var(--bg-3, #162a52);
+  border: 3px solid var(--bg-1);
+  box-shadow: 0 2px 10px rgba(0,0,0,.22);
+}
+.nx-cc-dot {
+  position: absolute;
+  right: 1px;
+  bottom: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--text-3, #7c8db5);
+  border: 2.5px solid var(--bg-1);
+}
+.nx-cc-dot.online {
+  background: #25d366;
+  animation: nxCcPulse 2s ease-in-out infinite;
+}
+@keyframes nxCcPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(37,211,102,.55); }
+  50%      { box-shadow: 0 0 0 5px rgba(37,211,102,0); }
+}
+.nx-cc-info { flex: 1; min-width: 0; padding-top: 26px; }
+.nx-cc-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+.nx-cc-prev {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  min-width: 0;
+}
+.nx-cc-prev-txt {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-cc-prev-time {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.nx-cc-prev-empty { color: var(--text-3); }
+
+/* Actions. Buttons live in their own row so they never squeeze the name. */
+.nx-cc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 12px 79px;
+}
+.nx-cc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: filter .15s ease, background .15s ease, color .15s ease, border-color .15s ease;
+}
+.nx-cc-btn i, .nx-cc-btn svg { width: 15px; height: 15px; }
+.nx-cc-btn:active { transform: scale(.96); }
+.nx-cc-btn-primary {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  box-shadow: 0 2px 10px var(--primary-glow, rgba(22,111,229,.35));
+  flex: 1;
+}
+.nx-cc-btn-primary:hover { filter: brightness(1.08); }
+.nx-cc-btn-accept {
+  background: #25d366;
+  color: #06210f;
+  border-color: #25d366;
+  flex: 1;
+}
+.nx-cc-btn-accept:hover { filter: brightness(1.06); }
+.nx-cc-btn-ghost {
+  background: transparent;
+  color: var(--text-1, var(--text-0));
+  border-color: var(--border-md);
+}
+.nx-cc-btn-ghost:hover { color: #ff6b6b; border-color: #ff6b6b; }
+.nx-cc-btn-pending {
+  background: transparent;
+  color: var(--text-3);
+  border-color: var(--border-md);
+  flex: 1;
+}
+.nx-cc-btn-icon {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-2);
+  border-color: var(--border-md);
+  flex-shrink: 0;
+}
+.nx-cc-btn-icon:hover { background: var(--bg-2); color: var(--text-0); }
+
+/* Section headers inside Requests. */
+.nx-cc-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px 2px;
+}
+.nx-cc-section-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .6px;
+  color: var(--text-3);
+}
+.nx-cc-section-count {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--bg-3, rgba(255,255,255,.1));
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+}
+
+/* Empty states — one shape for all three views. */
+.nx-cc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 52px 28px 40px;
+  gap: 6px;
+}
+.nx-cc-empty-ico {
+  font-size: 40px;
+  line-height: 1;
+  margin-bottom: 6px;
+  opacity: .9;
+}
+.nx-cc-empty-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-0);
+}
+.nx-cc-empty-desc {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  max-width: 300px;
+  text-wrap: pretty;
+}
+.nx-cc-empty-btn {
+  margin-top: 12px;
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 19px;
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter .15s ease;
+}
+.nx-cc-empty-btn:hover { filter: brightness(1.08); }
+
+/* ── Action sheet ─────────────────────────────────────────────────────── */
+.nx-cc-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(4, 8, 16, .55);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .2s ease, visibility .2s ease;
+}
+.nx-cc-menu-overlay.open { opacity: 1; visibility: visible; }
+.nx-cc-menu-card {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 10px 10px;
+  border-radius: 20px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-dk, var(--border-md));
+  box-shadow: 0 -8px 40px rgba(0,0,0,.35);
+  overflow: hidden;
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  transform: translateY(18px);
+  transition: transform .22s cubic-bezier(.34,1.4,.64,1);
+}
+.nx-cc-menu-overlay.open .nx-cc-menu-card { transform: translateY(0); }
+.nx-cc-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 14px 10px 18px;
+  border-bottom: 1px solid var(--border-dk, var(--border-md));
+}
+.nx-cc-menu-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-cc-menu-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg-2);
+  color: var(--text-2);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.nx-cc-menu-close i, .nx-cc-menu-close svg { width: 17px; height: 17px; }
+.nx-cc-menu-close:hover { background: var(--bg-3); color: var(--text-0); }
+.nx-cc-menu-head { flex-shrink: 0; }
+.nx-cc-menu-body { padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.nx-cc-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 13px 14px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-1, var(--text-0));
+  font-size: 14.5px;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background .14s ease, color .14s ease;
+}
+.nx-cc-menu-item i, .nx-cc-menu-item svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.nx-cc-menu-item:hover { background: var(--bg-2); }
+.nx-cc-menu-item:hover i, .nx-cc-menu-item:hover svg { color: var(--primary); }
+.nx-cc-menu-item.danger { color: #ff6b6b; }
+.nx-cc-menu-item.danger i, .nx-cc-menu-item.danger svg { color: #ff6b6b; }
+.nx-cc-menu-item.danger:hover { background: rgba(255,107,107,.12); }
+
+/* Native (Android WebView) guards: the action sheet animates while a blur
+   re-samples the page behind it, which reads as a shake on device. */
+html.nexa-native .nx-cc-menu-overlay { backdrop-filter: none; background: rgba(4,8,16,.72); }
+html.nexa-native .nx-cc { transition: none; }
+html.nexa-native .nx-cc-dot.online { animation: none; }
+
+@media (max-width: 480px) {
+  .nx-cc { margin: 8px 10px; }
+  .nx-cc-cover { height: 54px; }
+  .nx-cc-avatar { width: 50px; height: 50px; }
+  .nx-cc-body { margin-top: -22px; padding: 0 12px 9px; }
+  .nx-cc-info { padding-top: 24px; }
+  .nx-cc-actions { padding: 0 12px 11px 73px; }
+  .connect-seg-tab { padding: 11px 9px 10px; font-size: 13.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-cc, .nx-cc-btn, .nx-cc-menu-card, .nx-cc-menu-item, .connect-seg-tab { transition: none; }
+  .nx-cc-dot.online { animation: none; }
+  .nx-cc-menu-card { transform: none; }
 }

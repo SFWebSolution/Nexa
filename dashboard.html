@@ -570,24 +570,48 @@
 
       <!-- 3. CONNECT TAB -->
       <div class="tab-pane" id="tabPaneConnect">
-        <div class="tab-pane-header">
+        <div class="tab-pane-header connect-pane-header">
           <h2>Connect</h2>
         </div>
-        <div class="connect-subtabs">
-          <button class="connect-subtab active" id="connectSubTabDiscover" onclick="switchConnectSubTab('discover')">Discover</button>
-          <button class="connect-subtab" id="connectSubTabRequests" onclick="switchConnectSubTab('requests')">Requests<span class="connect-req-count" id="connectReqCount" style="display:none;">0</span></button>
+
+        <!-- Segmented tabs, same underline language as Community so the two
+             tabs read as siblings rather than different apps. -->
+        <div class="connect-seg-tabs" id="connectSegTabs">
+          <button class="connect-seg-tab active" id="connectSegConnected" onclick="switchConnectSubTab('connected')">
+            <span>Connected</span>
+            <span class="connect-seg-count" id="connectConnectedCount" style="display:none;">0</span>
+          </button>
+          <button class="connect-seg-tab" id="connectSegRequests" onclick="switchConnectSubTab('requests')">
+            <span>Requests</span>
+            <span class="connect-req-count" id="connectReqCount" style="display:none;">0</span>
+          </button>
+          <button class="connect-seg-tab" id="connectSegDiscover" onclick="switchConnectSubTab('discover')">
+            <span>Discover</span>
+          </button>
         </div>
+
         <div class="search-wrap" id="connectSearchWrap">
-          <input type="text" id="connectSearch" placeholder="🔍  Search all users…" onkeyup="searchConnectUsers()">
+          <input type="text" id="connectSearch" placeholder="🔍  Search people…" onkeyup="searchConnectUsers()">
         </div>
-        <div class="connect-view active" id="connectDiscoverView">
-          <div class="connect-list" id="connectDiscoverList">
-            <div class="no-users">Loading users…</div>
+
+        <!-- CONNECTED: people you can message right now -->
+        <div class="connect-view active" id="connectConnectedView">
+          <div class="connect-list" id="connectConnectedList">
+            <div class="no-users">⏳ Loading your connections…</div>
           </div>
         </div>
+
+        <!-- REQUESTS: incoming first, then what you have sent -->
         <div class="connect-view" id="connectRequestsView">
           <div class="connect-list" id="connectRequestsList">
             <div class="no-users">No requests yet</div>
+          </div>
+        </div>
+
+        <!-- DISCOVER: people you have not connected with yet -->
+        <div class="connect-view" id="connectDiscoverView">
+          <div class="connect-list" id="connectDiscoverList">
+            <div class="no-users">⏳ Loading users…</div>
           </div>
         </div>
       </div>
@@ -1877,6 +1901,20 @@
     <div class="info-action" onclick="favoriteChat()"><span class="ia-icon" id="favIcon"><i data-lucide="star" style="width: 16px; height: 16px;"></i></span><span class="ia-text">Favourite Chat</span></div>
     <div class="info-action" onclick="clearChat()"><span class="ia-icon"><i data-lucide="trash-2" style="width: 16px; height: 16px;"></i></span><span class="ia-text">Clear Chat</span></div>
     <div class="info-action danger" id="infoBlockAction" onclick="toggleBlockSelectedUserFromInfo()"><span class="ia-icon"><i data-lucide="user-x" style="width: 16px; height: 16px;"></i></span><span class="ia-text" id="infoBlockText">Block Contact</span></div>
+  </div>
+</div>
+
+<!-- CONNECT CARD ACTION SHEET — tap any Connect card to reach profile,
+     message, calls and disconnect from one place. -->
+<div class="nx-cc-menu-overlay" id="connectMenuOverlay" onclick="handleConnectMenuBackdrop(event)">
+  <div class="nx-cc-menu-card" role="dialog" aria-modal="true" aria-labelledby="connectMenuTitle">
+    <div class="nx-cc-menu-head">
+      <div class="nx-cc-menu-title" id="connectMenuTitle">User</div>
+      <button class="nx-cc-menu-close" onclick="closeConnectCardMenu()" aria-label="Close">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <div class="nx-cc-menu-body" id="connectMenuBody"></div>
   </div>
 </div>
 

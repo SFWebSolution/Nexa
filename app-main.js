@@ -2090,7 +2090,7 @@ function renderSearchResults() {
 let myConnections = {};        // otherUid -> {id, status, from, to, otherUid, createdAt, updatedAt}
 let connectListenerUnsub = null;
 let connectMigrationDone = false;
-let activeConnectSubTab = 'discover';
+let activeConnectSubTab = 'connected';
 let activeMomentsSubTab = 'stories';
 // True once the connections snapshot has delivered at least one result. Gates
 // both the boot progress and the "No users found" empty state, so a cold start
@@ -2371,16 +2371,21 @@ function switchMomentsSubTab(tab) {
   if (window.lucide) lucide.createIcons();
 }
 
+/* Connect has three views: people you can message now (Connected), requests in
+   flight (Requests), and everyone you have not connected with yet (Discover).
+   Each is fed from data already in memory — myConnections, allUsersData and the
+   cached chat previews — so switching views costs no Firestore reads. */
+const CONNECT_VIEWS = ['connected', 'requests', 'discover'];
+
 function switchConnectSubTab(tab) {
+  if (CONNECT_VIEWS.indexOf(tab) === -1) tab = 'connected';
   activeConnectSubTab = tab;
-  const d = document.getElementById('connectSubTabDiscover');
-  const r = document.getElementById('connectSubTabRequests');
-  const dv = document.getElementById('connectDiscoverView');
-  const rv = document.getElementById('connectRequestsView');
-  if (d) d.classList.toggle('active', tab === 'discover');
-  if (r) r.classList.toggle('active', tab === 'requests');
-  if (dv) dv.classList.toggle('active', tab === 'discover');
-  if (rv) rv.classList.toggle('active', tab === 'requests');
+  CONNECT_VIEWS.forEach(v => {
+    const btn = document.getElementById('connectSeg' + v.charAt(0).toUpperCase() + v.slice(1));
+    const view = document.getElementById('connect' + v.charAt(0).toUpperCase() + v.slice(1) + 'View');
+    if (btn) btn.classList.toggle('active', v === tab);
+    if (view) view.classList.toggle('active', v === tab);
+  });
   const sw = document.getElementById('connectSearchWrap');
   if (sw) sw.style.display = tab === 'requests' ? 'none' : '';
   renderConnectTab();
@@ -2394,56 +2399,330 @@ function renderConnectTab() {
     badge.textContent = incoming.length > 99 ? '99+' : String(incoming.length);
     badge.style.display = incoming.length ? '' : 'none';
   }
-  if (activeConnectSubTab === 'requests') renderConnectRequests();
+  const connectedCount = Object.values(myConnections).filter(c => c.status === 'accepted').length;
+  const cChip = document.getElementById('connectConnectedCount');
+  if (cChip) {
+    cChip.textContent = connectedCount > 99 ? '99+' : String(connectedCount);
+    cChip.style.display = connectedCount ? '' : 'none';
+  }
+
+  if (activeConnectSubTab === 'connected') renderConnectConnected();
+  else if (activeConnectSubTab === 'requests') renderConnectRequests();
   else renderConnectDiscover();
 }
 
 function searchConnectUsers() {
   clearTimeout(window._connectSearchTimer);
-  window._connectSearchTimer = setTimeout(() => renderConnectDiscover(), 120);
+  window._connectSearchTimer = setTimeout(() => {
+    if (activeConnectSubTab === 'connected') renderConnectConnected();
+    else if (activeConnectSubTab === 'discover') renderConnectDiscover();
+  }, 120);
 }
 
-function connectRowHtml(user, actionHtml) {
+const CONNECT_AVATAR_FALLBACK = 'https://i.imgur.com/HeIi0wU.png';
+
+/* Deterministic accent per person, so a contact keeps the same colour on every
+   device and every visit (the uid is the seed, never the name — names change). */
+function connectAccent(uid) {
+  let h = 0;
+  const s = String(uid || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  const palette = [
+    ['#166fe5', '#0b3f8f'], ['#8b5cf6', '#4c1d95'], ['#06b6d4', '#0e7490'],
+    ['#f59e0b', '#b45309'], ['#ec4899', '#9d174d'], ['#10b981', '#065f46'],
+    ['#ef4444', '#991b1b'], ['#6366f1', '#3730a3']
+  ];
+  return palette[h % palette.length];
+}
+
+/* Presence line shared by every Connect card. Reads the already-loaded
+   userPresenceCache, so it costs nothing. */
+function connectPresenceLine(uid) {
+  const p = userPresenceCache[uid] || {};
+  if (isUserOnline(p)) {
+    return { text: (p.status === 'away') ? 'Away' : 'Online now', cls: (p.status === 'away') ? 'away' : 'online' };
+  }
+  const lastSeen = p.lastSeen || p.last_seen || 0;
+  if (lastSeen) return { text: 'Last seen ' + formatLastSeen(lastSeen), cls: 'offline' };
+  return { text: 'Offline', cls: 'offline' };
+}
+
+/* One card, three shapes. `variant` decides the meta line and the action row:
+     connected -> last message preview + unread count, Message + ⋯ menu
+     request   -> "wants to connect · 2h ago", Accept / Decline (or Cancel)
+     discover  -> presence + Connect (or Requested chip) */
+function connectCardHtml(user, variant, opts) {
+  opts = opts || {};
+  const uid = user.uid;
+  // uids reach inline onclick handlers below, so they must be stripped to the
+  // doc-id charset first — escapeHtml alone does not stop a crafted id from
+  // closing the attribute and injecting a handler.
+  const sid = safeId(uid);
   const name = escapeHtml(user.displayName || 'User');
-  const photo = user.photo || 'https://i.imgur.com/HeIi0wU.png';
-  const handle = (user.username && user.username !== (user.displayName || '').toLowerCase()) ? '@' + escapeHtml(user.username) : '';
-  const online = isUserOnline(userPresenceCache[user.uid]);
-  return '<div class="connect-item">' +
-    '<div class="user-avatar-wrap">' +
-      '<img src="' + photo + '" class="user-avatar" loading="lazy" decoding="async" onerror="this.src=\'https://i.imgur.com/HeIi0wU.png\'">' +
-      '<div class="status-dot ' + (online ? 'online' : '') + '"></div>' +
+  const photo = safeMediaUrl(user.photo) || CONNECT_AVATAR_FALLBACK;
+  const uname = (user.username || '').toLowerCase();
+  const handle = (uname && uname !== (user.displayName || '').toLowerCase()) ? '@' + escapeHtml(uname) : '';
+  const pres = connectPresenceLine(uid);
+  const accent = connectAccent(uid);
+
+  const initials = escapeHtml((user.displayName || 'U').trim().charAt(0).toUpperCase() || 'U');
+  const onlineCls = pres.cls === 'online' ? ' online' : '';
+
+  /* Meta line: what this person is to you, right now. */
+  let meta = '';
+  if (variant === 'connected') {
+    // latestMsgText already holds the rendered preview (it is written through
+    // msgPreviewText everywhere else), so it needs no second pass here.
+    const txt = latestMsgText[uid] || '';
+    const t = latestMsgTime[uid] || 0;
+    const when = t ? formatLastSeen(t) : '';
+    if (txt) {
+      meta = '<div class="nx-cc-prev"><span class="nx-cc-prev-txt">' + escapeHtml(txt) + '</span>' +
+        (when ? '<span class="nx-cc-prev-time">' + escapeHtml(when) + '</span>' : '') + '</div>';
+    } else {
+      meta = '<div class="nx-cc-prev nx-cc-prev-empty">' + escapeHtml(pres.text) +
+        (handle ? ' · ' + handle : '') + '</div>';
+    }
+  } else if (variant === 'request') {
+    const at = opts.at || 0;
+    const when = at ? formatLastSeen(at) : '';
+    const lead = opts.outgoing ? 'Request sent' : 'Wants to connect';
+    meta = '<div class="nx-cc-prev nx-cc-prev-empty">' + escapeHtml(lead) +
+      (when ? ' · ' + escapeHtml(when) : '') + '</div>';
+  } else {
+    meta = '<div class="nx-cc-prev nx-cc-prev-empty">' + escapeHtml(pres.text) +
+      (handle ? ' · ' + handle : '') + '</div>';
+  }
+
+  /* Action row. */
+  let actions = '';
+  if (variant === 'connected') {
+    actions = '<button class="nx-cc-btn nx-cc-btn-primary" onclick="openConnectedChat(\'' + sid + '\')">' +
+        '<i data-lucide="message-square"></i><span>Message</span></button>' +
+      '<button class="nx-cc-btn nx-cc-btn-icon" title="More" aria-label="More options" ' +
+        'onclick="openConnectCardMenu(event, \'' + sid + '\')"><i data-lucide="more-horizontal"></i></button>';
+  } else if (variant === 'request') {
+    actions = opts.outgoing
+      ? '<button class="nx-cc-btn nx-cc-btn-ghost" onclick="cancelConnectRequest(\'' + sid + '\')">Cancel</button>'
+      : '<button class="nx-cc-btn nx-cc-btn-accept" onclick="acceptConnectRequest(\'' + sid + '\')">Accept</button>' +
+        '<button class="nx-cc-btn nx-cc-btn-ghost" onclick="declineConnectRequest(\'' + sid + '\')">Decline</button>';
+  } else {
+    const c = getConnectionWith(uid);
+    if (c && c.status === 'pending') {
+      actions = '<button class="nx-cc-btn nx-cc-btn-pending" onclick="cancelConnectRequest(\'' + sid + '\')" title="Tap to cancel">Requested</button>';
+    } else {
+      actions = '<button class="nx-cc-btn nx-cc-btn-primary" onclick="sendConnectRequest(\'' + sid + '\')">' +
+        '<i data-lucide="user-plus"></i><span>Connect</span></button>';
+    }
+  }
+
+  const unread = (variant === 'connected') ? (unreadMessages[uid] || 0) : 0;
+  const unreadHtml = unread > 0
+    ? '<span class="nx-cc-unread">' + (unread > 99 ? '99+' : unread) + '</span>' : '';
+
+  return '<div class="nx-cc" data-uid="' + escapeHtml(sid) + '" onclick="openConnectCardMenu(event, \'' + sid + '\')">' +
+    '<div class="nx-cc-cover" style="background-image:linear-gradient(135deg,' + accent[0] + ',' + accent[1] + ')">' +
+      '<span class="nx-cc-cover-initials">' + initials + '</span>' +
+      unreadHtml +
     '</div>' +
-    '<div class="connect-info">' +
-      '<div class="connect-name">' + name + '</div>' +
-      (handle ? '<div class="connect-handle">' + handle + '</div>' : '') +
+    '<div class="nx-cc-body">' +
+      '<div class="nx-cc-avatar-wrap">' +
+        '<img src="' + escapeHtml(photo) + '" class="nx-cc-avatar" loading="lazy" decoding="async" ' +
+          'onerror="this.src=\'' + CONNECT_AVATAR_FALLBACK + '\'">' +
+        '<span class="nx-cc-dot' + onlineCls + '"></span>' +
+      '</div>' +
+      '<div class="nx-cc-info">' +
+        '<div class="nx-cc-name">' + name + '</div>' +
+        meta +
+      '</div>' +
     '</div>' +
-    '<div class="connect-action">' + actionHtml + '</div>' +
+    '<div class="nx-cc-actions" onclick="event.stopPropagation()">' + actions + '</div>' +
   '</div>';
 }
 
+/* Connected: everyone accepted, most recent conversation first. */
+function renderConnectConnected() {
+  const box = document.getElementById('connectConnectedList');
+  if (!box) return;
+  const q = (document.getElementById('connectSearch')?.value || '').trim().toLowerCase();
+
+  let list = (allUsersData || []).filter(u =>
+    u.uid !== currentUser.uid && !blockedUsers[u.uid] && isConnectedTo(u.uid));
+
+  if (q) list = list.filter(u => connectMatchesQuery(u, q));
+
+  list.sort((a, b) => {
+    const ta = latestMsgTime[a.uid] || 0, tb = latestMsgTime[b.uid] || 0;
+    if (ta !== tb) return tb - ta;
+    const oa = isUserOnline(userPresenceCache[a.uid]) ? 1 : 0;
+    const ob = isUserOnline(userPresenceCache[b.uid]) ? 1 : 0;
+    if (oa !== ob) return ob - oa;
+    return (a.displayName || '').localeCompare(b.displayName || '');
+  });
+
+  if (!list.length) {
+    box.innerHTML = q
+      ? '<div class="nx-cc-empty"><div class="nx-cc-empty-ico">🔍</div>' +
+        '<div class="nx-cc-empty-title">Nobody matched</div>' +
+        '<div class="nx-cc-empty-desc">No connection matches “' + escapeHtml(q) + '”.</div></div>'
+      : '<div class="nx-cc-empty"><div class="nx-cc-empty-ico">🤝</div>' +
+        '<div class="nx-cc-empty-title">No connections yet</div>' +
+        '<div class="nx-cc-empty-desc">Find people in Discover and send a request. Once they accept, they show up here.</div>' +
+        '<button class="nx-cc-empty-btn" onclick="switchConnectSubTab(\'discover\')">Find people</button></div>';
+    return;
+  }
+
+  box.innerHTML = list.map(u => connectCardHtml(u, 'connected')).join('');
+  if (window.lucide) lucide.createIcons();
+}
+
+/* Tapping a card opens the same action sheet whatever view you are in — one
+   place to reach profile / call / message / disconnect instead of hiding those
+   behind separate buttons per variant. */
+let connectMenuUid = null;
+
+function openConnectCardMenu(ev, uid) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  const user = (allUsersData || []).find(u => u.uid === uid);
+  if (!user) return;
+  connectMenuUid = uid;
+  const c = getConnectionWith(uid);
+  const connected = !!(c && c.status === 'accepted');
+
+  const items = [];
+  items.push({ icon: 'user', label: 'View profile', fn: 'connectMenuProfile()' });
+  if (connected) {
+    items.push({ icon: 'message-square', label: 'Send message', fn: 'connectMenuMessage()' });
+    items.push({ icon: 'phone', label: 'Voice call', fn: 'connectMenuCall(\'voice\')' });
+    items.push({ icon: 'video', label: 'Video call', fn: 'connectMenuCall(\'video\')' });
+    items.push({ icon: 'user-minus', label: 'Disconnect', fn: 'connectMenuDisconnect()', danger: true });
+  } else if (!c) {
+    items.push({ icon: 'user-plus', label: 'Send connect request', fn: 'connectMenuConnect()' });
+  } else if (c.status === 'pending' && c.to === currentUser.uid) {
+    items.push({ icon: 'check', label: 'Accept request', fn: 'connectMenuAccept()' });
+    items.push({ icon: 'x', label: 'Decline request', fn: 'connectMenuDecline()', danger: true });
+  } else {
+    items.push({ icon: 'clock', label: 'Cancel request', fn: 'connectMenuCancel()' });
+  }
+
+  const name = escapeHtml(user.displayName || 'User');
+  const overlay = document.getElementById('connectMenuOverlay');
+  if (!overlay) return;
+  document.getElementById('connectMenuTitle').textContent = user.displayName || 'User';
+  document.getElementById('connectMenuBody').innerHTML = items.map(it =>
+    '<button class="nx-cc-menu-item' + (it.danger ? ' danger' : '') + '" onclick="' + it.fn + '">' +
+      '<i data-lucide="' + it.icon + '"></i><span>' + escapeHtml(it.label) + '</span></button>'
+  ).join('');
+  overlay.classList.add('open');
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeConnectCardMenu() {
+  const overlay = document.getElementById('connectMenuOverlay');
+  if (overlay) overlay.classList.remove('open');
+  connectMenuUid = null;
+}
+
+function handleConnectMenuBackdrop(e) {
+  if (e.target && e.target.id === 'connectMenuOverlay') closeConnectCardMenu();
+}
+
+function _connectMenuUser() {
+  return (allUsersData || []).find(u => u.uid === connectMenuUid) || null;
+}
+
+function connectMenuProfile() {
+  const u = _connectMenuUser();
+  closeConnectCardMenu();
+  if (u && typeof nexaProfileShow === 'function') nexaProfileShow(u);
+}
+
+function connectMenuMessage() {
+  const uid = connectMenuUid;
+  closeConnectCardMenu();
+  if (uid) openConnectedChat(uid);
+}
+
+function connectMenuCall(kind) {
+  const uid = connectMenuUid;
+  closeConnectCardMenu();
+  const u = _connectMenuUser();
+  if (!u) return;
+  switchTab('chats');
+  selectChat(u, document.querySelector('.user-item[data-uid="' + uid + '"]'));
+  setTimeout(() => {
+    if (typeof openCallModal === 'function') openCallModal(kind === 'video' ? 'video' : 'voice');
+  }, 350);
+}
+
+async function connectMenuDisconnect() {
+  const uid = connectMenuUid;
+  const u = _connectMenuUser();
+  closeConnectCardMenu();
+  if (!uid) return;
+  const ok = await nexaConfirm(
+    'Disconnect from ' + (u ? (u.displayName || 'this person') : 'this person') + '?',
+    { title: 'Disconnect', confirmText: 'Disconnect', danger: true });
+  if (!ok) return;
+  disconnectUser(uid);
+}
+
+function connectMenuConnect() {
+  const uid = connectMenuUid;
+  closeConnectCardMenu();
+  if (uid) sendConnectRequest(uid);
+}
+
+function connectMenuAccept() {
+  const uid = connectMenuUid;
+  closeConnectCardMenu();
+  if (uid) acceptConnectRequest(uid);
+}
+
+function connectMenuDecline() {
+  const uid = connectMenuUid;
+  closeConnectCardMenu();
+  if (uid) declineConnectRequest(uid);
+}
+
+function connectMenuCancel() {
+  const uid = connectMenuUid;
+  closeConnectCardMenu();
+  if (uid) cancelConnectRequest(uid);
+}
+
+/* Shared search predicate. Mirrors the username rules used by the chat list:
+   a leading "@" searches handles (with display-name fallback), anything else
+   matches name, handle or phone digits. */
+function connectMatchesQuery(u, q) {
+  const name = (u.displayName || '').toLowerCase();
+  const handle = (u.username || '').toLowerCase();
+  if (q.startsWith('@')) {
+    const bare = q.slice(1);
+    return handle === bare || handle.includes(bare) || name.includes(bare);
+  }
+  const digits = q.replace(/\D/g, '');
+  return name.includes(q) || handle.includes(q) ||
+    (digits && (u.phone || '').replace(/\D/g, '').includes(digits));
+}
+
+/* Discover: people you have NOT connected with. Anyone already accepted lives
+   in Connected, and anyone mid-request stays here with a "Requested" chip so a
+   search for them still finds them instead of looking like they vanished. */
 function renderConnectDiscover() {
   const box = document.getElementById('connectDiscoverList');
   if (!box) return;
   const q = (document.getElementById('connectSearch')?.value || '').trim().toLowerCase();
 
-  let list = (allUsersData || []).filter(u => u.uid !== currentUser.uid && !blockedUsers[u.uid]);
-  if (q) {
-    const digits = q.replace(/\D/g, '');
-    list = list.filter(u => {
-      const name = (u.displayName || '').toLowerCase();
-      const handle = (u.username || '').toLowerCase();
-      if (q.startsWith('@')) {
-        const bare = q.slice(1);
-        return handle === bare || handle.includes(bare) || name.includes(bare);
-      }
-      return name.includes(q) || handle.includes(q) || (digits && (u.phone || '').replace(/\D/g, '').includes(digits));
-    });
-  }
+  let list = (allUsersData || []).filter(u =>
+    u.uid !== currentUser.uid && !blockedUsers[u.uid] && !isConnectedTo(u.uid));
+  if (q) list = list.filter(u => connectMatchesQuery(u, q));
 
   list.sort((a, b) => {
-    const ca = getConnectionWith(a.uid), cb = getConnectionWith(b.uid);
-    const ra = ca ? (ca.status === 'accepted' ? 2 : 1) : 0;
-    const rb = cb ? (cb.status === 'accepted' ? 2 : 1) : 0;
+    // People who already have a request in flight sort first — they are the
+    // most likely thing the user is looking for when they open Discover.
+    const ra = getConnectionWith(a.uid) ? 1 : 0;
+    const rb = getConnectionWith(b.uid) ? 1 : 0;
     if (ra !== rb) return rb - ra;
     const oa = isUserOnline(userPresenceCache[a.uid]) ? 1 : 0;
     const ob = isUserOnline(userPresenceCache[b.uid]) ? 1 : 0;
@@ -2453,26 +2732,22 @@ function renderConnectDiscover() {
 
   if (!list.length) {
     // Distinguish "still loading the directory" from a genuinely empty result.
-    box.innerHTML = (allUsersData && allUsersData.length)
-      ? '<div class="no-users">No users found</div>'
-      : '<div class="no-users">⏳ Loading users…</div>';
+    if (!(allUsersData && allUsersData.length)) {
+      box.innerHTML = '<div class="no-users">⏳ Loading users…</div>';
+    } else if (q) {
+      box.innerHTML = '<div class="nx-cc-empty"><div class="nx-cc-empty-ico">🔍</div>' +
+        '<div class="nx-cc-empty-title">Nobody matched</div>' +
+        '<div class="nx-cc-empty-desc">No one matches “' + escapeHtml(q) + '”. Check the @username and try again.</div></div>';
+    } else {
+      box.innerHTML = '<div class="nx-cc-empty"><div class="nx-cc-empty-ico">✨</div>' +
+        '<div class="nx-cc-empty-title">You are all caught up</div>' +
+        '<div class="nx-cc-empty-desc">Everyone here is already in your connections.</div></div>';
+    }
     return;
   }
 
-  box.innerHTML = list.map(u => {
-    const c = getConnectionWith(u.uid);
-    let action;
-    if (c && c.status === 'accepted') {
-      action = '<button class="connect-btn connect-btn-msg" onclick="openConnectedChat(\'' + u.uid + '\')">Message</button>';
-    } else if (c && c.status === 'pending' && c.from === currentUser.uid) {
-      action = '<button class="connect-btn connect-btn-pending" onclick="cancelConnectRequest(\'' + u.uid + '\')" title="Tap to cancel">Requested</button>';
-    } else if (c && c.status === 'pending' && c.to === currentUser.uid) {
-      action = '<button class="connect-btn connect-btn-accept" onclick="acceptConnectRequest(\'' + u.uid + '\')">Accept</button>';
-    } else {
-      action = '<button class="connect-btn connect-btn-connect" onclick="sendConnectRequest(\'' + u.uid + '\')">Connect</button>';
-    }
-    return connectRowHtml(u, action);
-  }).join('');
+  box.innerHTML = list.map(u => connectCardHtml(u, 'discover')).join('');
+  if (window.lucide) lucide.createIcons();
 }
 
 function renderConnectRequests() {
@@ -2488,27 +2763,27 @@ function renderConnectRequests() {
   const findUser = uid => (allUsersData || []).find(u => u.uid === uid) || { uid: uid, displayName: 'User', photo: 'https://i.imgur.com/HeIi0wU.png' };
 
   let html = '';
-  html += '<div class="connect-section-title">Requests</div>';
-  if (!incoming.length) {
-    html += '<div class="no-users">No incoming requests</div>';
-  } else {
-    html += incoming.map(c => {
-      const u = findUser(c.otherUid);
-      const action = '<button class="connect-btn connect-btn-accept" onclick="acceptConnectRequest(\'' + c.otherUid + '\')">Accept</button>' +
-                     '<button class="connect-btn connect-btn-decline" onclick="declineConnectRequest(\'' + c.otherUid + '\')">Decline</button>';
-      return connectRowHtml(u, action);
-    }).join('');
+  if (incoming.length) {
+    html += '<div class="nx-cc-section"><span class="nx-cc-section-title">Wants to connect</span>' +
+      '<span class="nx-cc-section-count">' + incoming.length + '</span></div>';
+    html += incoming.map(c =>
+      connectCardHtml(findUser(c.otherUid), 'request', { at: c.createdAt })).join('');
   }
   if (outgoing.length) {
-    html += '<div class="connect-section-title">Sent</div>';
-    html += outgoing.map(c => {
-      const u = findUser(c.otherUid);
-      const action = '<button class="connect-btn connect-btn-pending" onclick="cancelConnectRequest(\'' + c.otherUid + '\')" title="Tap to cancel">Requested</button>';
-      return connectRowHtml(u, action);
-    }).join('');
+    html += '<div class="nx-cc-section"><span class="nx-cc-section-title">Sent</span>' +
+      '<span class="nx-cc-section-count">' + outgoing.length + '</span></div>';
+    html += outgoing.map(c =>
+      connectCardHtml(findUser(c.otherUid), 'request', { outgoing: true, at: c.createdAt })).join('');
+  }
+  if (!html) {
+    html = '<div class="nx-cc-empty"><div class="nx-cc-empty-ico">📬</div>' +
+      '<div class="nx-cc-empty-title">No requests yet</div>' +
+      '<div class="nx-cc-empty-desc">Requests you receive and send will appear here until they are accepted.</div>' +
+      '<button class="nx-cc-empty-btn" onclick="switchConnectSubTab(\'discover\')">Find people</button></div>';
   }
 
   box.innerHTML = html;
+  if (window.lucide) lucide.createIcons();
 }
 
 // ── Green "update" dot on the Connect tab ───────────────────────────────────
