@@ -3754,12 +3754,27 @@ async function requestChatUnlock(key) {
 
 /* Toggle lock from a long-press sheet. Locking on a device with no PIN sends
    the user through App Lock setup first — locking without a way in would make
-   the chat unopenable. */
+   the chat unopenable.
+
+   REMOVING a lock must be verified too. It used to just delete it, which made
+   the lock pointless: anyone holding the unlocked phone could long-press the
+   chat, tap "Unlock Chat", and the protection was gone without ever knowing the
+   PIN. The lock now has to be proved before it can be taken off. */
 async function toggleLockChat(key, label) {
   if (!key) return;
   const name = label || 'this chat';
   if (isLockedChat(key)) {
+    // No PIN on the device means there is nothing to verify against; leaving it
+    // locked would be a chat that can never be opened, so allow the removal.
+    if (appLockAvailable()) {
+      const ok = await requestChatUnlock(key);
+      if (!ok) {
+        showNotifToast('Lock kept — ' + name + ' is still locked', 'info');
+        return;
+      }
+    }
     setLockedChat(key, false);
+    delete unlockedThisSession[key];
     showNotifToast('Unlocked — ' + name + ' can be opened normally', 'info');
     return;
   }
@@ -3805,7 +3820,7 @@ function archiveLockSheetRows(key, label) {
     </div>
     <div class="chat-action-item" onclick="event.stopPropagation();toggleLockChat('${k}','${l}');closeChatActionSheet();">
       <span class="chat-action-icon"><i data-lucide="${locked ? 'lock-open' : 'lock'}" style="width:18px;height:18px;"></i></span>
-      <span class="chat-action-text">${locked ? 'Unlock Chat' : 'Lock Chat'}</span>
+      <span class="chat-action-text">${locked ? 'Remove Lock (PIN)' : 'Lock Chat'}</span>
     </div>`;
 }
 

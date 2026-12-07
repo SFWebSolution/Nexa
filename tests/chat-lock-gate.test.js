@@ -115,7 +115,56 @@ function body(name) {
     ok("row handler delegates to selectGroupChat", /selectGroupChat\(grp\)/.test(b));
   }
 
-  console.log("\n6) locking still requires a PIN to exist");
+  console.log("\n6) REMOVING a lock requires the PIN or biometrics");
+  {
+    // The bug: removal just deleted the flag, so anyone holding the unlocked
+    // phone could long-press -> "Unlock Chat" and the lock was gone for free.
+    const mk = (locked, hasPin, unlockOk) => {
+      const state = { locked: locked, calls: [] };
+      const ctx = {
+        console,
+        appLockAvailable: () => hasPin,
+        isLockedChat: () => state.locked,
+        setLockedChat: (k, on) => { state.calls.push("set:" + on); state.locked = on; },
+        requestChatUnlock: async () => { state.calls.push("prompt"); return unlockOk; },
+        nexaConfirm: async () => { state.calls.push("confirm"); return false; },
+        openAppLockSetupModal: () => state.calls.push("setup"),
+        showNotifToast: (m) => state.calls.push("toast"),
+        unlockedThisSession: {},
+      };
+      ctx.window = ctx;
+      vm.createContext(ctx);
+      vm.runInContext("var unlockedThisSession = {};\n" + grab("toggleLockChat"), ctx);
+      return { ctx, state };
+    };
+
+    // Cancelled / failed verification keeps the lock.
+    const a = mk(true, true, false);
+    await a.ctx.toggleLockChat("k", "chat");
+    ok("a failed unlock does NOT remove the lock", a.state.locked === true, JSON.stringify(a.state.calls));
+    ok("it actually prompted first", a.state.calls.includes("prompt"), JSON.stringify(a.state.calls));
+    ok("no removal was attempted", !a.state.calls.includes("set:false"), JSON.stringify(a.state.calls));
+
+    // Successful verification removes it.
+    const b = mk(true, true, true);
+    await b.ctx.toggleLockChat("k", "chat");
+    ok("a verified unlock removes the lock", b.state.locked === false, JSON.stringify(b.state.calls));
+    ok("removal happens after the prompt",
+       b.state.calls.indexOf("prompt") < b.state.calls.indexOf("set:false"), JSON.stringify(b.state.calls));
+
+    // No PIN on the device: allow removal so the chat can never be trapped.
+    const c = mk(true, false, false);
+    await c.ctx.toggleLockChat("k", "chat");
+    ok("no PIN -> removal allowed (avoids a trapped chat)", c.state.locked === false, JSON.stringify(c.state.calls));
+
+    // Locking still requires a PIN to exist.
+    const d2 = mk(false, false, false);
+    await d2.ctx.toggleLockChat("k", "chat");
+    ok("cannot lock without a PIN", d2.state.locked === false, JSON.stringify(d2.state.calls));
+    ok("routes to App Lock setup instead", d2.state.calls.includes("confirm"), JSON.stringify(d2.state.calls));
+  }
+
+  console.log("\n7) locking still requires a PIN to exist");
   {
     const b = body("toggleLockChat");
     ok("refuses to lock with no App Lock", /if \(!appLockAvailable\(\)\)/.test(b));

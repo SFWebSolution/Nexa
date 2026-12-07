@@ -78,6 +78,17 @@
   `unlockedThisSession[key]`; because callers re-enter on `true` and re-check the
   same flag, opening such a chat recursed forever and hung the UI. That happens
   for real when App Lock is removed while chats stay marked locked.
+- **REMOVING a lock requires the PIN / biometrics too.** `toggleLockChat()`'s
+  unlock branch used to just `setLockedChat(key,false)`. That made the whole
+  feature pointless: anyone holding the unlocked phone could long-press the
+  chat, tap the sheet row, and the lock was gone without ever knowing the PIN.
+  It now runs `requestChatUnlock(key)` first and keeps the lock if the prompt is
+  cancelled or fails. The sheet row is labelled **"Remove Lock (PIN)"** so the
+  requirement is visible before tapping. The only exception is a device with no
+  App Lock at all (`!appLockAvailable()`) — there is nothing to verify against
+  and leaving it locked would strand a chat that can never be opened.
+  Disabling App Lock entirely already required PIN/biometric
+  (`disableAppLockWithPin` / `disableAppLockWithBiometric`); that was correct.
 - A locked chat needs a PIN to exist: `toggleLockChat()` refuses to lock and
   routes through App Lock setup instead, so a chat can never be created in an
   unopenable state.
