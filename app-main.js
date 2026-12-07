@@ -684,7 +684,7 @@ auth.onAuthStateChanged(async (user) => {
   loadLatestMsgState();
   loadDeletedChats();
   loadCachedConnections();
-  notifyNativeUser(user.uid);
+  notifyNativeUser(user.uid).catch(() => {});
   // FCM init must NOT block the dashboard. On the very first sign-in the OS
   // notification-permission prompt is raised from inside initFCM and the user
   // can leave it open for a long time. Because this used to be awaited,
@@ -1323,17 +1323,16 @@ const vapidKey = "BGD7zwejdkH_EnGAfFgi872tkBWDM8-k0It7Px7QzitJ_abkqyK8d1ZEfQFslG
 // In the Android WebView shell the app is wrapped by MainActivity, which exposes
 // window.NexaAndroid. We tell it the signed-in uid so it can register the native
 // FCM token against users/{uid} (same backend /api/save-token the web uses).
-function notifyNativeUser(uid) {
+async function notifyNativeUser(uid) {
+  // Send the ID token BEFORE the uid: setUser() makes the shell register the
+  // FCM token straight away, and /api/save-token rejects an unauthenticated
+  // registration, so the other order would waste the first attempt.
+  await pushNativeIdToken();
   try {
     if (window.NexaAndroid && typeof window.NexaAndroid.setUser === 'function') {
       window.NexaAndroid.setUser(uid, (document.getElementById('myName')?.textContent || '').trim());
     }
   } catch (e) {}
-  // Hand the shell a fresh ID token so its /api/save-token call can prove it is
-  // acting for this account. Without it the native registration is
-  // unauthenticated, which let anyone attach their own device to someone
-  // else's account and receive that person's notification previews.
-  pushNativeIdToken();
 }
 
 let _nexaNativeTokenTimer = null;
