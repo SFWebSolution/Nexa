@@ -1,0 +1,58 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 0b2ec91..c9e589d 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -18,8 +18,8 @@ android {
+         applicationId "com.nexa.messenger"
+         minSdk 23
+         targetSdk 34
+-        versionCode 6
+-        versionName "1.5.0"
++        versionCode 7
++        versionName "1.5.1"
+     }
+ 
+     // A FIXED signing key committed to the repo. CI builds otherwise use a
+diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
+index aa07d16..27e24b7 100644
+--- a/app/src/main/java/com/nexa/messenger/MainActivity.java
++++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
+@@ -69,6 +69,7 @@ public class MainActivity extends AppCompatActivity {
+     private static final String PREFS = "nexa_prefs";
+     private static final String KEY_UID = "uid";
+     private static final String KEY_FCM_TOKEN = "fcm_token";
++    private static final String KEY_ID_TOKEN = "id_token";
+     private static final int PERMISSION_REQUEST_CODE = 1001;
+     // Direct download of the latest signed build. Same keystore every build, so
+     // a new version installs OVER the old one - the user never uninstalls.
+@@ -416,6 +417,17 @@ public class MainActivity extends AppCompatActivity {
+             registerFcmToken();
+         }
+ 
++        // The web app hands us a Firebase ID token so /api/save-token can prove
++        // this device is registering for the account it claims. Without it the
++        // registration was unauthenticated, which let anyone attach their own
++        // device to a victim's account and receive that person's pushes.
++        @JavascriptInterface
++        public void setIdToken(String token) {
++            if (token == null || token.trim().isEmpty()) return;
++            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_ID_TOKEN, token).apply();
++            registerFcmToken();
++        }
++
+         // Hand the pending notification deep link to the web app exactly once.
+         // Returns "" (empty string) when there is nothing to open, which is
+         // unambiguous across the JS bridge.
+@@ -632,6 +644,12 @@ public class MainActivity extends AppCompatActivity {
+                 conn.setReadTimeout(15000);
+                 conn.setDoOutput(true);
+                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
++                // Prove we are registering for our own account. The backend
++                // rejects a uid that does not match this token's uid.
++                String idToken = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_ID_TOKEN, null);
++                if (idToken != null && !idToken.isEmpty()) {
++                    conn.setRequestProperty("Authorization", "Bearer " + idToken);
++                }
+                 JSONObject body = new JSONObject();
+                 body.put("uid", uid);
+                 body.put("token", token);
