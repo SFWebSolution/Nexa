@@ -1884,6 +1884,17 @@ tbody tr .actions { cursor: default; }
         >
       </div>
       <div class="form-group">
+        <label class="form-label">Password</label>
+        <input
+          id="passwordInput"
+          type="password"
+          class="form-input"
+          placeholder="Admin account password"
+          required
+          autocomplete="current-password"
+        >
+      </div>
+      <div class="form-group">
         <label class="form-label">Admin Secret</label>
         <input
           id="secretInput"
@@ -2195,27 +2206,35 @@ const ADMIN_API_BASE = window.location.hostname === "localhost" || window.locati
 // only in memory for the session. The backend's copy stays in an env var.
 let ADMIN_SECRET = sessionStorage.getItem("nexa_admin_secret") || "";
 
-function adminFetch(path, body) {
+// The admin's Firebase ID token. The backend verifies it and checks the
+// identity against its own allowlist (ADMIN_UIDS, else ADMIN_EMAIL), so the
+// shared secret is a second lock rather than the only one: a leaked secret
+// alone no longer reaches ban/delete.
+async function adminAuthHeader() {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Not signed in — please log in again.");
+  const token = await user.getIdToken();
+  return { Authorization: "Bearer " + token, "X-Admin-Secret": ADMIN_SECRET };
+}
+
+async function adminFetch(path, body) {
   if (!ADMIN_SECRET) {
     return Promise.reject(new Error("Admin secret not set — please log in again."));
   }
+  const headers = await adminAuthHeader();
   return fetch(ADMIN_API_BASE + path, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Admin-Secret": ADMIN_SECRET
-    },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body)
   });
 }
 
-function adminFetchGet(path) {
+async function adminFetchGet(path) {
   if (!ADMIN_SECRET) {
     return Promise.reject(new Error("Admin secret not set — please log in again."));
   }
-  return fetch(ADMIN_API_BASE + path, {
-    headers: { "X-Admin-Secret": ADMIN_SECRET }
-  });
+  const headers = await adminAuthHeader();
+  return fetch(ADMIN_API_BASE + path, { headers });
 }
 
 let users = [];
@@ -2242,6 +2261,15 @@ auth.onAuthStateChanged(user => {
   // handleLogin() runs its own sign-in flow; don't double-init or mislabel it.
   if (adminManualLogin) return;
   if (!user || isDashboardInitialized) return;
+  // A restored session must be the ADMIN account. Any other Firebase user who
+  // happened to sign in on this browser (a normal Nexa account) must never see
+  // the panel, even if a stale secret is still in sessionStorage.
+  const email = String(user.email || "").toLowerCase();
+  if (email !== ADMIN_EMAIL.toLowerCase()) {
+    auth.signOut();
+    log("That account is not an admin.", "warning");
+    return;
+  }
   if (!ADMIN_SECRET) {
     auth.signOut();
     log("Admin session restored but the secret expired — please log in again.", "warning");
@@ -2260,11 +2288,16 @@ auth.onAuthStateChanged(user => {
 function handleLogin(e) {
   e.preventDefault();
   const email = document.getElementById("emailInput").value.trim();
+  const password = document.getElementById("passwordInput").value;
   const secret = document.getElementById("secretInput").value.trim();
   const btn = document.getElementById("loginBtn");
 
   if (email !== ADMIN_EMAIL) {
     alert("❌ Access Denied - Invalid admin email");
+    return;
+  }
+  if (!password) {
+    alert("❌ Enter the admin account password");
     return;
   }
   if (!secret) {
@@ -2281,7 +2314,11 @@ function handleLogin(e) {
   btn.disabled = true;
   btn.textContent = "Signing in...";
 
-  auth.signInAnonymously().then(() => {
+  // Sign in as the REAL admin account. Anonymous sign-in used to be enough,
+  // but the rules now refuse every anonymous token (anyone could mint one from
+  // the public web API key), so the panel needs an identity Google will vouch
+  // for. The password never leaves Firebase's own auth endpoint.
+  auth.signInWithEmailAndPassword(email, password).then(() => {
     currentUser = auth.currentUser;
     document.getElementById("loginContainer").classList.add("hidden");
     document.getElementById("dashboard").classList.remove("hidden");

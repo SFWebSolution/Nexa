@@ -998,6 +998,50 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   Counter resets on reaching the bottom, on button click, and on chat switch.
 
 ## Security hardening (do NOT regress)
+- **`isRealUser()` — NOT `isSignedIn()` — gates every rule.** Firebase anonymous
+  sign-in is ENABLED on project `mel-odix` and the web API key is public, so
+  anyone can mint a throwaway anonymous token in one request. The rules used
+  `allow read: if isSignedIn()`, which made that token a full member: it could
+  read `users` (every email address), `groups`, `channels`, `presence` and
+  `status`. The predicate is now
+  `request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous'`
+  (`sign_in_provider` is asserted by Google and cannot be client-set), applied
+  at all 90 call sites; `isOwner`/`isParty`/`isGroupAdmin`/`isGroupMember`/
+  `isChannelAdmin`/`isMember`/`isCallParty` all build on it. Emulator-verified:
+  anon is refused everywhere, real users are unaffected. Do NOT reintroduce a
+  bare `request.auth != null` read rule — that re-opens the whole database.
+  The anon sign-in provider should ALSO be disabled in the Firebase console
+  (Authentication → Sign-in method) as defence in depth; nothing in the app
+  needs it any more (admin.html was the only user and now signs in for real).
+- **`admin.html` signs in with `signInWithEmailAndPassword`, not
+  `signInAnonymously`.** The panel needs an identity Google vouches for, so the
+  login form takes the admin email + **password** + the admin secret. The
+  restored-session path (`auth.onAuthStateChanged`) also asserts the restored
+  user's email is `ADMIN_EMAIL` before revealing the dashboard — otherwise any
+  normal Nexa account signed in on that browser plus a stale secret would open
+  the panel.
+- **Admin API is double-locked.** `server.js` `requireAdminSecret` now requires
+  (a) `X-Admin-Secret` compared with `crypto.timingSafeEqual` over SHA-256
+  digests (the old `!==` leaked the secret's prefix through response timing) and
+  (b) a `Bearer` Firebase ID token whose identity is on the allowlist
+  (`ADMIN_UIDS`, else `ADMIN_EMAIL`, which defaults to the admin account). A
+  stolen secret alone no longer reaches ban/delete. `rateLimitAdmin` (30/min/IP)
+  throttles the brute-force oracle. `adminFetch`/`adminFetchGet` in admin.html
+  attach both headers. Do NOT drop the Bearer requirement — the secret alone was
+  a permanent universal key with no identity behind it.
+- **`/api/save-token` is authenticated (was the last unauthenticated write).**
+  The legacy native shim let anyone POST their own FCM token for a victim's uid
+  and receive that person's notification previews. The web path already sent a
+  Bearer token; the Android shell now receives one via
+  `NexaAndroid.setIdToken(...)` (fed by `pushNativeIdToken()` in app-main.js,
+  refreshed every 45 min) and forwards it. `ALLOW_LEGACY_NATIVE_TOKEN` is now
+  **closed by default** (`=== "true"`, was `!== "false"`). Devices on an APK
+  older than the setIdToken build stop registering until they update — already
+  registered tokens keep working, since sends read `fcmTokens` from the user doc.
+- **Backend sends baseline security headers** (`X-Content-Type-Options`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS) on every
+  response.
+
 - **`safeMediaUrl(url)`** (dashboard.html, next to `escapeHtml`): every URL from
   Firestore/APIs that gets interpolated into HTML markup (`src="…"`,
   `style url("…")`, inline `onclick`) MUST go through it. It allows only

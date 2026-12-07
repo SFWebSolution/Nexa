@@ -689,10 +689,10 @@ console.log("\n8) group/channel instant-open message cache");
     /affectedKeys\(\)\.hasOnly\(\['likes'\]\)/.test(rules));
   ok("rules add the comment_likes subcollection (owner-only create/delete)",
     /match \/comment_likes\/\{likeId\}/.test(rules)
-    && /allow create: if isSignedIn\(\)\s*\r?\n\s*&& request\.resource\.data\.uid == request\.auth\.uid;/.test(rules)
-    && /allow delete: if isSignedIn\(\)\s*\r?\n\s*&& resource\.data\.uid == request\.auth\.uid;/.test(rules));
+    && /allow create: if isRealUser\(\)\s*\r?\n\s*&& request\.resource\.data\.uid == request\.auth\.uid;/.test(rules)
+    && /allow delete: if isRealUser\(\)\s*\r?\n\s*&& resource\.data\.uid == request\.auth\.uid;/.test(rules));
   ok("comment_likes delete rule uses resource.data (request.resource is null on delete)",
-    !/allow create, delete: if isSignedIn\(\)\s*\r?\n\s*&& request\.resource\.data\.uid/.test(rules));
+    !/allow create, delete: if isRealUser\(\)\s*\r?\n\s*&& request\.resource\.data\.uid/.test(rules));
 }
 
 // ── Header bell + profile button ───────────────────────────────────────────
@@ -746,7 +746,7 @@ console.log("\n8) group/channel instant-open message cache");
   ok("rules add the reports collection", /match \/reports\/\{reportId\}/.test(rules));
   ok("reports are NOT readable from the browser", /match \/reports\/\{reportId\} \{\s*allow read: if false;/.test(rules));
   ok("reports create is owner-only + validated",
-    /allow create: if isSignedIn\(\)[\s\S]{0,400}request\.resource\.data\.uid == request\.auth\.uid/.test(rules)
+    /allow create: if isRealUser\(\)[\s\S]{0,400}request\.resource\.data\.uid == request\.auth\.uid/.test(rules)
     && /request\.resource\.data\.text\.size\(\) <= 2000/.test(rules));
   ok("reports update/delete denied", /allow update, delete: if false;/.test(rules));
 
@@ -845,7 +845,7 @@ console.log("\n8) group/channel instant-open message cache");
 
   ok("video like mirrors into liked_videos", /liked_videos'\).doc\(id\)/.test(vids) && /mirror\.set\(/.test(vids) && /mirror\.delete\(\)/.test(vids));
   ok("video save mirrors into saved_videos", /saved_videos'\)\.doc\(id\)/.test(vids) && /state\.savedMine\[id\]/.test(vids) && /function ensureSavedState\(/.test(vids));
-  ok("videos has a per-user shares marker rule (once per user)", /match \/shares\/\{uid\}/.test(rules) && /allow create, delete: if isSignedIn\(\) && request\.auth\.uid == uid/.test(rules));
+  ok("videos has a per-user shares marker rule (once per user)", /match \/shares\/\{uid\}/.test(rules) && /allow create, delete: if isRealUser\(\) && request\.auth\.uid == uid/.test(rules));
   ok("a share is claimed once per user before counting", /function claimShare\(id\)/.test(vids) && /collection\('shares'\)\.doc\(myUid\(\)\)/.test(vids) && /if \(did\) bumpShare\(id\)/.test(vids));
   ok("deleting a video purges the shares subcollection", /purgeSub\(ref, 'shares'\)/.test(vids));
   ok("video author is a profile tap target", /nv-author-tap"[^>]*nexaProfileOpen/.test(vids));

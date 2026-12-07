@@ -4,19 +4,29 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn() {
-      return request.auth != null;
+    // Anonymous sign-in is enabled on this project (admin.html used it), and
+    // ANYONE can mint a throwaway anonymous account from the public web API key
+    // without an email, password or invitation. Treating such a token as
+    // "signed in" therefore meant treating the whole internet as a member:
+    // every broad read rule below was world-readable, including
+    // the users collection (email addresses) and every group/channel.
+    //
+    // `sign_in_provider` is asserted by Google and cannot be set by the client,
+    // so it is the reliable way to tell a real account from a throwaway one.
+    function isRealUser() {
+      return request.auth != null
+          && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
     function isOwner(uid) {
-      return isSignedIn() && request.auth.uid == uid;
+      return isRealUser() && request.auth.uid == uid;
     }
 
     // ── User profiles ──
     // Owner-only edits, EXCEPT a new signup may credit the referrer's
     // referralCount/referrals (invite system) — nothing else cross-user.
     match /users/{uid} {
-      allow read: if isSignedIn();
+      allow read: if isRealUser();
       allow create: if isOwner(uid);
       // Owner edits anything. A non-owner has exactly two narrow exceptions, and
       // each is bound to a SANE DELTA — field-name-only checks let a caller set
@@ -28,7 +38,7 @@ service cloud.firestore {
       //    by exactly +1.
       allow update: if isOwner(uid)
         // 1a. Referral credit on an inviter whose doc has no referredUsers yet.
-        || (isSignedIn()
+        || (isRealUser()
             && request.resource.data.diff(resource.data)
                  .affectedKeys().hasOnly(['referralCount', 'referredUsers', 'referralBonusPoints'])
             && request.resource.data.referralCount == resource.data.referralCount + 1
@@ -36,14 +46,14 @@ service cloud.firestore {
             && !('referredUsers' in resource.data))
         // 1b. Same, once the inviter already has a referredUsers list: it may
         //     only grow by exactly one entry.
-        || (isSignedIn()
+        || (isRealUser()
             && request.resource.data.diff(resource.data)
                  .affectedKeys().hasOnly(['referralCount', 'referredUsers', 'referralBonusPoints'])
             && request.resource.data.referralCount == resource.data.referralCount + 1
             && 'referredUsers' in resource.data
             && request.resource.data.referredUsers.size() == resource.data.referredUsers.size() + 1)
         // 2a. First follow-counter write on a doc that has no followCounts yet.
-        || (isSignedIn()
+        || (isRealUser()
             && request.resource.data.diff(resource.data)
                  .affectedKeys().hasOnly(['followCounts'])
             && !('followCounts' in resource.data)
@@ -60,7 +70,7 @@ service cloud.firestore {
         // 2b. Follow counters are denormalised onto the target's profile so the
         //     stats cost ZERO reads. A non-owner may move `followers` by exactly
         //     one, and only ever bump `following` on their OWN doc.
-        || (isSignedIn()
+        || (isRealUser()
             && request.resource.data.diff(resource.data)
                  .affectedKeys().hasOnly(['followCounts'])
             && 'followCounts' in resource.data
@@ -84,7 +94,7 @@ service cloud.firestore {
       // (owner), readable by anyone signed in so a profile's "Liked" grid can
       // be rendered without a costly collection-group query over `likes`.
       match /liked_videos/{videoId} {
-        allow read: if isSignedIn();
+        allow read: if isRealUser();
         allow write: if isOwner(uid);
       }
       // Per-user mirror of the videos this user SAVED (the bookmark action).
@@ -92,7 +102,7 @@ service cloud.firestore {
       // readable by anyone signed in so a profile's "Saved" grid renders from
       // a small per-user subcollection with no collection-group query.
       match /saved_videos/{videoId} {
-        allow read: if isSignedIn();
+        allow read: if isRealUser();
         allow write: if isOwner(uid);
       }
     }
@@ -101,38 +111,38 @@ service cloud.firestore {
     // One doc per (follower → following) pair. Public accounts auto-accept;
     // protected accounts start `pending` and the target may flip status.
     match /follows/{followId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if isRealUser();
+      allow create: if isRealUser()
         && request.resource.data.follower == request.auth.uid
         && request.resource.data.following is string
         && request.resource.data.following != request.auth.uid
         && request.resource.data.status in ['pending', 'accepted'];
       // Only the TARGET accepts / rejects. The follower used to be able to
       // rewrite their own follow's status at will.
-      allow update: if isSignedIn()
+      allow update: if isRealUser()
         && request.auth.uid == resource.data.following
         && request.resource.data.follower == resource.data.follower
         && request.resource.data.following == resource.data.following
         && request.resource.data.diff(resource.data)
             .affectedKeys().hasOnly(['status', 'updatedAt']);
-      allow delete: if isSignedIn()
+      allow delete: if isRealUser()
         && (request.auth.uid == resource.data.follower || request.auth.uid == resource.data.following);
     }
 
     // ── Presence ──
     match /presence/{uid} {
-      allow read: if isSignedIn();
+      allow read: if isRealUser();
       allow create, update, delete: if isOwner(uid);
     }
 
     // ── Direct messages & call log ──
     match /chats/{msgId} {
       function isParty(data) {
-        return isSignedIn()
+        return isRealUser()
           && (request.auth.uid == data.from || request.auth.uid == data.to);
       }
       allow read: if resource.data == null || isParty(resource.data);
-      allow create: if isSignedIn()
+      allow create: if isRealUser()
                     && request.resource.data.from == request.auth.uid
                     && request.resource.data.to is string
                     && request.resource.data.to.size() > 0
@@ -143,7 +153,7 @@ service cloud.firestore {
                         || request.resource.data.type != 'invite'
                         || (request.resource.data.type == 'invite'
                             && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.allowInvites == true));
-      allow update: if isSignedIn() && (
+      allow update: if isRealUser() && (
         (request.auth.uid == resource.data.to
          && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['read', 'readAt', 'status', 'react', 'reactions', 'viewOnceOpened', 'pollOptions']))
@@ -165,28 +175,28 @@ service cloud.firestore {
     // ── 1:1 calls ──
     match /calls/{callId} {
       function isCallParty(data) {
-        return isSignedIn()
+        return isRealUser()
           && (request.auth.uid == data.from || request.auth.uid == data.to);
       }
       allow read: if resource.data == null || isCallParty(resource.data);
-      allow create: if isSignedIn()
+      allow create: if isRealUser()
                     && request.resource.data.from == request.auth.uid
                     && request.resource.data.to is string;
       allow update: if isCallParty(resource.data);
-      allow delete: if isSignedIn() && request.auth.uid == resource.data.from;
+      allow delete: if isRealUser() && request.auth.uid == resource.data.from;
     }
 
     // ── Voice rooms ──
     match /voice_rooms/{roomId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if isRealUser();
+      allow create: if isRealUser()
                     && request.resource.data.hostId == request.auth.uid;
       // The host may change anything (but never hand the room to someone else).
       // Anyone else may ONLY append their own uid to invitedUids — the
       // self-service grant an invited user needs. Previously ANY signed-in user
       // could rewrite any room: change the title, hijack hostId, or add
       // arbitrary uids to invitedUids to bypass the invite-only gate.
-      allow update: if isSignedIn() && (
+      allow update: if isRealUser() && (
         // The host owns every field except the host id itself.
         (request.auth.uid == resource.data.hostId
          && request.resource.data.hostId == resource.data.hostId)
@@ -198,21 +208,21 @@ service cloud.firestore {
             && request.resource.data.invitedUids
                  == resource.data.invitedUids.concat([request.auth.uid]))
       );
-      allow delete: if isSignedIn() && resource.data.hostId == request.auth.uid;
+      allow delete: if isRealUser() && resource.data.hostId == request.auth.uid;
 
       match /participants/{uid} {
-        allow read: if isSignedIn();
+        allow read: if isRealUser();
         allow create, update: if isOwner(uid);
         allow delete: if isOwner(uid)
-          || (isSignedIn()
+          || (isRealUser()
               && get(/databases/$(database)/documents/voice_rooms/$(roomId)).data.hostId == request.auth.uid);
       }
 
       match /messages/{messageId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn()
+        allow read: if isRealUser();
+        allow create: if isRealUser()
                       && request.resource.data.uid == request.auth.uid;
-        allow delete: if isSignedIn()
+        allow delete: if isRealUser()
                       && resource.data.uid == request.auth.uid;
         allow update: if false;
       }
@@ -220,15 +230,15 @@ service cloud.firestore {
 
     // ── Voice room invites ──
     match /voice_invites/{uid} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn()
+      allow read: if isRealUser();
+      allow create, update: if isRealUser()
         && uid != request.auth.uid
         && request.resource.data.inviter.id == request.auth.uid
         // The invite must be FOR the doc's owner — otherwise a caller could
         // write an invite to uid A that claims to target B.
         && request.resource.data.targetUserId == uid
         && request.resource.data.keys().hasAll(['room', 'targetUserId', 'inviter']);
-      allow delete: if isSignedIn() && uid == request.auth.uid;
+      allow delete: if isRealUser() && uid == request.auth.uid;
     }
 
     // ── Stories / status ──
@@ -237,19 +247,19 @@ service cloud.firestore {
           || (data.createdAt is int && request.time.toMillis() > data.createdAt + 86400000);
     }
     match /status/{statusId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if isRealUser();
+      allow create: if isRealUser()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.createdAt is int
         && (!('expireAt' in request.resource.data)
             || (request.resource.data.expireAt is timestamp
                 && request.resource.data.expireAt > request.time));
-      allow update: if isSignedIn() && (
+      allow update: if isRealUser() && (
         resource.data.uid == request.auth.uid
         || request.resource.data.diff(resource.data)
              .affectedKeys().hasOnly(['views','likes','reshares'])
       );
-      allow delete: if isSignedIn() && (
+      allow delete: if isRealUser() && (
         resource.data.uid == request.auth.uid || storyExpired(resource.data)
       );
     }
@@ -261,7 +271,7 @@ service cloud.firestore {
     // Auto-connect migration writes already-"accepted" docs.
     match /connections/{connId} {
       function isMember() {
-        return isSignedIn() && request.auth.uid in resource.data.members;
+        return isRealUser() && request.auth.uid in resource.data.members;
       }
       function validPair() {
         return request.resource.data.members is list
@@ -269,7 +279,7 @@ service cloud.firestore {
           && request.auth.uid in request.resource.data.members;
       }
       allow read: if isMember();
-      allow create: if isSignedIn()
+      allow create: if isRealUser()
                     && validPair()
                     && request.resource.data.from == request.auth.uid
                     && request.resource.data.to is string
@@ -296,7 +306,7 @@ service cloud.firestore {
     // admin backend reads them with the Admin SDK and its shared secret.
     match /reports/{reportId} {
       allow read: if false;
-      allow create: if isSignedIn()
+      allow create: if isRealUser()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
@@ -308,23 +318,23 @@ service cloud.firestore {
     }
 
     match /profile_notes/{uid} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn()
+      allow read: if isRealUser();
+      allow create, update: if isRealUser()
         && request.auth.uid == uid
         && request.resource.data.uid == uid
         && request.resource.data.text is string
         && request.resource.data.createdAt is int;
-      allow delete: if isSignedIn() && request.auth.uid == uid;
+      allow delete: if isRealUser() && request.auth.uid == uid;
     }
 
     // ── Disappearing settings ──
     match /disappearingSettings/{keyId} {
-      allow read, write: if isSignedIn() && request.auth.uid in keyId.split('_');
+      allow read, write: if isRealUser() && request.auth.uid in keyId.split('_');
     }
 
     // ── Typing ──
     match /typing/{uid} {
-      allow read: if isSignedIn();
+      allow read: if isRealUser();
       allow write: if isOwner(uid);
     }
 
@@ -333,7 +343,7 @@ service cloud.firestore {
     // by one doc per member in the `members` subcollection. `admins` is the
     // admin list; `ownerUid`/`createdBy` is the creator.
     //
-    // SECURITY: `allow update: if isSignedIn()` used to let ANY signed-in user
+    // SECURITY: `allow update: if isRealUser()` used to let ANY signed-in user
     // rewrite any group — rename it, empty memberUids, grant themselves admin,
     // or point ownerUid at themselves. Every write is now scoped to a group
     // admin, and a non-admin may only do the three things a normal member
@@ -343,7 +353,7 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/groups/$(groupId)).data;
       }
       function isGroupAdmin(data) {
-        return isSignedIn() && (
+        return isRealUser() && (
           request.auth.uid == data.ownerUid
           || request.auth.uid == data.createdBy
           || ('admins' in data && request.auth.uid in data.admins)
@@ -366,7 +376,7 @@ service cloud.firestore {
 
       // Current member (or the creator, whose doc may predate the mirror).
       function isGroupMember(data) {
-        return isSignedIn() && (
+        return isRealUser() && (
           ('memberUids' in data && request.auth.uid in data.memberUids)
           || request.auth.uid == data.ownerUid
           || request.auth.uid == data.createdBy
@@ -377,16 +387,16 @@ service cloud.firestore {
       // roster doc still proves membership, and it is what lets the message
       // rule below stay members-only without locking those people out.
       function hasMemberDoc() {
-        return isSignedIn() && exists(
+        return isRealUser() && exists(
           /databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)
         );
       }
 
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if isRealUser();
+      allow create: if isRealUser()
                     && request.resource.data.createdBy == request.auth.uid
                     && request.resource.data.ownerUid == request.auth.uid;
-      allow update: if isSignedIn() && (
+      allow update: if isRealUser() && (
         // 1. A group admin may change anything EXCEPT who owns the group.
         (isGroupAdmin(resource.data) && identityKept(request.resource.data))
         // 2. A member may only LEAVE: remove only themselves from memberUids
@@ -411,7 +421,7 @@ service cloud.firestore {
                  .hasOnly(['lastMessage', 'lastMessageTime', 'lastSenderName',
                            'lastMentionUids', 'updatedAt']))
       );
-      allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
+      allow delete: if isRealUser() && resource.data.createdBy == request.auth.uid;
 
       // Membership mirror. A user writes their OWN doc (join / role mirror);
       // a group admin may write anyone's (add member, promote, remove).
@@ -421,11 +431,11 @@ service cloud.firestore {
         // Your OWN roster doc is always readable: the client reads it to answer
         // "am I already in this group?" before joining, and to resolve the
         // joined-at cutoff. Denying that would break the invite/join flow.
-        allow read: if isSignedIn() && (
+        allow read: if isRealUser() && (
           request.auth.uid == uid
           || isGroupMember(groupData()) || hasMemberDoc() || isGroupAdmin(groupData())
         );
-        allow create, update, delete: if isSignedIn()
+        allow create, update, delete: if isRealUser()
           && (request.auth.uid == uid || isGroupAdmin(groupData()));
       }
 
@@ -435,17 +445,17 @@ service cloud.firestore {
         // private-group model (message text, media URLs, shared files).
         // `memberUids` lives on the parent doc, so a joiner is admitted by the
         // same write that adds them to the group.
-        allow read: if isSignedIn() && (isGroupMember(groupData()) || hasMemberDoc());
+        allow read: if isRealUser() && (isGroupMember(groupData()) || hasMemberDoc());
         // Membership gates WRITING too. Checking only `senderUid == auth.uid`
         // let any signed-in user inject messages into any group they could
         // name — spam and phishing links inside a trusted conversation.
-        allow create: if isSignedIn()
+        allow create: if isRealUser()
                       && (isGroupMember(groupData()) || hasMemberDoc())
                       && (request.resource.data.senderUid == request.auth.uid
                           || request.resource.data.senderUid == 'system');
         // Editing / deleting a group message is for its author and the group's
         // admins. It used to be open to every signed-in user.
-        allow update, delete: if isSignedIn() && (
+        allow update, delete: if isRealUser() && (
           resource.data.senderUid == request.auth.uid
           || request.auth.uid == resource.data.createdBy
           || isGroupAdmin(groupData())
@@ -456,23 +466,23 @@ service cloud.firestore {
     // ── Community Channels ──
     // Only the owner and admins may broadcast. Subscribers may only follow /
     // unfollow and bump the counters. `allow create/update/delete: if
-    // isSignedIn()` on `posts` let any user post into — or wipe — any channel's
+    // isRealUser()` on `posts` let any user post into — or wipe — any channel's
     // feed; that was the single worst hole in this file.
     match /channels/{channelId} {
       function channelData() {
         return get(/databases/$(database)/documents/channels/$(channelId)).data;
       }
       function isChannelAdmin(data) {
-        return isSignedIn() && (
+        return isRealUser() && (
           request.auth.uid == data.ownerUid
           || ('admins' in data && request.auth.uid in data.admins)
         );
       }
 
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if isRealUser();
+      allow create: if isRealUser()
                     && request.resource.data.ownerUid == request.auth.uid;
-      allow update: if isSignedIn() && (
+      allow update: if isRealUser() && (
         isChannelAdmin(resource.data)
         // Follow / unfollow: only the caller's own uid moves in/out of the
         // subscriber list, and the count moves by exactly one.
@@ -487,32 +497,32 @@ service cloud.firestore {
         // Broadcasting bumps the feed timestamp.
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastPostTime']))
       );
-      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow delete: if isRealUser() && resource.data.ownerUid == request.auth.uid;
 
       match /subscribers/{uid} {
-        allow read: if isSignedIn();
-        allow create, update, delete: if isSignedIn()
+        allow read: if isRealUser();
+        allow create, update, delete: if isRealUser()
           && (request.auth.uid == uid || isChannelAdmin(channelData()));
       }
 
       match /posts/{postId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn()
+        allow read: if isRealUser();
+        allow create: if isRealUser()
           && isChannelAdmin(channelData())
           && request.resource.data.authorUid == request.auth.uid;
-        allow update: if isSignedIn() && (
+        allow update: if isRealUser() && (
           isChannelAdmin(channelData())
           // A subscriber may react / view / comment-count, nothing else.
           || request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['reactions', 'viewsUids', 'viewsCount', 'commentsCount'])
         );
-        allow delete: if isSignedIn() && isChannelAdmin(channelData());
+        allow delete: if isRealUser() && isChannelAdmin(channelData());
 
         match /comments/{commentId} {
-          allow read: if isSignedIn();
-          allow create: if isSignedIn() && request.resource.data.authorUid == request.auth.uid;
-          allow update: if isSignedIn() && resource.data.authorUid == request.auth.uid;
-          allow delete: if isSignedIn() && (
+          allow read: if isRealUser();
+          allow create: if isRealUser() && request.resource.data.authorUid == request.auth.uid;
+          allow update: if isRealUser() && resource.data.authorUid == request.auth.uid;
+          allow delete: if isRealUser() && (
             resource.data.authorUid == request.auth.uid
             || isChannelAdmin(channelData())
           );
@@ -524,9 +534,9 @@ service cloud.firestore {
     // Each signed-in user keeps their OWN history doc. Only the owner can
     // read/create/update it, so no cross-user data is involved.
     match /notifHistory/{uid} {
-      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow read: if isRealUser() && request.auth.uid == uid;
       allow create, update, delete:
-          if isSignedIn() && request.auth.uid == uid;
+          if isRealUser() && request.auth.uid == uid;
     }
 
     // ── Videos (Moments → Videos) ──
@@ -537,13 +547,13 @@ service cloud.firestore {
     // pattern the `status` collection uses. A non-author's update that touches
     // any other field is denied.
     match /videos/{videoId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if isRealUser();
+      allow create: if isRealUser()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.createdAt is int
         && request.resource.data.videoUrl is string
         && request.resource.data.videoUrl.size() > 0;
-      allow update: if isSignedIn() && (
+      allow update: if isRealUser() && (
         resource.data.uid == request.auth.uid
         // A non-author may only nudge the counters, and each must stay a
         // non-negative int within one of its previous value — otherwise
@@ -566,12 +576,12 @@ service cloud.firestore {
             && request.resource.data.saves >= resource.data.saves - 1
             && request.resource.data.saves <= resource.data.saves + 1)
       );
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow delete: if isRealUser() && resource.data.uid == request.auth.uid;
 
       // Per-user like marker — no unbounded array on the parent doc.
       match /likes/{uid} {
-        allow read: if isSignedIn();
-        allow create, delete: if isSignedIn() && request.auth.uid == uid;
+        allow read: if isRealUser();
+        allow create, delete: if isRealUser() && request.auth.uid == uid;
         allow update: if false;
       }
 
@@ -579,8 +589,8 @@ service cloud.firestore {
       // so tapping Share again must not inflate `videos/{id}.shares`. Same
       // shape and rules as /likes: the sharer writes only their own marker.
       match /shares/{uid} {
-        allow read: if isSignedIn();
-        allow create, delete: if isSignedIn() && request.auth.uid == uid;
+        allow read: if isRealUser();
+        allow create, delete: if isRealUser() && request.auth.uid == uid;
         allow update: if false;
       }
 
@@ -589,13 +599,13 @@ service cloud.firestore {
       // everything else is author-only. The affectedKeys().hasOnly guard is what
       // stops a non-author rewriting the text.
       match /comments/{commentId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn()
+        allow read: if isRealUser();
+        allow create: if isRealUser()
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 1000;
-        allow update: if isSignedIn() && (
+        allow update: if isRealUser() && (
           resource.data.uid == request.auth.uid
           || (request.resource.data.diff(resource.data)
                .affectedKeys().hasOnly(['likes'])
@@ -603,7 +613,7 @@ service cloud.firestore {
               && request.resource.data.likes >= resource.data.likes - 1
               && request.resource.data.likes <= resource.data.likes + 1)
         );
-        allow delete: if isSignedIn()
+        allow delete: if isRealUser()
           && resource.data.uid == request.auth.uid;
       }
 
@@ -612,10 +622,10 @@ service cloud.firestore {
       // create/delete is owner-only so a like cannot be forged or removed for
       // someone else.
       match /comment_likes/{likeId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn()
+        allow read: if isRealUser();
+        allow create: if isRealUser()
           && request.resource.data.uid == request.auth.uid;
-        allow delete: if isSignedIn()
+        allow delete: if isRealUser()
           && resource.data.uid == request.auth.uid;
         allow update: if false;
       }

@@ -1329,6 +1329,26 @@ function notifyNativeUser(uid) {
       window.NexaAndroid.setUser(uid, (document.getElementById('myName')?.textContent || '').trim());
     }
   } catch (e) {}
+  // Hand the shell a fresh ID token so its /api/save-token call can prove it is
+  // acting for this account. Without it the native registration is
+  // unauthenticated, which let anyone attach their own device to someone
+  // else's account and receive that person's notification previews.
+  pushNativeIdToken();
+}
+
+let _nexaNativeTokenTimer = null;
+async function pushNativeIdToken() {
+  if (!isNexaNativeApp() || !window.NexaAndroid
+      || typeof window.NexaAndroid.setIdToken !== 'function') return;
+  try {
+    if (!auth || !auth.currentUser) return;
+    const token = await auth.currentUser.getIdToken();
+    if (token) window.NexaAndroid.setIdToken(token);
+    // ID tokens expire after an hour; refresh a little before so the shell is
+    // never left holding a stale one. Single timer, never stacked.
+    if (_nexaNativeTokenTimer) clearTimeout(_nexaNativeTokenTimer);
+    _nexaNativeTokenTimer = setTimeout(pushNativeIdToken, 45 * 60 * 1000);
+  } catch (e) {}
 }
 
 // Fire a test push to THIS account's registered devices. Lets the user verify

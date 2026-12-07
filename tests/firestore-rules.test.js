@@ -80,26 +80,34 @@ function evaluate(cond, ctx) {
   let src = cond.replace(/\/\/[^\n]*/g, " ").replace(/[ \t\n]+/g, " ");
 
   // Normalise helper calls into inline booleans.
+  const real = () => ctx.auth != null && !ctx.auth.anonymous;
   const helpers = {
     isSignedIn: () => ctx.auth != null,
-    isOwner: (uid) => ctx.auth != null && ctx.auth.uid === uid,
-    isGroupAdmin: (d) => ctx.auth != null && (
+    // Anonymous Firebase accounts are NOT real users: the rules refuse them so a
+    // throwaway anon token can't read the database. Test contexts set
+    // `auth.anonymous` to exercise that.
+    isRealUser: () => real(),
+    // Every helper in the rules starts with isRealUser(), so these stubs must
+    // too — otherwise a test using an anonymous context would be evaluated
+    // against a WEAKER predicate than the deployed rule and silently pass.
+    isOwner: (uid) => real() && ctx.auth.uid === uid,
+    isGroupAdmin: (d) => real() && (
       ctx.auth.uid === d.ownerUid ||
       ctx.auth.uid === d.createdBy ||
       (d.admins && d.admins.indexOf(ctx.auth.uid) > -1)
     ),
-    isGroupMember: (d) => ctx.auth != null && (
+    isGroupMember: (d) => real() && (
       (d.memberUids && d.memberUids.indexOf(ctx.auth.uid) > -1) ||
       ctx.auth.uid === d.ownerUid ||
       ctx.auth.uid === d.createdBy
     ),
-    isChannelAdmin: (d) => ctx.auth != null && (
+    isChannelAdmin: (d) => real() && (
       ctx.auth.uid === d.ownerUid ||
       (d.admins && d.admins.indexOf(ctx.auth.uid) > -1)
     ),
-    isMember: () => ctx.auth != null && (ctx.resource.members || []).indexOf(ctx.auth.uid) > -1,
-    isParty: (d) => ctx.auth != null && (ctx.auth.uid === d.from || ctx.auth.uid === d.to),
-    isCallParty: (d) => ctx.auth != null && (ctx.auth.uid === d.from || ctx.auth.uid === d.to),
+    isMember: () => real() && (ctx.resource.members || []).indexOf(ctx.auth.uid) > -1,
+    isParty: (d) => real() && (ctx.auth.uid === d.from || ctx.auth.uid === d.to),
+    isCallParty: (d) => real() && (ctx.auth.uid === d.from || ctx.auth.uid === d.to),
     validPair: () => true,
     // `exists(/databases/$(database)/documents/groups/$(groupId)/members/$(uid))`
     // is Firestore path syntax, not JS. The harness models it as "does this
@@ -217,6 +225,7 @@ function evaluate(cond, ctx) {
     uid: ctx.docId,
     // Rule-language helpers, bound to this context.
     isSignedIn: helpers.isSignedIn,
+    isRealUser: helpers.isRealUser,
     isGroupAdmin: helpers.isGroupAdmin,
     isGroupMember: helpers.isGroupMember,
     isChannelAdmin: helpers.isChannelAdmin,
@@ -763,6 +772,45 @@ console.log("\n── no collection is wide open ──");
   const unexpected = openers.filter((o) => !allowed.some((a) => o.startsWith(a.replace("match /", "").replace("/", ""))));
   ok("no unexpected `allow ... if isSignedIn();` blanket grants", unexpected.length === 0);
   if (unexpected.length) console.log("    unexpected: " + unexpected.join(", "));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ANONYMOUS ACCOUNTS — the hole that mattered most.
+// Firebase anonymous sign-in is ENABLED on this project, and the web API key is
+// public, so ANY visitor could mint a token in one request. With the old
+// `isSignedIn()` predicate that token read the whole database, including every
+// user's email. These assertions pin the fix.
+console.log("\n── anonymous accounts are not real users ──");
+{
+  const anon = { auth: { uid: "anon123", anonymous: true } };
+  const real = as("u1");
+
+  ok("an anon token cannot read a user profile",
+    !allows("users", "read", { ...anon, docId: "victim" }));
+  ok("an anon token cannot read the user directory",
+    !allows("users", "read", { ...anon, docId: "anyone" }));
+  ok("an anon token cannot read presence",
+    !allows("presence", "read", { ...anon, docId: "victim" }));
+  ok("an anon token cannot read stories",
+    !allows("status", "read", { ...anon, docId: "s1" }));
+  ok("an anon token cannot read a group",
+    !allows("groups", "read", { ...anon, docId: "g1" }));
+  ok("an anon token cannot read a channel",
+    !allows("channels", "read", { ...anon, docId: "c1" }));
+  ok("an anon token cannot write presence",
+    !allows("presence", "create", { ...anon, docId: "anon123", before: null, after: { lastSeen: 1 } }));
+  ok("an anon token cannot create a report",
+    !allows("reports", "create", {
+      ...anon, docId: "r1", before: null,
+      after: { uid: "anon123", text: "spam", category: "x", createdAt: 1, status: "open" },
+    }));
+
+  // ...and the same calls from a REAL account still work, so the fix is a gate
+  // on anonymous tokens, not a blanket lockout.
+  ok("a real user can still read their own profile",
+    allows("users", "read", { ...real, docId: "u1" }));
+  ok("a real user can still write their own presence",
+    allows("presence", "create", { ...real, docId: "u1", before: null, after: { lastSeen: 1 } }));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
