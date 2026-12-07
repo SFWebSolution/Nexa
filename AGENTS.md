@@ -273,6 +273,39 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - **Channel:** `loadChannelPosts` resets `window._nexaChannelPostsCache = null` and sets `_nexaChannelPostsChannelId`, THEN paints the cached posts (or the placeholder), then subscribes. `renderChannelPostsList` writes the cache / clears on empty. Do NOT seed `_nexaChannelPostsCache` from the localStorage paint — the reactions-only fast path compares the first snapshot against it and would short-circuit the real render (the "2nd open shows nothing" bug).
 - The live snapshots are authoritative: they replace the painted list wholesale and dedupe by id, so a slightly stale cache is harmless — it only removes the loading flash. Do NOT make the cache the source of truth or skip the listener when a cache exists.
 
+## Admin first-run account creation + password recovery (do NOT regress)
+- **The admin panel now offers to CREATE its own account.** Opening `admin.html`
+  calls `checkAdminAccountSetup()`, which asks
+  `GET /api/admin/account-status`; if the account is missing it shows
+  `#setupPanel` (create form) instead of `#loginForm`. Once the account exists
+  the setup form never appears again.
+- **Creation is server-side and one-shot.** `POST /api/admin/create-account`
+  (`nexa-backend/server.js`) uses the Admin SDK to `createUser` for
+  `ADMIN_EMAIL` only. The browser CANNOT do this: client-side signup of a new
+  email needs Email/Password open to public sign-up, which would let anyone mint
+  accounts on this project, and the Admin SDK key must never ship to a browser.
+  It requires `ADMIN_SECRET` (same bar as edit/ban/delete) and returns 409 once
+  the account exists — so it can never reset a password or take over an
+  existing install. It is the ONLY admin route without a Bearer check, by
+  necessity (the caller has no account yet); keep it limited to creation.
+- **A backend outage must fall back to the LOGIN form, never the create form.**
+  `checkAdminAccountSetup()` only shows setup on an explicit
+  `{exists:false}` response. A thrown fetch, a 500, or an unparseable body all
+  land on the login form. Flipping this to "assume missing" would invite a
+  stranger to claim the admin identity whenever the backend hiccups.
+- **Password recovery exists because the account may already exist.**
+  `neuro_stack@outlook.com` is already a Firebase Auth user on `mel-odix`
+  (confirmed via the Admin SDK: `getUserByEmail` resolves), so the one-shot
+  bootstrap refuses and the operator may still not know the password. The login
+  form has a "Forgot password?" link → `handleForgotPassword()` →
+  `auth.sendPasswordResetEmail(ADMIN_EMAIL)` (client SDK, no backend, no
+  secret). Verified live against the project with `accounts:sendOobCode`.
+- Tests: `tests/admin-first-run.test.js` (30) runs the REAL functions in a vm
+  with a stubbed DOM/fetch — setup-vs-login branching, the outage fallback, all
+  validation, the 409 refusal (no sign-in, no secret stored), and recovery. The
+  outage-fallback and one-shot assertions were both verified to fail when the
+  guard is removed.
+
 ## Admin backend (`server/admin-api.js`)
 - The hardened Firestore rules forbid browser-side edit/ban/delete of OTHER users' `users` docs (update is owner-only, delete is `if false`). `admin.html` therefore routes Edit/Ban/Delete through an Express backend using the Firebase Admin SDK: `POST /api/admin/edit-user`, `/api/admin/ban-user`, `/api/admin/delete-user`.
 - **Champions/Top-20 message counts come from the backend, NOT the browser.** `admin.html` signs in ANONYMOUSLY, so the `chats` read rule (`from == auth.uid || to == auth.uid`) denies reading other people's messages — a client-side scan can never count them. The old client scan was also removed for cost. So `GET /api/admin/weekly-activity?weekStart=<ms>` (Admin SDK, X-Admin-Secret) scans `chats` + `status` and returns `{messages, stories, totals}` per uid; `loadWeeklyActivity()` (admin.html) fetches it into `cachedMsgScores`/`cachedStoryScores` before `renderChampions()`. Pure `aggregateWeeklyActivity(chatDocs, statusDocs, weekStart)` (unit-tested) does the counting; `tsMs` tolerates number/Timestamp/string `createdAt`. If the endpoint 404s (not deployed to nexa-backend), the fetch is caught and the list degrades to stories + referrals only. `renderChampions()` ranks ALL users (no `activity > 0` hard filter — that made the list look empty before) by `msgs + stories + referrals`, top 20. `reloadWeeklyStats()` awaits `reloadAnalytics()` so Refresh pulls fresh numbers. **Deploy the backend `server/admin-api.js` to nexa-backend for message counts to appear.**

@@ -1861,6 +1861,13 @@ tbody tr .actions { cursor: default; }
   .report-soon-icon { font-size: 34px; line-height: 1; margin-bottom: 10px; }
   .report-soon-title { font-size: 16px; font-weight: 800; color: var(--text-0, #fff); margin-bottom: 6px; }
   .report-soon-text { font-size: 13px; line-height: 1.55; color: var(--text-3, #8892a6); max-width: 460px; margin: 0 auto; }
+  .setup-intro { font-size: 13px; line-height: 1.6; color: var(--text-2, #aab3c5); margin-bottom: 18px; text-align: center; }
+  .setup-hint { font-size: 11.5px; line-height: 1.5; color: var(--text-3, #8892a6); margin-top: 6px; }
+  .setup-error { font-size: 12.5px; line-height: 1.5; color: #ff6b6b; min-height: 18px; margin: 4px 0 10px; }
+  .setup-error:empty { display: none; }
+  .login-forgot { text-align: center; margin-top: 14px; font-size: 12.5px; }
+  .login-forgot a { color: var(--accent, #4d9fff); text-decoration: none; }
+  .login-forgot a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -1872,7 +1879,41 @@ tbody tr .actions { cursor: default; }
       <div class="login-title">🔐 Nexa Admin</div>
       <div class="login-subtitle">Access Control Panel</div>
     </div>
-    <form class="login-form" onsubmit="handleLogin(event)">
+    <!-- FIRST-RUN SETUP. Shown instead of the login form while the admin
+         account does not exist yet, so a fresh install has a way in. Hidden
+         permanently once the account exists (the backend refuses a second
+         create, so this is a one-time step, not a reset path). -->
+    <div id="setupPanel" class="setup-panel" style="display:none;">
+      <div class="setup-intro">
+        No admin account exists yet. Create it now — this can only be done once.
+      </div>
+      <form class="login-form" onsubmit="handleCreateAdminAccount(event)">
+        <div class="form-group">
+          <label class="form-label">Admin Email</label>
+          <input id="setupEmail" type="email" class="form-input" readonly>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Choose a Password</label>
+          <input id="setupPassword" type="password" class="form-input"
+                 placeholder="At least 8 characters" minlength="8" required autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Confirm Password</label>
+          <input id="setupPassword2" type="password" class="form-input"
+                 placeholder="Repeat the password" minlength="8" required autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Admin Secret</label>
+          <input id="setupSecret" type="password" class="form-input"
+                 placeholder="The server's ADMIN_SECRET" required autocomplete="off">
+          <div class="setup-hint">The secret is set on the backend as an environment variable. It proves you own this deployment.</div>
+        </div>
+        <div class="setup-error" id="setupError"></div>
+        <button type="submit" class="login-btn" id="setupBtn">Create admin account</button>
+      </form>
+    </div>
+
+    <form class="login-form" id="loginForm" onsubmit="handleLogin(event)">
       <div class="form-group">
         <label class="form-label">Admin Email</label>
         <input
@@ -1906,6 +1947,10 @@ tbody tr .actions { cursor: default; }
         >
       </div>
       <button type="submit" class="login-btn" id="loginBtn">Login</button>
+      <div class="login-forgot">
+        <a href="#" onclick="handleForgotPassword(event)">Forgot password?</a>
+      </div>
+      <div class="setup-error" id="loginError"></div>
     </form>
   </div>
 </div>
@@ -2257,6 +2302,12 @@ let adminManualLogin = false; // true while handleLogin() is signing in
 // the secret is actually present, otherwise sign out and fall back to the login
 // form (which asks for it). Without this the dashboard opens and every action
 // fails with "Admin secret not set".
+// "Prompt creation on opening": ask whether the account exists as soon as the
+// page loads, so a fresh install lands on the setup form and a configured one
+// lands on the login form. Runs once per open; the backend refuses a second
+// create, so it can never be used to reset or take over an existing account.
+checkAdminAccountSetup();
+
 auth.onAuthStateChanged(user => {
   // handleLogin() runs its own sign-in flow; don't double-init or mislabel it.
   if (adminManualLogin) return;
@@ -2281,6 +2332,120 @@ auth.onAuthStateChanged(user => {
   initDashboard();
   log("Admin session restored via auto-login", "success");
 });
+
+/* =====================================================
+   FIRST-RUN: CREATE THE ADMIN ACCOUNT
+   The panel needs an account to sign in with, and a fresh deployment has none.
+   The browser cannot create one itself (that would need public Email/Password
+   sign-up, letting anyone mint accounts, and the Admin SDK key must never reach
+   a browser), so the backend does it behind the ADMIN_SECRET.
+   ===================================================== */
+
+// Shows the create-account form instead of the login form. Only called when the
+// backend says the account does not exist.
+function showSetupPanel() {
+  const setup = document.getElementById("setupPanel");
+  const login = document.getElementById("loginForm");
+  if (setup) setup.style.display = "";
+  if (login) login.style.display = "none";
+  const email = document.getElementById("setupEmail");
+  if (email) email.value = ADMIN_EMAIL;
+}
+
+function showLoginForm() {
+  const setup = document.getElementById("setupPanel");
+  const login = document.getElementById("loginForm");
+  if (setup) setup.style.display = "none";
+  if (login) login.style.display = "";
+}
+
+// Ask the backend whether the admin account exists yet, and open the matching
+// form. Runs on every page load: "prompt on opening" until the account exists,
+// then never again (the backend refuses a second create anyway, so this is
+// belt and braces against a stale CDN copy of this page).
+async function checkAdminAccountSetup() {
+  try {
+    const r = await fetch(ADMIN_API_BASE + "/api/admin/account-status");
+    const data = await r.json().catch(() => ({}));
+    if (r.ok && data.exists === false) {
+      showSetupPanel();
+      return;
+    }
+  } catch (err) {
+    // Backend unreachable: fall through to the normal login form rather than
+    // blocking the panel on a network blip.
+    console.warn("Could not check admin account status:", err && err.message);
+  }
+  showLoginForm();
+}
+
+async function handleCreateAdminAccount(e) {
+  e.preventDefault();
+  const pw = (document.getElementById("setupPassword") || {}).value || "";
+  const pw2 = (document.getElementById("setupPassword2") || {}).value || "";
+  const secret = ((document.getElementById("setupSecret") || {}).value || "").trim();
+  const btn = document.getElementById("setupBtn");
+  const errEl = document.getElementById("setupError");
+  const fail = (msg) => { if (errEl) errEl.textContent = msg; };
+
+  fail("");
+  if (pw.length < 8) { fail("Password must be at least 8 characters."); return; }
+  if (pw !== pw2) { fail("The passwords do not match."); return; }
+  if (!secret) { fail("Enter the admin secret."); return; }
+
+  if (btn) { btn.disabled = true; btn.textContent = "Creating…"; }
+  try {
+    const r = await fetch(ADMIN_API_BASE + "/api/admin/create-account", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: ADMIN_EMAIL, password: pw, secret: secret })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.success) {
+      fail(data.error || ("Could not create the account (HTTP " + r.status + ")."));
+      if (btn) { btn.disabled = false; btn.textContent = "Create admin account"; }
+      return;
+    }
+    // Created. Carry the secret into the session so the operator lands straight
+    // in the panel, then sign in with the credentials they just chose.
+    ADMIN_SECRET = secret;
+    sessionStorage.setItem("nexa_admin_secret", secret);
+    adminManualLogin = true;
+    await auth.signInWithEmailAndPassword(ADMIN_EMAIL, pw);
+    currentUser = auth.currentUser;
+    document.getElementById("loginContainer").classList.add("hidden");
+    document.getElementById("dashboard").classList.remove("hidden");
+    initDashboard();
+    log("Admin account created and signed in", "success");
+  } catch (err) {
+    console.error(err);
+    fail("Account created, but signing in failed: " + (err && err.message ? err.message : err));
+    if (btn) { btn.disabled = false; btn.textContent = "Create admin account"; }
+  }
+}
+
+// Password recovery. The admin account may already exist (it was created at
+// some point with the contact email) without the operator knowing the password,
+// and the one-shot bootstrap deliberately cannot reset it. Firebase sends the
+// reset mail itself, so no backend route and no secret are involved.
+async function handleForgotPassword(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const errEl = document.getElementById("loginError");
+  const setErr = (m) => { if (errEl) errEl.textContent = m; };
+  setErr("");
+  const email = (document.getElementById("emailInput") || {}).value || ADMIN_EMAIL;
+  if (String(email).trim().toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    setErr("Use the admin address: " + ADMIN_EMAIL);
+    return;
+  }
+  try {
+    await auth.sendPasswordResetEmail(ADMIN_EMAIL);
+    setErr("");
+    alert("Password reset email sent to " + ADMIN_EMAIL + ". Check the inbox (and spam), set a new password, then log in here.");
+  } catch (err) {
+    setErr("Could not send the reset email: " + (err && err.message ? err.message : err));
+  }
+}
 
 /* =====================================================
    LOGIN
@@ -2351,6 +2516,8 @@ function handleLogout() {
     document.getElementById("loginContainer").classList.remove("hidden");
     document.getElementById("emailInput").value = "";
     document.getElementById("secretInput").value = "";
+    // The account exists by now, so this shows the login form.
+    showLoginForm();
     users = [];
     presenceData = {};
     log("Admin logged out", "warning");
