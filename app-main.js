@@ -3820,7 +3820,14 @@ const unlockedThisSession = {};
 async function ensureChatUnlocked(key) {
   if (!key || !isLockedChat(key)) return true;
   if (unlockedThisSession[key]) return true;
-  if (!appLockAvailable()) return true;
+  // No PIN on this device: nothing to verify against, so let the chat open.
+  // The session flag MUST be set here too. Callers re-enter the open function
+  // on `true`, which re-checks the same unset flag — returning true without
+  // recording it made every open recurse forever and hang the UI.
+  if (!appLockAvailable()) {
+    unlockedThisSession[key] = true;
+    return true;
+  }
   const ok = await requestChatUnlock(key);
   if (ok) unlockedThisSession[key] = true;
   return ok;
@@ -14512,11 +14519,8 @@ function filterMyGroups() {
 function handleSelectGroupItem(groupId) {
   const grp = myGroups.find(g => g.id === groupId);
   if (!grp) return;
-  const key = groupChatKey(groupId);
-  if (isLockedChat(key) && !unlockedThisSession[key]) {
-    ensureChatUnlocked(key).then(ok => { if (ok) selectGroupChat(grp); });
-    return;
-  }
+  // selectGroupChat() enforces the lock itself, so every path into a group
+  // (row tap, notification, invite link, post-join) is covered by one gate.
   selectGroupChat(grp);
 }
 
@@ -14528,6 +14532,17 @@ function openGroupActionSheet(groupId) {
 
 // ── Select and Open Group Chat Room ────────────────────────────────────────
 function selectGroupChat(group) {
+  if (!group) return;
+  // Locked groups must ask for the PIN here, not only at the row's click
+  // handler. selectChat() gates INSIDE itself so every 1:1 path is covered, but
+  // this function is called directly from notification taps, invite links and
+  // the post-join flow — those bypassed handleSelectGroupItem entirely and
+  // opened a locked group with no prompt at all.
+  const lockKey = groupChatKey(group.id);
+  if (isLockedChat(lockKey) && !unlockedThisSession[lockKey]) {
+    ensureChatUnlocked(lockKey).then(ok => { if (ok) selectGroupChat(group); });
+    return;
+  }
   markCommunitySeen('g_' + group.id);
   updateCommunityTabDot();
   if (unsubMessagesA) { unsubMessagesA(); unsubMessagesA = null; }

@@ -64,6 +64,29 @@
 - **`startStatusListener()` is scoped to the last 24h** via `.where("createdAt", ">=", Date.now() - 24h)` (a single-field range query — `createdAt` is auto-indexed, no composite index needed). This is the single biggest stories read saver: instead of re-reading the ENTIRE `status` collection on every post/view anywhere, Firestore only returns the last 24h of stories. A client-side TTL guard also drops any story that aged past 24h during a very long session (the server query cutoff is fixed at listener creation). Do NOT revert to an unscoped `db.collection("status").onSnapshot`.
 - The dashboard "Weekly Most Active Users" leaderboard in Settings has been REMOVED (it ran a real-time week-scoped `chats` listener + derived scores on every send/presence/status change). `admin.html` still has its own separate leaderboard. Do NOT re-add a leaderboard to `dashboard.html`.
 
+## Locked chats — one gate, inside the open functions (do NOT regress)
+- **The lock gate lives INSIDE `selectChat()` and `selectGroupChat()`, never in a
+  row click handler.** Callers re-enter the open function on a successful
+  unlock (`ensureChatUnlocked(key).then(ok => { if (ok) selectChat(...) })`), so
+  the check has to be at the top of the function itself. Putting it only in
+  `handleSelectGroupItem` left a real hole: notification taps, group invite
+  links and the post-join flow call `selectGroupChat()` directly and opened a
+  locked group with no prompt at all. Verified by test.
+- **`ensureChatUnlocked()` MUST record the session unlock on EVERY allow path.**
+  It has three: already unlocked, no PIN on the device (`!appLockAvailable()`),
+  and a successful prompt. The no-PIN path used to `return true` without setting
+  `unlockedThisSession[key]`; because callers re-enter on `true` and re-check the
+  same flag, opening such a chat recursed forever and hung the UI. That happens
+  for real when App Lock is removed while chats stay marked locked.
+- A locked chat needs a PIN to exist: `toggleLockChat()` refuses to lock and
+  routes through App Lock setup instead, so a chat can never be created in an
+  unopenable state.
+- `unlockedThisSession` is per-session (re-locks on reload), which is the point
+  of a lock. Do not persist it.
+- Tests: `tests/chat-lock-gate.test.js` (19) runs the real gate in a vm and
+  asserts the re-entry contract plus the structural placement of both gates;
+  both bugs were verified to fail it when reintroduced.
+
 ## Chat list ordering (`renderUsers`)
 - The user list is sorted primarily by **last-chat time** (`latestMsgTime[uid]`, descending) — "those you chatted last" on top. Favorites / online / name are only tiebreakers among contacts with the same (or no) last-chat time. Don't put favorites or a "has message" tier ABOVE recency — that buries recently-chatted contacts under old favorites.
 - `latestMsgTime` is persisted to `localStorage` (`nexa_latest_msg_time`) and restored on app open for instant ordering, then refreshed from Firestore (`loadInitialChatTimestamps`).

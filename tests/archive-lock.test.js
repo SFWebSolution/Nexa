@@ -477,7 +477,9 @@ console.log("\n8) structural wiring");
     ["archived chats leave the main list", /list = list\.filter\(u => !isArchivedChat\(contactChatKey\(u\.uid\)\)\)/],
     ["archived rows open through the lock gate", /async function openArchivedContact\(uid\)[\s\S]{0,200}ensureChatUnlocked/],
     ["selectChat asks for the PIN", /if \(isLockedChat\(lockKey\) && !unlockedThisSession\[lockKey\]\)/],
-    ["groups are gated too", /if \(isLockedChat\(key\) && !unlockedThisSession\[key\]\)[\s\S]{0,120}selectGroupChat/],
+    // The gate now lives INSIDE selectGroupChat so notification taps, invite
+    // links and the post-join flow are covered too — not just the row tap.
+    ["groups are gated too", /function selectGroupChat\(group\) \{[\s\S]{0,700}if \(isLockedChat\(lockKey\) && !unlockedThisSession\[lockKey\]\)[\s\S]{0,120}selectGroupChat\(group\)/],
     ["groups can be archived", /myGroups\.filter\(g => !isArchivedChat\(groupChatKey\(g\.id\)\)\)/],
     ["group long-press opens the sheet", /function openGroupActionSheet\(groupId\)/],
     ["the unlock modal offers fingerprint", /alsChatBio/],
