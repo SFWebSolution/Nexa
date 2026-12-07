@@ -143,6 +143,7 @@ function makeEnv({ pin = "1234", bio = false, supported = true, verifyOk = true 
     grab("hashAppLockPin"),
     grab("_b64urlEncode"),
     grab("_b64urlDecode"),
+    grab("_nativeBioBridge"),
     grab("biometricSupported"),
     grab("biometricEnabled"),
     grab("registerBiometric"),
@@ -262,8 +263,16 @@ const MODAL_IDS = ["alsChatBio", "alsChatPin", "alsChatUnlock", "alsChatCancel",
     // modal must route to the biometric screen instead of asking for a new PIN.
     ok("setup routes to the biometric screen when a lock exists",
       /if \(localStorage\.getItem\(APP_LOCK_KEY\)\) \{\s*openAppLockBioSetupModal\(\);/.test(SRC));
-    ok("the fingerprint row is shown only when a lock exists",
-      /appLockBioRow[\s\S]{0,200}style\.display = enabled/.test(SRC));
+    // The row is gated on device CAPABILITY, not on an existing lock: a user
+    // who has never set App Lock must still be able to discover and enable
+    // fingerprint unlock (the original bug was that it only appeared after the
+    // lock already existed).
+    ok("the fingerprint row is gated on device capability",
+      /appLockBioRow[\s\S]{0,900}biometricSupported\(\)\.then/.test(SRC));
+    ok("it is NOT gated on an existing lock any more",
+      !/appLockBioRow[\s\S]{0,200}style\.display = enabled/.test(SRC));
+    ok("enabling it without a lock starts PIN setup",
+      /async function openAppLockBioSetupModal\(\)[\s\S]{0,900}!localStorage\.getItem\(APP_LOCK_KEY\)[\s\S]{0,200}startPinSetup\(true\)/.test(SRC));
     ok("removing the fingerprint requires the PIN",
       /async function toggleLockBiometric\(\)[\s\S]{0,700}hashAppLockPin\(pin\) !== localStorage\.getItem\(APP_LOCK_KEY\)/.test(SRC));
     const html = fs.readFileSync(path.join(__dirname, "..", "dashboard.html"), "utf8");

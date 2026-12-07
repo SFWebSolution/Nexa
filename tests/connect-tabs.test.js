@@ -92,7 +92,6 @@ function makeEnv(overrides) {
     "const CONNECT_AVATAR_FALLBACK = 'https://i.imgur.com/HeIi0wU.png';\n" +
     "const CONNECT_VIEWS = ['connected', 'requests', 'discover'];\n" +
     grab("connectAccent") + "\n" +
-    grab("connectPresenceLine") + "\n" +
     grab("connectCardHtml") + "\n" +
     grab("connectMatchesQuery") + "\n" +
     grab("renderConnectConnected") + "\n" +
@@ -263,26 +262,34 @@ console.log("\n7) empty states are distinct per view");
     /caught up/i.test(w3["connectDiscoverList"]), w3["connectDiscoverList"]);
 }
 
-console.log("\n8) cards carry presence, accent and last-message preview");
+console.log("\n8) cards are identity only - no activity feed");
 {
   const { ctx } = envWithDom({});
   const u = user("u1", "Ada");
 
+  // Connect is a directory, not an inbox. Presence and the last message must
+  // NOT appear here: they leak who is online and what was last said, and the
+  // user asked for a clean card.
   ctx.userPresenceCache = { u1: { lastSeen: Date.now(), status: "online" } };
   let out = ctx.connectCardHtml(u, "connected");
-  ok("online dot", /nx-cc-dot online/.test(out), out);
-  ok("presence line", /Online now/.test(out), out);
+  ok("no online dot", !/nx-cc-dot/.test(out), out);
+  ok("no presence line", !/Online now/.test(out), out);
 
   ctx.userPresenceCache = { u1: { lastSeen: Date.now() - 3600000, status: "offline" } };
   out = ctx.connectCardHtml(u, "connected");
-  ok("offline falls back to last seen", /Last seen/.test(out), out);
+  ok("no last seen", !/Last seen/.test(out), out);
 
   ctx.latestMsgText = { u1: "see you tomorrow" };
   ctx.latestMsgTime = { u1: Date.now() - 120000 };
   ctx.userPresenceCache = {};
   out = ctx.connectCardHtml(u, "connected");
-  ok("shows last message preview", /see you tomorrow/.test(out), out);
-  ok("shows relative time", /2m ago/.test(out), out);
+  ok("no last message preview", !/see you tomorrow/.test(out), out);
+  ok("no message timestamp", !/2m ago/.test(out), out);
+
+  // A request still says how old IT is - that is the request's age, not the
+  // person's activity, so it stays.
+  const req = ctx.connectCardHtml(u, "request", { at: Date.now() - 7200000 });
+  ok("request keeps its own age", /Wants to connect/.test(req) && /2h ago/.test(req), req);
 
   ctx.unreadMessages = { u1: 4 };
   out = ctx.connectCardHtml(u, "connected");

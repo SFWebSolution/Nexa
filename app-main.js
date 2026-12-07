@@ -2456,16 +2456,6 @@ function connectAccent(uid) {
 
 /* Presence line shared by every Connect card. Reads the already-loaded
    userPresenceCache, so it costs nothing. */
-function connectPresenceLine(uid) {
-  const p = userPresenceCache[uid] || {};
-  if (isUserOnline(p)) {
-    return { text: (p.status === 'away') ? 'Away' : 'Online now', cls: (p.status === 'away') ? 'away' : 'online' };
-  }
-  const lastSeen = p.lastSeen || p.last_seen || 0;
-  if (lastSeen) return { text: 'Last seen ' + formatLastSeen(lastSeen), cls: 'offline' };
-  return { text: 'Offline', cls: 'offline' };
-}
-
 /* One card, three shapes. `variant` decides the meta line and the action row:
      connected -> last message preview + unread count, Message + ⋯ menu
      request   -> "wants to connect · 2h ago", Accept / Decline (or Cancel)
@@ -2481,36 +2471,24 @@ function connectCardHtml(user, variant, opts) {
   const photo = safeMediaUrl(user.photo) || CONNECT_AVATAR_FALLBACK;
   const uname = (user.username || '').toLowerCase();
   const handle = (uname && uname !== (user.displayName || '').toLowerCase()) ? '@' + escapeHtml(uname) : '';
-  const pres = connectPresenceLine(uid);
   const accent = connectAccent(uid);
 
   const initials = escapeHtml((user.displayName || 'U').trim().charAt(0).toUpperCase() || 'U');
-  const onlineCls = pres.cls === 'online' ? ' online' : '';
 
-  /* Meta line: what this person is to you, right now. */
+  /* Meta line is identity only. The card deliberately shows NO last message,
+     NO "last seen" and NO presence dot: Connect is a directory, not an inbox,
+     so it must not leak who is online or what you last said to them. The
+     request variant keeps its own age ("Wants to connect · 2h ago") because
+     that describes the request, not the person's activity. */
   let meta = '';
-  if (variant === 'connected') {
-    // latestMsgText already holds the rendered preview (it is written through
-    // msgPreviewText everywhere else), so it needs no second pass here.
-    const txt = latestMsgText[uid] || '';
-    const t = latestMsgTime[uid] || 0;
-    const when = t ? formatLastSeen(t) : '';
-    if (txt) {
-      meta = '<div class="nx-cc-prev"><span class="nx-cc-prev-txt">' + escapeHtml(txt) + '</span>' +
-        (when ? '<span class="nx-cc-prev-time">' + escapeHtml(when) + '</span>' : '') + '</div>';
-    } else {
-      meta = '<div class="nx-cc-prev nx-cc-prev-empty">' + escapeHtml(pres.text) +
-        (handle ? ' · ' + handle : '') + '</div>';
-    }
-  } else if (variant === 'request') {
+  if (variant === 'request') {
     const at = opts.at || 0;
     const when = at ? formatLastSeen(at) : '';
     const lead = opts.outgoing ? 'Request sent' : 'Wants to connect';
     meta = '<div class="nx-cc-prev nx-cc-prev-empty">' + escapeHtml(lead) +
       (when ? ' · ' + escapeHtml(when) : '') + '</div>';
-  } else {
-    meta = '<div class="nx-cc-prev nx-cc-prev-empty">' + escapeHtml(pres.text) +
-      (handle ? ' · ' + handle : '') + '</div>';
+  } else if (handle) {
+    meta = '<div class="nx-cc-prev nx-cc-prev-empty">' + handle + '</div>';
   }
 
   /* Action row. */
@@ -2548,7 +2526,6 @@ function connectCardHtml(user, variant, opts) {
       '<div class="nx-cc-avatar-wrap">' +
         '<img src="' + escapeHtml(photo) + '" class="nx-cc-avatar" loading="lazy" decoding="async" ' +
           'onerror="this.src=\'' + CONNECT_AVATAR_FALLBACK + '\'">' +
-        '<span class="nx-cc-dot' + onlineCls + '"></span>' +
       '</div>' +
       '<div class="nx-cc-info">' +
         '<div class="nx-cc-name">' + name + '</div>' +
@@ -2573,9 +2550,6 @@ function renderConnectConnected() {
   list.sort((a, b) => {
     const ta = latestMsgTime[a.uid] || 0, tb = latestMsgTime[b.uid] || 0;
     if (ta !== tb) return tb - ta;
-    const oa = isUserOnline(userPresenceCache[a.uid]) ? 1 : 0;
-    const ob = isUserOnline(userPresenceCache[b.uid]) ? 1 : 0;
-    if (oa !== ob) return ob - oa;
     return (a.displayName || '').localeCompare(b.displayName || '');
   });
 
@@ -2743,9 +2717,6 @@ function renderConnectDiscover() {
     const ra = getConnectionWith(a.uid) ? 1 : 0;
     const rb = getConnectionWith(b.uid) ? 1 : 0;
     if (ra !== rb) return rb - ra;
-    const oa = isUserOnline(userPresenceCache[a.uid]) ? 1 : 0;
-    const ob = isUserOnline(userPresenceCache[b.uid]) ? 1 : 0;
-    if (oa !== ob) return ob - oa;
     return (a.displayName || '').localeCompare(b.displayName || '');
   });
 
@@ -4308,7 +4279,28 @@ function _b64urlDecode(str) {
   return out;
 }
 
+// True when the APK's native shell is hosting us (it exposes the bridge).
+function _nativeBioBridge() {
+  return (window.NexaAndroid && typeof window.NexaAndroid.canUseBiometrics === 'function')
+    ? window.NexaAndroid : null;
+}
+
+// Capability probe. The Android WebView does NOT implement WebAuthn, so inside
+// the APK the platform-authenticator path below would always report false and
+// hide the feature. The native shell answers instead (see canUseBiometrics in
+// MainActivity). Browser path is unchanged.
 async function biometricSupported() {
+  const bridge = _nativeBioBridge();
+  if (bridge) {
+    return await new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => { if (!settled) { settled = true; resolve(!!v); } };
+      window.__nexaBioCapability = done;
+      // Never leave the row hanging if the bridge never answers.
+      setTimeout(() => done(false), 2500);
+      try { bridge.canUseBiometrics(); } catch (_) { done(false); }
+    });
+  }
   try {
     if (!window.PublicKeyCredential || !navigator.credentials) return false;
     if (typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function') return false;
@@ -4325,6 +4317,16 @@ function biometricEnabled() {
 // Registers a platform credential (fingerprint / Face ID / Windows Hello) and
 // returns true when the authenticator accepted it.
 async function registerBiometric() {
+  // Native shell: enrolment belongs to the OS (Settings > Security), so there
+  // is no credential for us to create. Prove the sensor works, then mark it on.
+  const bridge = _nativeBioBridge();
+  if (bridge && typeof bridge.verifyBiometric === 'function') {
+    const ok = await verifyBiometric();
+    if (!ok) return false;
+    localStorage.setItem(APP_LOCK_BIO_KEY, '1');
+    localStorage.setItem(APP_LOCK_CRED_KEY, 'native');
+    return true;
+  }
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const userId = crypto.getRandomValues(new Uint8Array(16));
   const cred = await navigator.credentials.create({
@@ -4349,6 +4351,16 @@ async function registerBiometric() {
 
 // Prompts for the device biometric and returns true on a successful assertion.
 async function verifyBiometric() {
+  const bridge = _nativeBioBridge();
+  if (bridge && typeof bridge.verifyBiometric === 'function') {
+    return await new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => { if (!settled) { settled = true; resolve(!!v); } };
+      window.__nexaBioResult = done;
+      setTimeout(() => done(false), 60000);
+      try { bridge.verifyBiometric(); } catch (_) { done(false); }
+    });
+  }
   const credId = localStorage.getItem(APP_LOCK_CRED_KEY);
   if (!credId) return false;
   try {
@@ -4493,6 +4505,17 @@ async function openAppLockBioSetupModal() {
   const body = document.getElementById('appLockSetupBody');
   const title = document.getElementById('appLockSetupTitle');
   if (!modal || !body) return;
+  // Biometrics are a convenience layer over the PIN, never a replacement: the
+  // PIN is the only thing that can still get the user in when the sensor
+  // fails. So with no App Lock yet, set the PIN up first and enrol the
+  // fingerprint at the end of that flow.
+  if (!localStorage.getItem(APP_LOCK_KEY)) {
+    startPinSetup(true);
+    if (title) title.textContent = 'Create your PIN';
+    modal.classList.add('active');
+    if (window.lucide) lucide.createIcons();
+    return;
+  }
   const hasBio = await biometricSupported();
   const on = biometricEnabled();
   if (title) title.textContent = 'Fingerprint unlock';
@@ -4525,6 +4548,12 @@ async function openAppLockBioSetupModal() {
    the PIN (proving it is the owner, same rule as turning App Lock off). */
 async function toggleLockBiometric() {
   const errEl = document.getElementById('alsError');
+  // With no App Lock there is no PIN to verify against - the row is the entry
+  // point, so fall into the PIN + fingerprint setup instead.
+  if (!localStorage.getItem(APP_LOCK_KEY)) {
+    startPinSetup(true);
+    return;
+  }
   if (biometricEnabled()) {
     const pin = await nexaPromptPin('Remove fingerprint', 'Enter your PIN to remove fingerprint unlock.');
     if (pin == null) return;
@@ -4667,16 +4696,26 @@ function updateAppLockToggleUI() {
       ? 'Require a PIN or biometrics when Nexa opens'
       : biometricEnabled() ? 'On · PIN + biometrics' : 'On · PIN only';
   }
-  // The dedicated fingerprint row only exists once there is a lock to attach a
-  // fingerprint to. It is the route for adding biometrics AFTER the original
-  // setup, which used to be impossible without turning App Lock off.
+  // The fingerprint row is shown to ANY device that has a usable platform
+  // authenticator, not just to users who already turned App Lock on — the
+  // entry point must be discoverable. On such a device the row reads as the
+  // natural first step: turning biometrics on sets up App Lock around them.
+  // (It stays hidden where the capability is missing, since there would be
+  // nothing to enrol.) Capability is async, so it lands in a second pass.
   const bioRow = document.getElementById('appLockBioRow');
-  if (bioRow) bioRow.style.display = enabled ? '' : 'none';
   const bioSub = document.getElementById('appLockBioSub');
   if (bioSub) {
     bioSub.textContent = biometricEnabled()
       ? 'On — fingerprint or Face unlocks Nexa and locked chats'
-      : 'Use your fingerprint or Face instead of the PIN';
+      : (enabled ? 'Use your fingerprint or Face instead of the PIN'
+                 : 'Set up fingerprint or Face unlock for this device');
+  }
+  if (bioRow) {
+    biometricSupported().then(can => {
+      // Re-read the toggle: the user may have turned App Lock on while the
+      // capability check was in flight.
+      bioRow.style.display = can ? '' : 'none';
+    }).catch(() => { bioRow.style.display = 'none'; });
   }
 }
 
