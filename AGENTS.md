@@ -1029,6 +1029,13 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   throttles the brute-force oracle. `adminFetch`/`adminFetchGet` in admin.html
   attach both headers. Do NOT drop the Bearer requirement — the secret alone was
   a permanent universal key with no identity behind it.
+- **`rateLimitAdmin` MUST be registered BEFORE `requireAdminSecret`** on every
+  admin route (`app.post(..., rateLimitAdmin, requireAdminSecret, ...)`).
+  Express runs middleware in order, so with the old order a request carrying a
+  wrong secret was rejected by the auth check and RETURNED before the limiter
+  ever ran — the endpoint stayed a free brute-force oracle and the 30/min budget
+  was never consumed. `admin-authz.test.js` drains the budget with bad secrets
+  and asserts a 429, and fails if the order is flipped back.
 - **`/api/save-token` is authenticated (was the last unauthenticated write).**
   The legacy native shim let anyone POST their own FCM token for a victim's uid
   and receive that person's notification previews. The web path already sent a
