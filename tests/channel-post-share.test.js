@@ -153,6 +153,17 @@ console.log("\n6) pinned post stays out of the way");
   // Switching channel must not carry a pin across.
   const sel = extractFn(appJs, "selectChannelFeed");
   ok("selectChannelFeed clears the pin", /_nexaPinnedPost = null/.test(sel));
+
+  // The instant-open cache must never hold a pinned copy: it is injected per
+  // deep link, so caching it resurrects the banner on an unrelated later open.
+  const render = extractFn(appJs, "renderChannelPostsList");
+  ok("the pinned copy is stripped before caching",
+     /const cacheable = \(posts \|\| \[\]\)\.filter\(p => p && !p\._pinned\)/.test(render),
+     "cache write must filter _pinned");
+  ok("the stripped list is what gets cached",
+     /saveCommMsgCache\('channel', selectedChannel\.id, cacheable\)/.test(render));
+  ok("a pinned-only list clears rather than caches",
+     /if \(cacheable\.length\) saveCommMsgCache[\s\S]*?else clearCommMsgCache/.test(render));
 }
 
 console.log("\n7) pinned banner UI");

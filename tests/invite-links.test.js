@@ -419,7 +419,8 @@ console.log("\n8) group/channel instant-open message cache");
     /loadCommMsgCache\('group', group\.id\)[\s\S]{0,400}?resolveGroupJoinedAt\(group\.id\)/.test(appJs));
   ok("group render persists to cache", /saveCommMsgCache\('group', selectedGroup\.id, messages\)/.test(appJs));
   ok("channel open paints from cache", /loadCommMsgCache\('channel', channelId\)/.test(appJs));
-  ok("channel render persists to cache", /saveCommMsgCache\('channel', selectedChannel\.id, posts\)/.test(appJs));
+  // Pinned shared posts are stripped before caching (see channel-post-share).
+  ok("channel render persists to cache", /saveCommMsgCache\('channel', selectedChannel\.id, cacheable\)/.test(appJs));
   ok("empty group render clears the cache", /clearCommMsgCache\('group', selectedGroup\.id\)/.test(appJs));
   ok("empty channel render clears the cache", /clearCommMsgCache\('channel', selectedChannel\.id\)/.test(appJs));
   // The reactions-only fast path must still be reset before the first snapshot

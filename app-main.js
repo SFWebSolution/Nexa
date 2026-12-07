@@ -16084,9 +16084,13 @@ function renderChannelPostsList(posts) {
   const box = document.getElementById('messages');
   if (!box) return;
 
-  // Persist for the next instant-open (mirrors the 1:1/group cache).
+  // Persist for the next instant-open (mirrors the 1:1/group cache). The
+  // pinned shared post is stripped first: it is injected per deep link, so
+  // caching it would resurrect the "Showing the shared post" banner on a later
+  // open that never asked for it.
   if (selectedChannel && selectedChannel.id) {
-    if (posts && posts.length) saveCommMsgCache('channel', selectedChannel.id, posts);
+    const cacheable = (posts || []).filter(p => p && !p._pinned);
+    if (cacheable.length) saveCommMsgCache('channel', selectedChannel.id, cacheable);
     else clearCommMsgCache('channel', selectedChannel.id);
   }
 
