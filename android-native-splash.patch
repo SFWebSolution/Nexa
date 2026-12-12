@@ -1,0 +1,891 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index e5cfad3..38c3558 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -18,8 +18,8 @@ android {
+         applicationId "com.nexa.messenger"
+         minSdk 23
+         targetSdk 34
+-        versionCode 9
+-        versionName "1.5.3"
++        versionCode 10
++        versionName "1.6.0"
+     }
+ 
+     // A FIXED signing key committed to the repo. CI builds otherwise use a
+diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
+index 728ffaa..fa14538 100644
+--- a/app/src/main/java/com/nexa/messenger/MainActivity.java
++++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
+@@ -86,6 +86,11 @@ public class MainActivity extends AppCompatActivity {
+     private ProgressBar progressBar;
+     private LinearLayout layoutOffline;
+     private Button btnRetry;
++    private View nativeSplash;
++    /** Set once the WebView has painted its first frame, so the splash is only
++     *  ever dismissed once per Activity (onPageCommitVisible can fire again on
++     *  in-app navigation and must not re-run the fade). */
++    private boolean splashDismissed = false;
+ 
+     private ValueCallback<Uri[]> filePathCallback;
+     private PermissionRequest pendingPermissionRequest;
+@@ -114,6 +119,10 @@ public class MainActivity extends AppCompatActivity {
+         // Load the Nexa Messenger App (or the invite link that launched us).
+         if (savedInstanceState != null) {
+             webView.restoreState(savedInstanceState);
++            // A restored WebView already holds a painted page, so it will not
++            // fire onPageCommitVisible again — dismiss the splash straight away
++            // rather than stranding the user on the logo.
++            hideNativeSplash();
+         } else {
+             webView.loadUrl(deepLinkUrl != null ? deepLinkUrl : APP_URL);
+         }
+@@ -137,6 +146,7 @@ public class MainActivity extends AppCompatActivity {
+     }
+ 
+     private void initViews() {
++        nativeSplash = findViewById(R.id.nativeSplash);
+         webView = findViewById(R.id.webView);
+         progressBar = findViewById(R.id.progressBar);
+         layoutOffline = findViewById(R.id.layoutOffline);
+@@ -144,7 +154,14 @@ public class MainActivity extends AppCompatActivity {
+ 
+         btnRetry.setOnClickListener(v -> {
+             layoutOffline.setVisibility(View.GONE);
+-            webView.setVisibility(View.VISIBLE);
++            // Re-arm the splash so the retry has the same first-paint hand-off
++            // as a cold start instead of showing a blank window.
++            if (nativeSplash != null) {
++                nativeSplash.setAlpha(1f);
++                nativeSplash.setVisibility(View.VISIBLE);
++            }
++            splashDismissed = false;
++            webView.setVisibility(View.INVISIBLE);
+             webView.reload();
+         });
+     }
+@@ -297,7 +314,10 @@ public class MainActivity extends AppCompatActivity {
+     private class NexaWebChromeClient extends WebChromeClient {
+         @Override
+         public void onProgressChanged(WebView view, int newProgress) {
+-            if (newProgress < 100) {
++            // Stay hidden behind the splash: a loading line across the logo
++            // looks like a glitch. It only starts reporting once the page has
++            // painted and the splash has handed over.
++            if (splashDismissed && newProgress < 100) {
+                 progressBar.setVisibility(View.VISIBLE);
+                 progressBar.setProgress(newProgress);
+             } else {
+@@ -338,13 +358,32 @@ public class MainActivity extends AppCompatActivity {
+         public void onPageStarted(WebView view, String url, Bitmap favicon) {
+             super.onPageStarted(view, url, favicon);
+             layoutOffline.setVisibility(View.GONE);
+-            webView.setVisibility(View.VISIBLE);
++            // Deliberately does NOT show the WebView. onPageStarted fires before
++            // any pixels exist, so revealing here exposed the bare window
++            // background — the grey band. The WebView is revealed in
++            // onPageCommitVisible, when there is a frame to show.
++        }
++
++        /**
++         * The page has painted its first frame. This is the earliest moment the
++         * WebView has real pixels, so it is where the native splash hands over.
++         * onPageStarted is too early and onPageFinished too late (the page is
++         * fully loaded but the user would stare at the splash the whole time).
++         */
++        @Override
++        public void onPageCommitVisible(WebView view, String url) {
++            super.onPageCommitVisible(view, url);
++            hideNativeSplash();
+         }
+ 
+         @Override
+         public void onPageFinished(WebView view, String url) {
+             super.onPageFinished(view, url);
+             progressBar.setVisibility(View.GONE);
++            // Fallback: onPageCommitVisible needs API 23+ and is skipped when a
++            // load is served entirely from cache in some Chromium builds. If the
++            // page is finished, it has certainly painted.
++            hideNativeSplash();
+         }
+ 
+         @Override
+@@ -396,6 +435,10 @@ public class MainActivity extends AppCompatActivity {
+         @Override
+         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+             if (request.isForMainFrame()) {
++                // Clear the splash first: otherwise a failed load leaves the
++                // logo on screen forever and the Retry button is unreachable
++                // underneath it.
++                hideNativeSplash();
+                 webView.setVisibility(View.GONE);
+                 layoutOffline.setVisibility(View.VISIBLE);
+             }
+@@ -647,6 +690,49 @@ public class MainActivity extends AppCompatActivity {
+         }
+     }
+ 
++    /**
++     * Cross-fade the native splash away and reveal the WebView.
++     *
++     * Called when the page has painted (onPageCommitVisible, with onPageFinished
++     * as the fallback). Both happen on the UI thread, but this is idempotent and
++     * safe to call from anywhere: the flag makes every call after the first a
++     * no-op, so in-app navigation cannot re-hide a WebView the user is using.
++     */
++    private void hideNativeSplash() {
++        if (splashDismissed) return;
++        splashDismissed = true;
++        runOnUiThread(() -> {
++            try {
++                if (webView != null) webView.setVisibility(View.VISIBLE);
++                if (nativeSplash == null) return;
++                // 260ms matches the web splash's own .3s opacity transition, so
++                // the native and web stages fade at the same rate.
++                nativeSplash.animate()
++                        .alpha(0f)
++                        .setDuration(260)
++                        .withEndAction(() -> {
++                            if (nativeSplash != null) nativeSplash.setVisibility(View.GONE);
++                        })
++                        .start();
++            } catch (Throwable ignored) {}
++        });
++    }
++
++    /**
++     * Recolour the native splash for the stored theme. The web app's dark mode
++     * is a user preference, not the system night mode, so the drawable cannot be
++     * chosen by resource qualifiers alone — it has to be swapped at runtime,
++     * before the page paints, or a dark-theme user gets a light splash.
++     */
++    private void applyThemeToNativeSplash(boolean dark) {
++        if (nativeSplash == null) return;
++        try {
++            nativeSplash.setBackgroundResource(dark
++                    ? R.drawable.nexa_splash_bg_dark
++                    : R.drawable.nexa_splash_bg_light);
++        } catch (Throwable ignored) {}
++    }
++
+     /** Paint the WebView with the last-known theme's background colour. */
+     private void applyStoredThemeToWebView() {
+         String theme = getSharedPreferences(PREFS, MODE_PRIVATE).getString("theme", "light");
+@@ -664,6 +750,7 @@ public class MainActivity extends AppCompatActivity {
+         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("theme", dark ? "nexa" : "light").apply();
+         runOnUiThread(() -> {
+             try {
++                applyThemeToNativeSplash(dark);
+                 getWindow().setBackgroundDrawable(new ColorDrawable(bg));
+                 webView.setBackgroundColor(bg);
+                 getWindow().setStatusBarColor(bg);
+diff --git a/app/src/main/res/drawable-night/nexa_window_bg.xml b/app/src/main/res/drawable-night/nexa_window_bg.xml
+new file mode 100644
+index 0000000..fcd4c91
+--- /dev/null
++++ b/app/src/main/res/drawable-night/nexa_window_bg.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Dark variant of drawable/nexa_window_bg.xml. -->
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:drawable="@drawable/nexa_splash_bg_dark" />
++    <item
++        android:width="72dp"
++        android:height="72dp"
++        android:gravity="center"
++        android:drawable="@drawable/nexa_splash_logo" />
++</layer-list>
+diff --git a/app/src/main/res/drawable/nexa_splash_bar.xml b/app/src/main/res/drawable/nexa_splash_bar.xml
+new file mode 100644
+index 0000000..eadc1c7
+--- /dev/null
++++ b/app/src/main/res/drawable/nexa_splash_bar.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- One equaliser bar. Gradient from the web splash's green -> blue stops. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <corners android:radius="2dp" />
++    <gradient
++        android:angle="270"
++        android:startColor="@color/splash_bar_a"
++        android:endColor="@color/splash_bar_b" />
++</shape>
+diff --git a/app/src/main/res/drawable/nexa_splash_bg_dark.xml b/app/src/main/res/drawable/nexa_splash_bg_dark.xml
+new file mode 100644
+index 0000000..c3ff3fc
+--- /dev/null
++++ b/app/src/main/res/drawable/nexa_splash_bg_dark.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Dark-theme counterpart of nexa_splash_bg_light. Matches the web splash's
++     `html[data-theme="nexa"]` radial wash so a dark-theme device never sees a
++     light band before the page paints. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <gradient
++        android:type="radial"
++        android:centerX="0.5"
++        android:centerY="0.35"
++        android:gradientRadius="1200dp"
++        android:startColor="#0C0F16"
++        android:centerColor="#06080D"
++        android:endColor="#04050A" />
++</shape>
+diff --git a/app/src/main/res/drawable/nexa_splash_bg_light.xml b/app/src/main/res/drawable/nexa_splash_bg_light.xml
+new file mode 100644
+index 0000000..5b9473a
+--- /dev/null
++++ b/app/src/main/res/drawable/nexa_splash_bg_light.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- The window background shown from the instant the process starts until the
++     WebView paints. It is deliberately the SAME radial wash as the web app's
++     own .nexa-splash, so the hand-off from the native splash to the web splash
++     is invisible instead of a grey band between them.
++
++     Kept in sync with `background: radial-gradient(120% 120% at 50% 30%,
++     #f2f6ff 0%, #e8eefb 45%, #dfe7f6 100%)` in dashboard.html. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <gradient
++        android:type="radial"
++        android:centerX="0.5"
++        android:centerY="0.3"
++        android:gradientRadius="1200dp"
++        android:startColor="#F2F6FF"
++        android:centerColor="#E8EEFB"
++        android:endColor="#DFE7F6" />
++</shape>
+diff --git a/app/src/main/res/drawable/nexa_splash_logo.xml b/app/src/main/res/drawable/nexa_splash_logo.xml
+new file mode 100644
+index 0000000..b93b8fe
+--- /dev/null
++++ b/app/src/main/res/drawable/nexa_splash_logo.xml
+@@ -0,0 +1,29 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- The Nexa mark: the web splash's rounded-square badge with the "N".
++
++     Authored on a 72x72 viewport to match the web splash's phone size
++     (.nexa-splash-logo at <=480px: 72px, radius 22px, 39px glyph), so every
++     number here maps 1:1 to a CSS pixel in dashboard.html.
++
++     Solid #166FE5 rather than the web's 140deg gradient: vector gradients need
++     API 24 and this app supports API 23. #166FE5 is the gradient's 48%
++     mid-stop, so the mark reads the same at splash size. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="72dp"
++    android:height="72dp"
++    android:viewportWidth="72"
++    android:viewportHeight="72">
++
++    <!-- Rounded square: 22dp corner radius, matching border-radius:22px. -->
++    <path
++        android:pathData="M22,0 H50 A22,22 0 0 1 72,22 V50 A22,22 0 0 1 50,72 H22 A22,22 0 0 1 0,50 V22 A22,22 0 0 1 22,0 Z"
++        android:fillColor="#166FE5" />
++
++    <!-- The "N": 39px glyph, drawn as a stroked path. -->
++    <path
++        android:pathData="M23,49 L23,23 L49,49 L49,23"
++        android:strokeColor="#FFFFFF"
++        android:strokeWidth="7"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/app/src/main/res/drawable/nexa_system_splash_icon.xml b/app/src/main/res/drawable/nexa_system_splash_icon.xml
+new file mode 100644
+index 0000000..48e0ba8
+--- /dev/null
++++ b/app/src/main/res/drawable/nexa_system_splash_icon.xml
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Icon used ONLY by the Android 12+ system splash
++     (android:windowSplashScreenAnimatedIcon).
++
++     The system masks that icon to a circle, so the full-bleed nexa_splash_logo
++     would have its corners clipped. This version insets the badge into the
++     middle of the viewport so the whole mark survives the circular crop and
++     reads at the same size as the in-app splash mark. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="108dp"
++    android:height="108dp"
++    android:viewportWidth="108"
++    android:viewportHeight="108">
++
++    <path
++        android:pathData="M41,22 H67 A19,19 0 0 1 86,41 V67 A19,19 0 0 1 67,86 H41 A19,19 0 0 1 22,67 V41 A19,19 0 0 1 41,22 Z"
++        android:fillColor="#166FE5" />
++
++    <path
++        android:pathData="M42,66 L42,42 L66,66 L66,42"
++        android:strokeColor="#FFFFFF"
++        android:strokeWidth="6.5"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/app/src/main/res/drawable/nexa_window_bg.xml b/app/src/main/res/drawable/nexa_window_bg.xml
+new file mode 100644
+index 0000000..e7a4356
+--- /dev/null
++++ b/app/src/main/res/drawable/nexa_window_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Window background from process start until MainActivity draws: the same
++     radial wash and mark as the in-app splash, so there is no flat grey band
++     before the logo appears.
++
++     This is the LIGHT variant. drawable-night/nexa_window_bg.xml holds the dark
++     one, so the night qualifier picks the right image without any theme
++     duplicating it (a v31 theme would otherwise outrank a values-night one). -->
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:drawable="@drawable/nexa_splash_bg_light" />
++    <item
++        android:width="72dp"
++        android:height="72dp"
++        android:gravity="center"
++        android:drawable="@drawable/nexa_splash_logo" />
++</layer-list>
+diff --git a/app/src/main/res/layout/activity_main.xml b/app/src/main/res/layout/activity_main.xml
+index 9f09c6a..3a03607 100644
+--- a/app/src/main/res/layout/activity_main.xml
++++ b/app/src/main/res/layout/activity_main.xml
+@@ -5,6 +5,11 @@
+     android:background="@color/window_background">
+ 
+     <!-- Native Hardware-Accelerated WebView with Pure Smooth Scrolling -->
++    <!-- Starts INVISIBLE. A WebView is transparent until Chromium paints its
++         first frame, so leaving it visible showed the bare window background
++         (the grey band). MainActivity reveals it on onPageCommitVisible, i.e.
++         when the page has actually painted, and fades the native splash out at
++         the same moment so the two cross-fade with nothing between them. -->
+     <WebView
+         android:id="@+id/webView"
+         android:layout_width="match_parent"
+@@ -12,7 +17,15 @@
+         android:background="@color/window_background"
+         android:overScrollMode="never"
+         android:scrollbars="none"
+-        android:forceDarkAllowed="false" />
++        android:forceDarkAllowed="false"
++        android:visibility="invisible" />
++
++    <!-- Native launch splash. Drawn over the WebView so the logo is on screen
++         from the first frame until the page has painted its own splash. -->
++    <include
++        layout="@layout/activity_splash"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent" />
+ 
+     <!-- Top Loading Progress Indicator -->
+     <ProgressBar
+diff --git a/app/src/main/res/layout/activity_splash.xml b/app/src/main/res/layout/activity_splash.xml
+new file mode 100644
+index 0000000..51cefad
+--- /dev/null
++++ b/app/src/main/res/layout/activity_splash.xml
+@@ -0,0 +1,96 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Native launch splash, on screen from the very first frame (it is layered
++     over the window background, so it appears before the WebView exists) until
++     the page has painted and calls hideNativeSplash().
++
++     Metrics are copied from the web splash in dashboard.html so the hand-off is
++     invisible — when the WebView paints its own splash, the mark, wordmark and
++     tagline are already in the same place at the same size. A CSS pixel maps to
++     one dp in an Android WebView at default zoom.
++
++     IMPORTANT: the values below are the PHONE ones (the web splash's
++     @media (max-width: 480px) block), because that is where the APK lives:
++
++       .nexa-splash-orb      132px  -> the logo sits inside a 132dp box
++       .nexa-splash-logo     72px, radius 22px, 39px glyph
++       .nexa-splash-name     27px / 800
++       .nexa-splash-tag      11px / 600, letter-spacing 2.8px
++       .nexa-splash-inner    flex column, gap 20px
++       .nexa-splash-eq       18px tall
++
++     The orb's 132dp box matters even though the rings are not drawn natively:
++     it is 30dp of transparent padding above and below the mark, and that
++     padding is what positions the whole column. Matching the logo alone would
++     put the native column 30dp lower than the web one.
++
++     fitsSystemWindows keeps the column centred in the same box the web page
++     sees (below the status bar), matching the non-edge-to-edge window. -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/nativeSplash"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:orientation="vertical"
++    android:gravity="center"
++    android:background="@drawable/nexa_splash_bg_light"
++    android:fitsSystemWindows="true"
++    android:clickable="true"
++    android:focusable="true">
++
++    <!-- Stands in for .nexa-splash-orb: same 132dp box, logo centred in it. -->
++    <FrameLayout
++        android:layout_width="132dp"
++        android:layout_height="132dp">
++
++        <ImageView
++            android:layout_width="72dp"
++            android:layout_height="72dp"
++            android:layout_gravity="center"
++            android:src="@drawable/nexa_splash_logo"
++            android:contentDescription="@string/app_name" />
++    </FrameLayout>
++
++    <TextView
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="20dp"
++        android:text="@string/app_name"
++        android:textColor="@color/splash_ink"
++        android:textSize="27sp"
++        android:textStyle="bold"
++        android:letterSpacing="0.018"
++        android:fontFamily="sans-serif-black" />
++
++    <TextView
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="20dp"
++        android:text="@string/splash_tagline"
++        android:textColor="@color/splash_muted"
++        android:textSize="11sp"
++        android:textStyle="bold"
++        android:letterSpacing="0.254"
++        android:fontFamily="sans-serif-medium" />
++
++    <!-- The web splash's equaliser, so both stages share the same motion. -->
++    <LinearLayout
++        android:layout_width="wrap_content"
++        android:layout_height="18dp"
++        android:layout_marginTop="20dp"
++        android:orientation="horizontal"
++        android:gravity="bottom|center_horizontal">
++
++        <View style="@style/NexaSplashBar" />
++        <View style="@style/NexaSplashBar" />
++        <View style="@style/NexaSplashBar" />
++        <View style="@style/NexaSplashBar" />
++        <View style="@style/NexaSplashBar" />
++    </LinearLayout>
++
++    <TextView
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="20dp"
++        android:text="@string/splash_loading"
++        android:textColor="@color/splash_faint"
++        android:textSize="11.5sp" />
++</LinearLayout>
+diff --git a/app/src/main/res/values-night/colors.xml b/app/src/main/res/values-night/colors.xml
+new file mode 100644
+index 0000000..71eab8d
+--- /dev/null
++++ b/app/src/main/res/values-night/colors.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Dark variants of the splash tokens. Matches the web splash under
++         html[data-theme="nexa"]. -->
++    <color name="splash_ink">#E6EBF2</color>
++    <color name="splash_muted">#9AA8BF</color>
++    <color name="splash_faint">#6B7A93</color>
++    <color name="splash_system_bg">#06080D</color>
++</resources>
+diff --git a/app/src/main/res/values-night/themes.xml b/app/src/main/res/values-night/themes.xml
+new file mode 100644
+index 0000000..81f0bd8
+--- /dev/null
++++ b/app/src/main/res/values-night/themes.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources xmlns:tools="http://schemas.android.com/tools">
++    <!-- Only the bars differ at night: windowBackground is already night-aware
++         via drawable-night/nexa_window_bg.xml, so re-declaring it here would
++         duplicate the whole theme for no gain. This covers the first frame on a
++         system-dark phone before any Nexa theme preference exists. -->
++    <style name="Theme.NexaMessenger" parent="Theme.MaterialComponents.DayNight.NoActionBar">
++        <item name="colorPrimary">@color/primary</item>
++        <item name="colorPrimaryVariant">@color/primary_dark</item>
++        <item name="colorOnPrimary">@color/text_primary</item>
++        <item name="android:statusBarColor">@color/window_background</item>
++        <item name="android:navigationBarColor">@color/window_background</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++    </style>
++</resources>
+diff --git a/app/src/main/res/values-v31/themes.xml b/app/src/main/res/values-v31/themes.xml
+new file mode 100644
+index 0000000..1d4eace
+--- /dev/null
++++ b/app/src/main/res/values-v31/themes.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources xmlns:tools="http://schemas.android.com/tools">
++    <!-- Android 12+ draws its OWN splash before our window exists. Left alone it
++         shows the launcher icon on a plain background, which is a different
++         screen from ours and reads as a flash. Pointing it at the same wash +
++         mark makes the system splash and the native splash the same image, so
++         the launch is continuous from the very first millisecond. -->
++    <style name="Theme.NexaMessenger" parent="Theme.MaterialComponents.DayNight.NoActionBar">
++        <item name="colorPrimary">@color/primary</item>
++        <item name="colorPrimaryVariant">@color/primary_dark</item>
++        <item name="colorOnPrimary">@color/text_primary</item>
++        <item name="android:statusBarColor">@color/window_background</item>
++        <item name="android:navigationBarColor">@color/window_background</item>
++        <item name="android:windowBackground">@drawable/nexa_window_bg</item>
++        <item name="android:windowLightStatusBar">true</item>
++        <item name="android:windowLightNavigationBar">true</item>
++
++        <item name="android:windowSplashScreenBackground">@color/splash_system_bg</item>
++        <item name="android:windowSplashScreenAnimatedIcon">@drawable/nexa_system_splash_icon</item>
++        <item name="android:windowSplashScreenAnimationDuration">200</item>
++    </style>
++</resources>
+diff --git a/app/src/main/res/values/colors.xml b/app/src/main/res/values/colors.xml
+index 2f9fb3b..48a11db 100644
+--- a/app/src/main/res/values/colors.xml
++++ b/app/src/main/res/values/colors.xml
+@@ -14,6 +14,17 @@
+          first frame flashes a dark screen. MainActivity repaints this live
+          when the user switches theme (see the NexaAndroid JS bridge). -->
+     <color name="window_background">#EDF1F7</color>
++    <!-- Launch splash. Mirrors the web splash's sp-* design tokens so the native
++         stage and the web stage are visibly the same screen. -->
++    <color name="splash_ink">#0D1830</color>
++    <color name="splash_muted">#5A6B8C</color>
++    <color name="splash_faint">#8A99B5</color>
++    <color name="splash_bar_a">#35C98A</color>
++    <color name="splash_bar_b">#4A94F0</color>
++    <!-- Android 12+ system splash background. Must be OPAQUE and match the
++         wash's mid tone, because the system splash cannot draw a gradient. -->
++    <color name="splash_system_bg">#E8EEFB</color>
++
+     <!-- Offline screen text on the light background -->
+     <color name="offline_title">#0D1830</color>
+     <color name="offline_msg">#45536B</color>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 7371cfb..92f2611 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -3,4 +3,6 @@
+     <string name="error_network_title">Connection Lost</string>
+     <string name="error_network_msg">Please check your internet connection and try again.</string>
+     <string name="btn_retry">Retry</string>
++    <string name="splash_tagline">CHAT · MOMENTS · VIDEO · LIVE</string>
++    <string name="splash_loading">Loading your chats…</string>
+ </resources>
+diff --git a/app/src/main/res/values/themes.xml b/app/src/main/res/values/themes.xml
+index 7ed218b..7cfae55 100644
+--- a/app/src/main/res/values/themes.xml
++++ b/app/src/main/res/values/themes.xml
+@@ -8,11 +8,20 @@
+              switch (see updateNativeTheme()). -->
+         <item name="android:statusBarColor">@color/window_background</item>
+         <item name="android:navigationBarColor">@color/window_background</item>
+-        <item name="android:windowBackground">@color/window_background</item>
++        <item name="android:windowBackground">@drawable/nexa_window_bg</item>
+         <item name="android:windowLightStatusBar">true</item>
+         <item name="android:windowLightNavigationBar">true</item>
+     </style>
+ 
++    <!-- One bar of the splash equaliser (the web splash's .nexa-splash-eq). -->
++    <style name="NexaSplashBar">
++        <item name="android:layout_width">3dp</item>
++        <item name="android:layout_height">match_parent</item>
++        <item name="android:layout_marginStart">2.5dp</item>
++        <item name="android:layout_marginEnd">2.5dp</item>
++        <item name="android:background">@drawable/nexa_splash_bar</item>
++    </style>
++
+     <style name="Theme.NexaMessenger.NoActionBar" parent="Theme.NexaMessenger">
+         <item name="windowActionBar">false</item>
+         <item name="windowNoTitle">true</item>
+diff --git a/tests/native-splash.test.js b/tests/native-splash.test.js
+new file mode 100644
+index 0000000..360c871
+--- /dev/null
++++ b/tests/native-splash.test.js
+@@ -0,0 +1,279 @@
++#!/usr/bin/env node
++/**
++ * Native launch-splash invariants (nexa-andriod).
++ *
++ * The APK used to show a flat grey window until the WebView painted. The fix is
++ * a native splash that mirrors the web splash, so the two stages are one
++ * continuous screen. That only works while a handful of numbers and orderings
++ * stay in sync across two repositories, and none of them fail loudly when they
++ * drift — they just make the launch look slightly wrong.
++ *
++ * Run: node tests/native-splash.test.js
++ */
++const fs = require("fs");
++const path = require("path");
++
++const ROOT = path.resolve(__dirname, "..");
++const RES = path.join(ROOT, "app/src/main/res");
++const MAIN = fs.readFileSync(
++  path.join(ROOT, "app/src/main/java/com/nexa/messenger/MainActivity.java"),
++  "utf8"
++);
++const DASHBOARD = fs.readFileSync(
++  "/workspace/project/Nexa/dashboard.html",
++  "utf8"
++);
++const APP_JS = fs.readFileSync(
++  "/workspace/project/Nexa/app-main.js",
++  "utf8"
++);
++
++const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
++
++let passed = 0;
++const failures = [];
++function t(name, fn) {
++  try {
++    fn();
++    passed++;
++    console.log("  \u2713 " + name);
++  } catch (e) {
++    failures.push(name + " \u2014 " + e.message);
++    console.log("  \u2717 " + name + "\n      " + e.message);
++  }
++}
++function ok(cond, msg) {
++  if (!cond) throw new Error(msg);
++}
++function eq(actual, expected, msg) {
++  if (actual !== expected) throw new Error(`${msg} (got ${actual}, want ${expected})`);
++}
++
++console.log("\nnative launch splash\n");
++
++/* ── The splash exists and is wired up ─────────────────────────────────────── */
++
++t("the splash layout exists with the expected root id", () => {
++  const xml = read("app/src/main/res/layout/activity_splash.xml");
++  ok(xml.includes('android:id="@+id/nativeSplash"'), "root must carry @+id/nativeSplash");
++});
++
++t("activity_main includes the splash over the WebView", () => {
++  const xml = read("app/src/main/res/layout/activity_main.xml");
++  ok(xml.includes('layout="@layout/activity_splash"'), "splash layout must be included");
++  const webView = xml.indexOf('android:id="@+id/webView"');
++  const splash = xml.indexOf('layout="@layout/activity_splash"');
++  ok(webView !== -1 && splash !== -1, "both children must be present");
++  ok(splash > webView, "splash must be declared AFTER the WebView so it draws on top");
++});
++
++t("the WebView starts invisible", () => {
++  const xml = read("app/src/main/res/layout/activity_main.xml");
++  const block = xml.slice(xml.indexOf('android:id="@+id/webView"'));
++  const end = block.indexOf("/>");
++  ok(
++    block.slice(0, end).includes('android:visibility="invisible"'),
++    "WebView must start invisible or the bare window background shows through"
++  );
++});
++
++/* ── The hand-off ──────────────────────────────────────────────────────────── */
++
++t("onPageStarted does NOT reveal the WebView", () => {
++  const start = MAIN.indexOf("public void onPageStarted");
++  ok(start !== -1, "onPageStarted missing");
++  const body = MAIN.slice(start, MAIN.indexOf("onPageCommitVisible"));
++  ok(
++    !/webView\.setVisibility\(View\.VISIBLE\)/.test(body),
++    "onPageStarted fires before any pixels exist — revealing there is the grey band"
++  );
++});
++
++t("onPageCommitVisible dismisses the splash", () => {
++  const i = MAIN.indexOf("public void onPageCommitVisible");
++  ok(i !== -1, "onPageCommitVisible missing");
++  ok(
++    MAIN.slice(i, i + 400).includes("hideNativeSplash()"),
++    "the hand-off must happen when the page has painted"
++  );
++});
++
++t("onPageFinished also dismisses (cache-served loads)", () => {
++  const i = MAIN.indexOf("public void onPageFinished");
++  ok(i !== -1, "onPageFinished missing");
++  ok(
++    MAIN.slice(i, i + 500).includes("hideNativeSplash()"),
++    "onPageCommitVisible is skipped for some cache-only loads"
++  );
++});
++
++t("hideNativeSplash is idempotent", () => {
++  const i = MAIN.indexOf("private void hideNativeSplash()");
++  ok(i !== -1, "method missing");
++  const body = MAIN.slice(i, i + 700);
++  ok(/if \(splashDismissed\) return;/.test(body), "must early-return once dismissed");
++  ok(/splashDismissed = true;/.test(body), "must set the flag");
++});
++
++t("hideNativeSplash reveals the WebView and fades the splash", () => {
++  const i = MAIN.indexOf("private void hideNativeSplash()");
++  const body = MAIN.slice(i, i + 900);
++  ok(/webView\.setVisibility\(View\.VISIBLE\)/.test(body), "must reveal the WebView");
++  ok(/alpha\(0f\)/.test(body), "must fade the splash out");
++  ok(/setVisibility\(View\.GONE\)/.test(body), "must remove the splash at the end");
++});
++
++t("the error path clears the splash", () => {
++  const i = MAIN.indexOf("public void onReceivedError");
++  ok(i !== -1, "onReceivedError missing");
++  ok(
++    MAIN.slice(i, i + 500).includes("hideNativeSplash()"),
++    "a failed load would otherwise leave the logo up forever, hiding Retry"
++  );
++});
++
++t("the retry path re-arms the splash", () => {
++  const i = MAIN.indexOf("btnRetry.setOnClickListener");
++  ok(i !== -1, "retry listener missing");
++  const body = MAIN.slice(i, i + 600);
++  ok(/splashDismissed = false/.test(body), "must re-arm the dismissed flag");
++  ok(/setVisibility\(View\.VISIBLE\)/.test(body), "must show the splash again");
++});
++
++t("a restored WebView dismisses the splash immediately", () => {
++  const i = MAIN.indexOf("webView.restoreState(savedInstanceState)");
++  ok(i !== -1, "restoreState missing");
++  ok(
++    MAIN.slice(i, i + 400).includes("hideNativeSplash()"),
++    "a restored WebView never re-fires onPageCommitVisible"
++  );
++});
++
++t("the progress bar stays hidden behind the splash", () => {
++  const i = MAIN.indexOf("public void onProgressChanged");
++  ok(i !== -1, "onProgressChanged missing");
++  ok(
++    MAIN.slice(i, i + 400).includes("splashDismissed &&"),
++    "a loading line drawn across the logo reads as a glitch"
++  );
++});
++
++/* ── Theme handling ────────────────────────────────────────────────────────── */
++
++t("the splash is recoloured for the stored theme", () => {
++  ok(/applyThemeToNativeSplash/.test(MAIN), "helper missing");
++  const i = MAIN.indexOf("private void applyThemeToNativeSplash");
++  const body = MAIN.slice(i, i + 500);
++  ok(/nexa_splash_bg_dark/.test(body) && /nexa_splash_bg_light/.test(body),
++     "must switch between the dark and light washes");
++});
++
++t("updateNativeTheme repaints the splash too", () => {
++  const i = MAIN.indexOf("private void updateNativeTheme");
++  ok(i !== -1, "updateNativeTheme missing");
++  ok(
++    MAIN.slice(i, i + 900).includes("applyThemeToNativeSplash(dark)"),
++    "a theme switch must not leave the splash on the old wash"
++  );
++});
++
++t("the window background is a branded drawable, not a flat colour", () => {
++  const xml = read("app/src/main/res/values/themes.xml");
++  ok(
++    !/android:windowBackground">@color\/window_background/.test(xml),
++    "a flat colour is the grey band this whole change removes"
++  );
++  ok(/android:windowBackground">@drawable\/nexa_window_bg/.test(xml),
++     "must point at the branded layer-list");
++});
++
++t("the window background is night-aware via drawable-night", () => {
++  // A values-v31 theme outranks values-night, so the drawable itself has to
++  // carry the night variant or dark-mode Android 12+ users get the light wash.
++  ok(fs.existsSync(path.join(RES, "drawable/nexa_window_bg.xml")), "light variant missing");
++  ok(fs.existsSync(path.join(RES, "drawable-night/nexa_window_bg.xml")), "dark variant missing");
++  const dark = read("app/src/main/res/drawable-night/nexa_window_bg.xml");
++  ok(dark.includes("nexa_splash_bg_dark"), "night variant must use the dark wash");
++});
++
++t("Android 12+ system splash uses our own mark", () => {
++  const xml = read("app/src/main/res/values-v31/themes.xml");
++  ok(/windowSplashScreenBackground/.test(xml), "system splash background not set");
++  ok(/windowSplashScreenAnimatedIcon/.test(xml), "system splash icon not set");
++  ok(!/postSplashScreenTheme/.test(xml),
++     "postSplashScreenTheme is androidx core-splashscreen, not a platform attribute");
++});
++
++/* ── Metrics must match the web splash ─────────────────────────────────────── */
++
++/** Pull a numeric `prop: Npx` for a selector out of the web splash's phone block. */
++function webMetric(selector, prop) {
++  const block = DASHBOARD.slice(DASHBOARD.indexOf("@media (max-width: 480px)"));
++  const scoped = block.slice(block.indexOf(selector));
++  const line = scoped.slice(0, scoped.indexOf("}"));
++  const m = line.match(new RegExp(prop + ":\\s*([\\d.]+)px"));
++  return m ? parseFloat(m[1]) : null;
++}
++
++t("the splash logo matches the web splash's phone size", () => {
++  const webLogo = webMetric(".nexa-splash-logo", "width");
++  ok(webLogo !== null, "could not read the web logo width");
++  const xml = read("app/src/main/res/drawable/nexa_splash_logo.xml");
++  const m = xml.match(/android:width="([\d.]+)dp"/);
++  ok(m, "vector has no intrinsic width");
++  eq(parseFloat(m[1]), webLogo, "logo width");
++});
++
++t("the logo box matches the web orb (its padding positions the column)", () => {
++  const webOrb = webMetric(".nexa-splash-orb", "width");
++  ok(webOrb !== null, "could not read the web orb width");
++  const xml = read("app/src/main/res/layout/activity_splash.xml");
++  const m = xml.match(/android:layout_width="([\d.]+)dp"\s*\n\s*android:layout_height="([\d.]+)dp">/);
++  ok(m, "no fixed-size box found in the splash layout");
++  eq(parseFloat(m[1]), webOrb, "orb stand-in width");
++  eq(parseFloat(m[2]), webOrb, "orb stand-in height");
++});
++
++t("the wordmark and tagline sizes match the web splash", () => {
++  const xml = read("app/src/main/res/layout/activity_splash.xml");
++  const nameM = xml.match(/android:textSize="([\d.]+)sp"[\s\S]{0,140}?sans-serif-black/);
++  ok(nameM, "wordmark textSize not found");
++  eq(parseFloat(nameM[1]), webMetric(".nexa-splash-name", "font-size"), "wordmark size");
++
++  const tagM = xml.match(/android:textSize="([\d.]+)sp"[\s\S]{0,180}?sans-serif-medium/);
++  ok(tagM, "tagline textSize not found");
++  eq(parseFloat(tagM[1]), webMetric(".nexa-splash-tag", "font-size"), "tagline size");
++});
++
++t("the column spacing matches the web splash's 20px gap", () => {
++  const xml = read("app/src/main/res/layout/activity_splash.xml");
++  const gaps = [...xml.matchAll(/android:layout_marginTop="([\d.]+)dp"/g)].map((m) => parseFloat(m[1]));
++  ok(gaps.length >= 3, "expected a margin between each row of the column");
++  ok(gaps.every((g) => g === 20), `every gap must be 20dp, got ${gaps.join(", ")}`);
++});
++
++t("the splash is centred in the same box as the web page", () => {
++  const xml = read("app/src/main/res/layout/activity_splash.xml");
++  ok(/android:fitsSystemWindows="true"/.test(xml),
++     "without it the native column centres ~12dp higher than the web one");
++  ok(/android:gravity="center"/.test(xml), "column must be centred");
++});
++
++/* ── Version invariant ─────────────────────────────────────────────────────── */
++
++t("the APK version matches the web's latest-version constant", () => {
++  const gradle = read("app/build.gradle");
++  const apk = gradle.match(/versionName\s+"([\d.]+)"/);
++  ok(apk, "versionName missing");
++  const web = APP_JS.match(/NEXA_LATEST_APP_VERSION\s*=\s*'([\d.]+)'/);
++  ok(web, "NEXA_LATEST_APP_VERSION missing from app-main.js");
++  eq(apk[1], web[1],
++     "APK versionName and NEXA_LATEST_APP_VERSION must move together, or the " +
++     "update prompt never clears (or never fires)");
++});
++
++console.log(
++  `\n${failures.length === 0 ? "\u2713 PASSED" : "\u2717 FAILED"} \u2014 ` +
++  `${passed} passed, ${failures.length} failed\n`
++);
++process.exit(failures.length === 0 ? 0 : 1);

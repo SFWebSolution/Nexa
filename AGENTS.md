@@ -1248,6 +1248,72 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   reintroduces the dark-user flash. Shipped as `android-theme-flash.patch`
   (APK 1.5.3 / versionCode 9).
 
+## APK native launch splash — no grey cold-start flash (do NOT regress)
+- **The grey was the window background, not the web splash.** From process start
+  until the WebView painted, the only thing on screen was the flat
+  `android:windowBackground` (`#EDF1F7` light / `#060C1E` dark). The web
+  `.nexa-splash` cannot cover that gap because it does not exist until
+  `dashboard.html` has loaded — seconds on a cold/slow connection. A **native
+  splash** now covers it, drawn from the first frame and handed off to the web
+  splash when the page paints.
+- **Metrics are copied 1:1 from the web splash's PHONE block** (`@media
+  (max-width: 480px)` in dashboard.html), because the APK is always a phone:
+  `.nexa-splash-logo` **72px** (not the 84px desktop value), radius 22px,
+  39px glyph; `.nexa-splash-name` **27px**/800; `.nexa-splash-tag` **11px**/600
+  letter-spacing 2.8px; `.nexa-splash-inner` flex column **gap 20px**;
+  `.nexa-splash-eq` 18px. A CSS pixel maps to 1dp in a WebView at default zoom,
+  so these map directly to `dp`/`sp`. Measured against the live web splash:
+  max **1px** vertical delta on every element. **If you change the web splash's
+  phone metrics, change `activity_splash.xml` too** or the hand-off becomes a
+  visible jump. `tests/native-splash.test.js` in the android repo asserts the
+  match and will fail if they drift.
+- **The 132dp orb box matters even though the rings are not drawn natively.**
+  It is 30dp of transparent padding above and below the mark and is what
+  positions the whole column; matching the logo alone puts the native column
+  30dp lower than the web one. It is a plain `FrameLayout` stand-in.
+- **The hand-off is `onPageCommitVisible`** (first painted frame), with
+  `onPageFinished` as the fallback for cache-served loads where Chromium skips
+  the commit callback. **`onPageStarted` must NOT reveal the WebView** — it
+  fires before any pixels exist, and revealing there is exactly what exposed
+  the grey band. The WebView now starts `android:visibility="invisible"` and
+  `hideNativeSplash()` reveals it at the same moment the splash fades (260ms,
+  matching the web splash's own fade), so there is never a frame showing
+  neither.
+- **`hideNativeSplash()` is idempotent** (`splashDismissed` flag) because
+  `onPageCommitVisible` re-fires on in-app navigation and must not re-hide a
+  WebView the user is using.
+- **Every other path clears or re-arms it:** `onReceivedError` clears it (else a
+  failed load leaves the logo up forever with the Retry button unreachable
+  underneath); the Retry listener re-arms it so a retry looks like a cold start;
+  and a restored WebView (`restoreState`) dismisses it immediately because a
+  restored page never re-fires the commit callback. The progress bar is also
+  gated on `splashDismissed` — a loading line drawn across the logo reads as a
+  glitch.
+- **Theme-aware, at runtime.** Nexa's dark mode is a *web* preference
+  (`data-theme="nexa"`), NOT system night, so a `values-night` drawable alone
+  cannot cover it: `applyThemeToNativeSplash(dark)` swaps between
+  `nexa_splash_bg_dark` / `nexa_splash_bg_light`, called from
+  `updateNativeTheme` (the `NexaAndroid.setTheme` bridge) so a live theme switch
+  repaints the splash too.
+- **`drawable-night/nexa_window_bg.xml` exists for a reason.** The window
+  background had to become a branded layer-list (wash + mark) instead of a flat
+  colour, but a `values-v31` theme **outranks** `values-night`, so putting the
+  dark variant in `values-night/themes.xml` would be ignored on Android 12+.
+  The night variant therefore lives on the DRAWABLE. Do not "simplify" this back
+  into the theme files.
+- **Android 12+ draws its own system splash** before the app window exists.
+  `values-v31/themes.xml` points `windowSplashScreenBackground` /
+  `windowSplashScreenAnimatedIcon` at our own wash + mark so the system splash
+  and the native splash are the same image and the launch is continuous from
+  the very first millisecond. The icon is `nexa_system_splash_icon.xml` (the
+  badge inset into a 108dp viewport) because **the system masks that icon to a
+  circle** — the full-bleed logo would have its corners clipped. `postSplashScreenTheme`
+  is an androidx `core-splashscreen` attribute, not a platform one; it is
+  deliberately absent.
+- Shipped as `android-native-splash.patch` (APK **1.6.0** / versionCode **10**).
+  `NEXA_LATEST_APP_VERSION` in `app-main.js` must be bumped in the SAME commit
+  that publishes the APK — `tests/invite-links.test.js` asserts the two match.
+
 ## Web splash: white flash + boot jolt (do NOT regress)
 - **`index.html` is the real entry point** (`manifest start_url` is `/`), and its
   returning-user redirect used to run AFTER three render-blocking Firebase CDN
