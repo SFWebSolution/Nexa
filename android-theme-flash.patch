@@ -1,0 +1,56 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 3ceea95..e5cfad3 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -18,8 +18,8 @@ android {
+         applicationId "com.nexa.messenger"
+         minSdk 23
+         targetSdk 34
+-        versionCode 8
+-        versionName "1.5.2"
++        versionCode 9
++        versionName "1.5.3"
+     }
+ 
+     // A FIXED signing key committed to the repo. CI builds otherwise use a
+diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
+index 81c0d6c..728ffaa 100644
+--- a/app/src/main/java/com/nexa/messenger/MainActivity.java
++++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
+@@ -33,7 +33,6 @@ import android.webkit.WebSettings;
+ import android.webkit.WebView;
+ import android.webkit.WebViewClient;
+ import android.webkit.JavascriptInterface;
+-import android.graphics.Color;
+ import android.graphics.drawable.ColorDrawable;
+ import android.widget.Button;
+ import android.widget.LinearLayout;
+@@ -191,7 +190,11 @@ public class MainActivity extends AppCompatActivity {
+         // Let the web app tell us its theme so the native window background
+         // always matches (prevents the dark->light flash on the first frame).
+         webView.addJavascriptInterface(new NexaAndroidBridge(), "NexaAndroid");
+-        webView.setBackgroundColor(Color.parseColor("#EDF1F7"));
++        // Do NOT set a fixed colour here. updateNativeTheme() already painted
++        // the LAST-KNOWN theme before this method runs, and a hardcoded light
++        // value here overwrote it — that is what made a dark-theme device flash
++        // light on every cold start. Re-apply the stored theme instead.
++        applyStoredThemeToWebView();
+ 
+         // Never let Chromium auto-darken our light theme.
+         try {
+@@ -644,6 +647,15 @@ public class MainActivity extends AppCompatActivity {
+         }
+     }
+ 
++    /** Paint the WebView with the last-known theme's background colour. */
++    private void applyStoredThemeToWebView() {
++        String theme = getSharedPreferences(PREFS, MODE_PRIVATE).getString("theme", "light");
++        boolean dark = "nexa".equals(theme) || "dark".equals(theme);
++        try {
++            webView.setBackgroundColor(dark ? 0xFF060C1E : 0xFFEDF1F7);
++        } catch (Throwable ignored) {}
++    }
++
+     private void updateNativeTheme(String theme) {
+         final boolean dark = "nexa".equals(theme) || "dark".equals(theme);
+         final int bg = dark ? 0xFF060C1E : 0xFFEDF1F7;

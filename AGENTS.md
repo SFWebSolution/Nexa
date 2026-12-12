@@ -1238,6 +1238,40 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   window/status/nav bars live and persists the choice to SharedPreferences, re-applied
   in `onCreate` before the page loads (no flash on cold start for either theme).
   No-op in a normal browser.
+- **`setupWebView()` must NOT hard-code the WebView colour.** It used to call
+  `webView.setBackgroundColor(Color.parseColor("#EDF1F7"))` — and because it runs
+  AFTER `updateNativeTheme(...)` in `onCreate`, that literal overwrote the
+  theme-aware background `updateNativeTheme` had just set. A dark-theme device
+  therefore painted light on every cold start. It now calls
+  `applyStoredThemeToWebView()`, which re-reads the persisted theme and paints
+  the matching colour. Keep the two in step; a fixed literal here silently
+  reintroduces the dark-user flash. Shipped as `android-theme-flash.patch`
+  (APK 1.5.3 / versionCode 9).
+
+## Web splash: white flash + boot jolt (do NOT regress)
+- **`index.html` is the real entry point** (`manifest start_url` is `/`), and its
+  returning-user redirect used to run AFTER three render-blocking Firebase CDN
+  scripts. On mobile data the white landing page painted and sat there for
+  seconds before the handoff. The redirect is now the FIRST thing in `<head>`,
+  ahead of every external script, and paints the destination colour before
+  `location.replace`. Measured with all CDNs stalled: before, still on
+  `index.html` (transparent → white) at 400/900/1500 ms; after, already on the
+  dashboard at 400 ms. Do NOT move it back below the Firebase `<script>` tags.
+- **The splash exit must not scale.** `.nexa-splash.nexa-done .nexa-splash-inner`
+  used to add `transform: scale(1.07)` with a 500 ms transition, but the node is
+  removed at 380 ms — the zoom was cut off mid-flight and read as a jolt on
+  every app open. It is now an opacity-only cross-fade, and the teardown
+  timeout must stay >= the 0.3 s fade. `tests/splash-boot.test.js` asserts both.
+- **The splash font is declared inline.** It previously inherited its font from
+  `dashboard.css`, so the wordmark and tagline first rendered in the UA default
+  font and re-shaped when the 450 KB stylesheet landed (tagline 11 px → 10.245 px,
+  wordmark 27 px → 27.8 px mid-boot). The inline first-paint block now repeats
+  the `Plus Jakarta Sans` stack + tracking, so frame 1 and frame N agree. The
+  reflow diff went from 15 differing declarations to 1 (the logo's idle
+  animation).
+- `nexa-voice-room.css` / `nexa-videos.css` (65 KB, neither surface visible at
+  boot) load behind `media="print" onload="this.media='all'"` with a
+  `<noscript>` fallback. Both are verified to land and apply.
 
 ## Recent modernization (2026-09)
 - **Modern CSS layer (dashboard.css, dashboard.html, app-main.js, styles.css):** ADDITIVE "FLUID & MODERN 2026 POLISH" block appended to dashboard.css + a matching "MODERN POLISH — AUTH PAGES" block appended to styles.css (login/signup only; index/admin use their own styling). Dashboard polish uses @starting-style, clamp(), color-mix(), light-dark(), prefers-reduced-motion guard, ::selection, text-wrap: balance/pretty. Keep it additive — do NOT restyle the whole file.
