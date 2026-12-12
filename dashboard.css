@@ -15987,6 +15987,152 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
   :root { --desk-col: 1180px; }
   .msg { max-width: min(70%, 680px); }
 }
+/* ═══════════════════════════════════════════════════════════════════════════ */
+/* DESKTOP: A NAV RAIL BESIDE THE LIST (>=1024px only)                         */
+/* The desktop nav was the PHONE control — five 46px icon-only squares in a row */
+/* inside the sidebar header. On a 1920px screen that reads as a phone app     */
+/* stretched wide: unlabelled squares you must hover to identify, stacked on    */
+/* top of the chat list they belong to.                                        */
+/*                                                                             */
+/* Facebook/Messenger on a big screen is a RAIL COLUMN beside the list: icon +  */
+/* label rows, the selected row tinted. So the switcher is now a sibling of the */
+/* header (not a child of .top) and the sidebar is a grid: rail | list.        */
+/*                                                                             */
+/* The sidebar WIDENS by the rail's width instead of taking that width out of   */
+/* the list — a 380px sidebar with a 72px rail inside would leave 308px for a   */
+/* list designed at 380px, which is worse than the nav it replaced.             */
+/*                                                                             */
+/* The Connect/Community/Settings wide panes and the Moments feed are excluded: */
+/* they deliberately shrink this sidebar to a 168px rail, and nesting a rail    */
+/* inside that would leave ~90px for content. They keep their stacked switcher. */
+/*                                                                             */
+/* Tablets (769-1023px) keep the old horizontal icon row; phones hide it        */
+/* entirely because the bottom nav names the tabs.                              */
+/* ═══════════════════════════════════════════════════════════════════════════ */
+@media (min-width: 1024px) {
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar {
+    --nx-rail: 72px;
+    display: grid;
+    grid-template-columns: var(--nx-rail) 1fr;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "brand brand"
+      "rail  list";
+    width: calc(380px + var(--nx-rail));
+    min-width: calc(380px + var(--nx-rail));
+  }
+
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .top {
+    grid-area: brand;
+    border-bottom: 1px solid var(--border-dk);
+  }
+
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher {
+    grid-area: rail;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 8px 5px;
+    background: transparent;
+    border: none;
+    border-right: 1px solid var(--border-dk);
+    border-radius: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .tab-panes-container {
+    grid-area: list;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn {
+    width: 100%;
+    height: auto;
+    min-height: 54px;
+    padding: 9px 2px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    border-radius: 10px;
+    opacity: .72;
+    box-shadow: none;
+  }
+
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn i,
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn svg {
+    width: 21px;
+    height: 21px;
+    flex: 0 0 auto;
+  }
+
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .s-tab-label {
+    display: block;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: .1px;
+    line-height: 1;
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  /* Facebook tints the selected row instead of outlining it. */
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn.active {
+    opacity: 1;
+    background: color-mix(in srgb, var(--primary) 15%, transparent);
+    color: var(--primary);
+  }
+
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn:not(.active):hover {
+    opacity: 1;
+    background: var(--bg-2);
+  }
+
+  /* Dots sit on the row's corner now that each row is full width. */
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn .comm-tab-dot,
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn .story-tab-dot,
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn .connect-tab-dot,
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar > .sidebar-tab-switcher .s-tab-btn .app-update-dot {
+    top: 7px;
+    right: 9px;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1179px) {
+  body:not(.nexa-wide-pane):not(.nexa-wide-videos) .sidebar {
+    --nx-rail: 64px;
+    width: calc(340px + var(--nx-rail));
+    min-width: calc(340px + var(--nx-rail));
+  }
+}
+
+/* Tablets: horizontal icon row under the header, as before. */
+@media (min-width: 769px) and (max-width: 1023px) {
+  .sidebar > .sidebar-tab-switcher {
+    justify-content: space-between;
+    padding: 4px 8px;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    background: transparent;
+    border-bottom: 1px solid var(--border-dk);
+  }
+  .sidebar > .sidebar-tab-switcher .s-tab-btn { flex: 1 1 0; max-width: 46px; }
+}
+
+/* Phones: the bottom nav owns navigation; the sidebar switcher is gone. */
+@media (max-width: 768px) {
+  .sidebar > .sidebar-tab-switcher { display: none !important; }
+}
+
+/* Labels only mean anything in the desktop rail. */
+@media (max-width: 1023px) {
+  .s-tab-label { display: none; }
+}
+body.nexa-wide-pane .s-tab-label,
+body.nexa-wide-videos .s-tab-label { display: none; }
 
 /* ── ARCHIVED SECTION ───────────────────────────────────────────────────────
    One collapsible row at the bottom of the chat / group list. Deliberately

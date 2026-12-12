@@ -3680,6 +3680,44 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   the real code calls `window.getComputedStyle`.
 
 
+## Desktop navigation: the tab switcher is a RAIL COLUMN (>=1024px)
+- **The desktop nav was the PHONE control and that is the "make it like Facebook
+  on a big screen" complaint.** It was five 46px ICON-ONLY squares in a
+  horizontal row *inside* `.top`, i.e. unlabelled buttons stacked on top of the
+  chat list they belong to. On a 1920px screen that reads as a phone app
+  stretched wide — you cannot tell Chats from Community without hovering.
+- **The switcher is now a SIBLING of `.top`, not a child** (markup order in
+  `dashboard.html`: `.top` → `.sidebar-tab-switcher` → `.tab-panes-container`).
+  It must be able to own its own grid area. Every `.s-tab-label` span sits in
+  the button markup; the *labels* are what the CSS shows/hides per breakpoint.
+- **Desktop sidebar is a GRID: `rail | list`.** `--nx-rail` (72px) is the rail
+  track; `.top` spans both columns as the `brand` area; the switcher is the
+  `rail` area and `.tab-panes-container` is `list`. The rail stacks its rows
+  vertically (icon over a 9.5px label, 54px min-height) and the selected row is
+  TINTED (`color-mix(primary 15%)`) rather than outlined — the Facebook
+  convention.
+- **The sidebar WIDENS by the rail width; it must never take that width out of
+  the list.** `width: calc(380px + var(--nx-rail))`. A 380px sidebar with a
+  72px rail nested inside leaves 308px for a list designed at 380px — trading a
+  bad nav for a worse list. Narrow laptops (1024-1179px) drop to
+  `calc(340px + 64px)` so the chat pane keeps ~620px at 1024px (within 24px of
+  its pre-rail width).
+- **The grid is guarded `body:not(.nexa-wide-pane):not(.nexa-wide-videos)`.**
+  Those modes deliberately shrink the sidebar to a 168px rail; nesting a rail
+  inside one would leave ~90px for content. They keep their own stacked
+  switcher and their own `--nwp-side`/`--nv-side` offsets. Do NOT drop the
+  guard — it is the easiest thing to lose when editing the selector list.
+- **Breakpoint behaviour:** >=1024px the rail column; 769-1023px the old
+  horizontal icon row under the header; <=768px the switcher is
+  `display:none !important` because the mobile bottom nav owns navigation.
+  `.s-tab-label` is hidden below 1024px AND in both rail modes.
+- Tab ids (`sTabChats` … `sTabSettings`) are unchanged — `switchTab()` and the
+  mobile bottom nav both address them by id, and nothing in `app-main.js`
+  depended on the switcher's parent, so the move is JS-safe.
+- `tests/desktop-nav-rail.test.js` (12 assertions) enforces all of it: the
+  sibling relationship (scanned by div depth), the 5 labels, the grid areas,
+  the `calc(380px + rail)` width, the `:not()` guards, and the CRLF endings.
+
 ## Desktop (laptop) layout: idle home + wide tab panes
 - **The grey "Select a conversation" void is gone.** At >=1024px on the Chats tab
   with nothing open, `body.nexa-desk-idle` (toggled by `syncDesktopIdle()` in

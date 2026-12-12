@@ -485,16 +485,17 @@
           <i data-lucide="user-round"></i>
         </button>
       </div>
-      <!-- QUICK TAB SWITCHER FOR DESKTOP & SIDEBAR -->
-      <div class="sidebar-tab-switcher">
-        <button class="s-tab-btn active" id="sTabChats" onclick="switchTab('chats')" title="Chats"><i data-lucide="message-square"></i></button>
-        <button class="s-tab-btn" id="sTabStories" onclick="switchTab('stories')" title="Moments"><i data-lucide="circle-dot"></i><span class="story-tab-dot" id="storyTabDotDesktop" style="display:none;"></span></button>
-        <button class="s-tab-btn" id="sTabConnect" onclick="switchTab('connect')" title="Connect"><i data-lucide="user-plus"></i><span class="connect-tab-dot" id="connectTabDotDesktop" style="display:none;"></span></button>
-        <button class="s-tab-btn" id="sTabCommunity" onclick="switchTab('community')" title="Community"><i data-lucide="users"></i><span class="comm-tab-dot" id="commTabDotDesktop" style="display:none;"></span></button>
-        <button class="s-tab-btn" id="sTabSettings" onclick="switchTab('settings')" title="Settings"><i data-lucide="settings"></i><span class="app-update-dot" id="settingsTabDotDesktop" style="display:none;"></span></button>
-      </div>
     </div>
 
+      <!-- TAB RAIL — a column beside the list on desktop (Facebook/Messenger shape),
+         a row under the header on tablets, hidden on phones (bottom nav) -->
+      <div class="sidebar-tab-switcher">
+        <button class="s-tab-btn active" id="sTabChats" onclick="switchTab('chats')" title="Chats"><i data-lucide="message-square"></i><span class="s-tab-label">Chats</span></button>
+        <button class="s-tab-btn" id="sTabStories" onclick="switchTab('stories')" title="Moments"><i data-lucide="circle-dot"></i><span class="s-tab-label">Moments</span><span class="story-tab-dot" id="storyTabDotDesktop" style="display:none;"></span></button>
+        <button class="s-tab-btn" id="sTabConnect" onclick="switchTab('connect')" title="Connect"><i data-lucide="user-plus"></i><span class="s-tab-label">Connect</span><span class="connect-tab-dot" id="connectTabDotDesktop" style="display:none;"></span></button>
+        <button class="s-tab-btn" id="sTabCommunity" onclick="switchTab('community')" title="Community"><i data-lucide="users"></i><span class="s-tab-label">Community</span><span class="comm-tab-dot" id="commTabDotDesktop" style="display:none;"></span></button>
+        <button class="s-tab-btn" id="sTabSettings" onclick="switchTab('settings')" title="Settings"><i data-lucide="settings"></i><span class="s-tab-label">Settings</span><span class="app-update-dot" id="settingsTabDotDesktop" style="display:none;"></span></button>
+      </div>
     <!-- TAB PANES CONTAINER -->
     <div class="tab-panes-container">
       <!-- 1. CHATS TAB -->
