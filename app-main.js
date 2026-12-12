@@ -961,12 +961,19 @@ var _nexaSplashStage2 = false;
 function nexaSplashStage2() {
   if (_nexaSplashStage2) return;
   _nexaSplashStage2 = true;
+  // Count the dwell from the FIRST PAINT, not from this call. app-main.js is
+  // deferred, so on a fast open the mark may already have been on screen for
+  // longer than the dwell — waiting the full 550ms again would leave a bare
+  // logo sitting there for a beat it has already served.
+  const now = (window.performance && performance.now) ? performance.now() : Date.now();
+  const shownAt = typeof window.__nexaSplashShownAt === "number" ? window.__nexaSplashShownAt : now;
+  const wait = Math.max(0, (SPLASH_MARK_DWELL_MS || 550) - (now - shownAt));
   setTimeout(() => {
     const splash = document.getElementById('nexaSplash');
     if (!splash) return;
     if (splash.classList.contains('nexa-done')) return;
     splash.classList.add('nexa-splash-stage2');
-  }, SPLASH_MARK_DWELL_MS || 550);
+  }, wait);
 }
 
 /* Backstop: start the dwell as soon as this script runs, not only from the

@@ -327,6 +327,24 @@
         transform: none; transition: opacity .2s ease;
       }
     }
+    /* APK: the native splash already drew this exact composition and revealed
+       its text 550ms ago, so this copy must be a seamless continuation — no
+       entrance, no second text fade, no orbit popping in, and a still mark.
+       Mirrored from dashboard.css; without it the first frames (before that
+       stylesheet loads) would still run stage 1 and blink. */
+    html.nexa-native .nexa-splash-inner { animation: none; opacity: 1; }
+    html.nexa-native .nexa-splash-name,
+    html.nexa-native .nexa-splash-tag,
+    html.nexa-native .nexa-splash-eq,
+    html.nexa-native .nexa-splash-hold {
+      opacity: 1; transform: none; transition: none;
+    }
+    html.nexa-native .nexa-splash-ring,
+    html.nexa-native .nexa-splash-sat { display: none; }
+    html.nexa-native .nexa-splash-logo,
+    html.nexa-native .nexa-splash-logo::after { animation: none; transform: none; }
+    html.nexa-native .nexa-splash-logo { background: #166fe5; box-shadow: none; }
+
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -394,14 +412,25 @@
     // bare mark with no text and no sign of life. This inline script runs
     // first and needs nothing external, so the text always arrives.
     // app-main.js calls nexaSplashStage2() too; the guard makes it idempotent.
-    setTimeout(function () {
-      try {
-        var s = document.getElementById('nexaSplash');
-        if (s && !s.classList.contains('nexa-done')) {
-          s.classList.add('nexa-splash-stage2');
-        }
-      } catch (e) {}
-    }, 550);
+    // Web only. In the APK the native splash revealed the text long ago, so
+    // this beat would only blank it and fade it back in (see the
+    // html.nexa-native rules above, which pin it visible).
+    if (!/NexaMobileNative/.test(navigator.userAgent)) {
+      // Stamped HERE, at first paint, so the dwell is measured from when the
+      // user actually started seeing the mark. A fast open must not sit on a
+      // bare logo for a beat it has already served — app-main.js reads this
+      // and only waits out the remainder.
+      window.__nexaSplashShownAt = (window.performance && performance.now)
+        ? performance.now() : Date.now();
+      setTimeout(function () {
+        try {
+          var s = document.getElementById('nexaSplash');
+          if (s && !s.classList.contains('nexa-done')) {
+            s.classList.add('nexa-splash-stage2');
+          }
+        } catch (e) {}
+      }, 550);
+    }
   })();
 </script>
 </head>

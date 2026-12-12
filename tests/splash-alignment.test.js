@@ -278,6 +278,70 @@ if (haveAndroid) {
   });
 }
 
+console.log("\n\u2500\u2500 APK hand-off: one splash, not two \u2500\u2500");
+
+/* In the APK the native splash is on screen from process start. The web splash
+   then paints the SAME composition underneath and the native layer fades out
+   over it. If the web copy runs its own entrance, the user sees the wordmark
+   fade in a SECOND time (appear -> vanish -> reappear) and an orbit pop into
+   existence around a mark that was still — the "two splash screens" report. */
+t("the native copy has no entrance and shows its text immediately", () => {
+  ok(/html\.nexa-native \.nexa-splash-inner \{ animation: none; opacity: 1; \}/.test(DASH_CSS),
+     "native copy must not re-run the inner entrance");
+  const m = DASH_CSS.match(/html\.nexa-native \.nexa-splash-name,[\s\S]*?\{[\s\S]*?\}/);
+  ok(m, "native text block override missing");
+  ok(/opacity: 1/.test(m[0]), "wordmark must be visible at once, not faded in again");
+  ok(/transition: none/.test(m[0]), "no second text fade on native");
+});
+
+t("the orbit is not drawn on native", () => {
+  // The native splash has no rings/satellites; drawing them here pops a whole
+  // orbit into being at the hand-off.
+  ok(/html\.nexa-native \.nexa-splash-ring,[\s\S]*?\.nexa-splash-sat \{ display: none; \}/.test(DASH_CSS),
+     "rings and satellites must be display:none under html.nexa-native");
+});
+
+t("the mark is still on native", () => {
+  const m = DASH_CSS.match(/html\.nexa-native \.nexa-splash-logo,[\s\S]*?\{[\s\S]*?\}/);
+  ok(m && /animation: none/.test(m[0]), "mark must not start moving at the hand-off");
+});
+
+t("the inline first-paint copy mirrors the native overrides", () => {
+  // The inline <style> paints BEFORE dashboard.css parses; without its own
+  // copies the first frames would still run stage 1 and blink.
+  ok(/html\.nexa-native \.nexa-splash-inner \{ animation: none; opacity: 1; \}/.test(DASH_HTML),
+     "inline copy must pin the inner block too");
+  ok(/html\.nexa-native \.nexa-splash-ring,\s*\n\s*html\.nexa-native \.nexa-splash-sat \{ display: none; \}/.test(DASH_HTML),
+     "inline copy must hide the orbit too");
+  ok(/html\.nexa-native \.nexa-splash-name,[\s\S]{0,400}?opacity: 1; transform: none; transition: none;/.test(DASH_HTML),
+     "inline copy must show the text immediately");
+});
+
+t("stage 2 is skipped in the APK", () => {
+  ok(/NexaMobileNative\/\.test|\/NexaMobileNative\/\|NexaMobileNative/.test(DASH_HTML) ||
+     /if \(!\/NexaMobileNative\/\.test\(navigator\.userAgent\)\)/.test(DASH_HTML),
+     "the stage-2 timer must not run natively (the text is already up)");
+});
+
+t("the splash background matches the inline copy", () => {
+  // dashboard.css used a flat var(--bg-0) while the inline copy drew a radial
+  // wash, so the background visibly jumped when the stylesheet loaded.
+  const inline = DASH_HTML.match(/background: radial-gradient\(120% 120% at 50% 30%, #f2f6ff 0%, #e8eefb 45%, #dfe7f6 100%\)/);
+  ok(inline, "inline copy must keep its radial wash");
+  const css = DASH_CSS.match(/\.nexa-splash \{[\s\S]*?background: radial-gradient\(120% 120% at 50% 30%, #f2f6ff 0%, #e8eefb 45%, #dfe7f6 100%\)/);
+  ok(css, "dashboard.css must use the same wash, not a flat var(--bg-0)");
+});
+
+t("the stage-2 dwell is measured from first paint", () => {
+  // app-main.js is deferred, so on a fast open the mark may already have been
+  // visible longer than the dwell. Waiting the full 550ms again leaves a bare
+  // logo on screen for a beat it has already served.
+  const APP = read("app-main.js");
+  ok(/__nexaSplashShownAt/.test(DASH_HTML), "first paint must stamp __nexaSplashShownAt");
+  ok(/__nexaSplashShownAt/.test(APP), "nexaSplashStage2 must read that stamp");
+  ok(/Math\.max\(0,/.test(APP), "the wait must be clamped at zero, never negative");
+});
+
 console.log("\n\u2500\u2500 Line endings \u2500\u2500");
 
 t("edited frontend files keep CRLF", () => {

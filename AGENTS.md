@@ -1271,6 +1271,59 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   position across both stages; reduced-motion still reveals the text without the
   slide. `tests/splash-alignment.test.js` locks all of it (24 checks).
 
+## Splash on the APK: ONE splash, not two (do NOT regress)
+- **The APK draws the splash twice, and the web copy must not restart it.** The
+  native splash (`activity_splash.xml`) is on screen from process start and stays
+  until the page paints; underneath it, `dashboard.html` has its own
+  `.nexa-splash`. `MainActivity.hideNativeSplash()` then cross-dissolves the
+  native layer out over the web one. That only reads as ONE splash if the web
+  copy is a seamless CONTINUATION — same composition, already fully opaque, no
+  motion starting. Everything below is that.
+- **No entrance, no second text fade.** `html.nexa-native .nexa-splash-inner`
+  is `animation: none; opacity: 1`, and the stage-2 text block
+  (`.nexa-splash-name`/`-tag`/`-eq`/`-hold`) is pinned `opacity: 1;
+  transform: none; transition: none`. Without this the wordmark the native
+  splash faded up at 550ms goes back to `opacity 0` and fades in AGAIN —
+  measured at 0.26 mid-hand-off — i.e. appear → vanish → reappear. That IS the
+  "I think I have two splash screens" report.
+- **No orbit, still mark.** `html.nexa-native .nexa-splash-ring` /
+  `.nexa-splash-sat` are `display: none`, and the logo's `animation` is `none`.
+  The native splash draws a flat vector logo with no rings, satellites, tilt or
+  breathe, so showing them here pops a whole orbit into existence and starts the
+  mark moving at the exact moment of the hand-off — the tell that there are two.
+- **Flat mark on the APK only.** `html.nexa-native .nexa-splash-logo` is
+  `background: #166fe5; box-shadow: none` — exactly what
+  `nexa_splash_logo.xml` draws. The native vector cannot carry a gradient
+  (`<gradient>` in a vector needs API 24 and `minSdk` is 23) or a shadow, so
+  leaving the web copy's 140deg gradient + `0 18px 50px` shadow here makes both
+  pop in at the hand-off. The BROWSER keeps the gradient and the shadow.
+- **The equaliser KEEPS animating on native.** Native runs its own bar pulse
+  (`startSplashEqualiser`), so freezing the web one would make the bars stop dead
+  at the hand-off. The two can't share a phase, but they are 3px bars and the
+  offset is imperceptible; a live indicator beats a dead one.
+- **The inline first-paint copy in `dashboard.html` mirrors ALL of it.** That
+  `<style>` paints before `dashboard.css` parses, so without its own copies the
+  first frames still run stage 1 and blink. Keep the two blocks in sync.
+- **Stage 2 is web-only.** The inline timer is wrapped in
+  `if (!/NexaMobileNative/.test(navigator.userAgent))` — natively the text has
+  been up since 550ms of activity, so the beat would only blank it.
+- **`nexaSplashStage2()` measures the dwell from FIRST PAINT**, not from the
+  call. `app-main.js` is deferred, so on a fast open the mark may already have
+  been visible longer than `SPLASH_MARK_DWELL_MS`; waiting the full 550ms again
+  leaves a bare logo on screen for a beat it has already served. The inline
+  script stamps `window.__nexaSplashShownAt`; the wait is
+  `Math.max(0, dwell - (now - shownAt))`.
+- **The splash background is a radial wash in BOTH copies.** `dashboard.css`
+  used `background: var(--bg-0)` (flat `#edf1f7`) while the inline copy drew
+  `radial-gradient(120% 120% at 50% 30%, #f2f6ff, #e8eefb, #dfe7f6)`, so the
+  background jumped the moment the stylesheet loaded. Keep them identical.
+- Verified native-vs-web at 390x844: orb `129,356` both, mark `159,386` both,
+  wordmark y `508` both, tagline y `558` both, mark 72x72 both. So the native →
+  web hand-off moves nothing. Locked by `tests/splash-alignment.test.js`
+  ("APK hand-off: one splash, not two").
+- The BROWSER is deliberately untouched: full gradient mark, shadow, orbit,
+  tilt/breathe, and the two-stage entrance all still run there.
+
 ## Wide-screen tab panes: only the ACTIVE one may be shown (do NOT regress)
 - **The wide-pane rule MUST be qualified with `.active`.**
   `body.nexa-wide-pane #tabPaneConnect.active` — not `#tabPaneConnect`. The rule

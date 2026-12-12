@@ -8569,7 +8569,11 @@ a:focus-visible, [tabindex]:focus-visible {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: var(--bg-0);
+  /* The SAME radial wash as the inline first-paint copy in dashboard.html.
+     This used to be a flat var(--bg-0), so the background visibly jumped from
+     a gradient to a flat fill the moment this stylesheet loaded. Keep the two
+     declarations identical. */
+  background: radial-gradient(120% 120% at 50% 30%, #f2f6ff 0%, #e8eefb 45%, #dfe7f6 100%);
   color: var(--sp-ink);
   transition: opacity 0.55s ease, visibility 0.55s ease;
 }
@@ -8988,12 +8992,62 @@ a:focus-visible, [tabindex]:focus-visible {
   .nexa-splash-tag { font-size: 11px; letter-spacing: 2.8px; }
 }
 
-/* The native splash already shows this composition, so the intro fade must NOT
-   run on Android: the native layer fades out while this would fade in, and the
-   two overlapping fades dip to half opacity in between — the flash felt at
-   hand-off. At full opacity the native layer's own 260ms fade reveals it as one
-   clean cross-dissolve. */
+/* ═══ THE APK'S SPLASH IS THE NATIVE ONE — this copy is a SEAM ══════════════
+   In the APK the native splash (activity_splash.xml) is already on screen from
+   process start and stays until the page paints. When the WebView finally
+   appears, the browser is showing its OWN .nexa-splash underneath — so the
+   hand-off drew the same composition TWICE, and because this copy runs its own
+   entrance the text faded in a second time: appear -> vanish -> reappear.
+
+   This block makes the web splash a seamless CONTINUATION of the native one:
+   identical composition, already at full opacity, and every motion frozen.
+   MainActivity's 260ms cross-dissolve then reveals the identical picture, so
+   there is nothing to see — which is exactly the WhatsApp behaviour: the
+   launch image never changes, it just gives way to the app.
+
+   Do NOT re-enable any splash animation under html.nexa-native. The native
+   splash cannot reproduce them, so the mark would sit perfectly still for the
+   whole launch and then suddenly start moving at the exact moment of the
+   hand-off. That difference IS the "two splash screens" tell. */
+
+/* No entrance: the native layer already did it. */
 html.nexa-native .nexa-splash-inner { animation: none; opacity: 1; }
+
+/* Stage 2 is a WEB-only beat. Natively the text was revealed 550ms ago, so
+   re-running it here blanks the wordmark and fades it back in. Show it at
+   once instead. */
+html.nexa-native .nexa-splash-name,
+html.nexa-native .nexa-splash-tag,
+html.nexa-native .nexa-splash-eq,
+html.nexa-native .nexa-splash-hold {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+/* Still mark. The native splash draws a flat vector logo with no rings and no
+   satellites, so showing them here would pop a whole orbit into existence. */
+html.nexa-native .nexa-splash-ring,
+html.nexa-native .nexa-splash-sat { display: none; }
+html.nexa-native .nexa-splash-logo,
+html.nexa-native .nexa-splash-logo::after {
+  animation: none;
+  transform: none;
+}
+/* Flat fill, no drop shadow — exactly what nexa_splash_logo.xml draws. The
+   native mark is a single-colour vector (a vector gradient would need API 24
+   and this app supports API 23) with no elevation, so leaving the web copy's
+   140deg gradient and 18px/50px shadow here makes both pop in at the moment of
+   the hand-off. The browser keeps the full gradient + shadow; only the APK
+   flattens, and only for the launch screen. */
+html.nexa-native .nexa-splash-logo {
+  background: #166fe5;
+  box-shadow: none;
+}
+/* The equaliser KEEPS animating: the native splash runs its own bar pulse
+   (startSplashEqualiser), so freezing this one would make the bars stop dead
+   at the hand-off. The two can't share a phase, but they are 3px bars — the
+   offset is imperceptible, and a live indicator is better than a dead one. */
 
 /* Android WebView: large blurs are re-rasterised on every composited frame and
    read as a shake. Keep the aurora as soft static washes instead. */
