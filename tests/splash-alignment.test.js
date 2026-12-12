@@ -342,6 +342,71 @@ t("the stage-2 dwell is measured from first paint", () => {
   ok(/Math\.max\(0,/.test(APP), "the wait must be clamped at zero, never negative");
 });
 
+console.log("\n\u2500\u2500 Animations must not move layout \u2500\u2500");
+
+/* A keyframe that animates `left`/`top`/`width`/`height` re-runs LAYOUT on every
+   frame. The splash sheens did exactly that, and on a phone-width open the page
+   measured a Cumulative Layout Shift of 0.4865 — "poor" on Core Web Vitals, and
+   felt as a small shake while the splash was up. Moving the same elements with
+   transform instead brought it to 0 with no visual change. */
+
+t("no keyframe animates a layout property", () => {
+  const src = DASH_CSS.replace(/\r/g, "");
+  const offenders = [];
+  const re = /@keyframes\s+([A-Za-z0-9_-]+)\s*\{/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const name = m[1];
+    let i = m.index + m[0].length, depth = 1;
+    while (i < src.length && depth) {
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}") depth--;
+      i++;
+    }
+    const body = src.slice(m.index + m[0].length, i - 1);
+    const props = body.match(/\b(left|top|right|bottom|width|height|margin|padding)\s*:/g);
+    if (!props) continue;
+    // Only flag keyframes that something actually uses.
+    if (!new RegExp("animation[^;]*\\b" + name + "\\b").test(src)) continue;
+    offenders.push(name + " (" + [...new Set(props.map((p) => p.replace(/\s*:$/, "")))].join(",") + ")");
+  }
+  ok(offenders.length === 0,
+     "these keyframes animate layout properties, which re-flows every frame: " + offenders.join("; "));
+});
+
+t("the splash sheen sweeps with transform", () => {
+  const src = DASH_CSS.replace(/\r/g, "");
+  const m = /@keyframes nexaSplashSheen \{([\s\S]*?)\}/.exec(src);
+  ok(m, "nexaSplashSheen missing");
+  ok(/translateX/.test(m[1]), "the sheen must translate, not move `left`");
+  ok(!/left\s*:/.test(m[1]), "the sheen must not animate `left`");
+  // The rotation the old base rule carried has to survive inside the keyframe,
+  // or the bar stops being slanted.
+  ok(/rotate\(14deg\)/.test(m[1]), "the 14deg slant must be preserved");
+});
+
+t("the logo sweep sweeps with transform", () => {
+  const src = DASH_CSS.replace(/\r/g, "");
+  const m = /@keyframes nexaSplashSweep \{([\s\S]*?)\}/.exec(src);
+  ok(m, "nexaSplashSweep missing");
+  ok(/translateX/.test(m[1]), "the sweep must translate, not move `left`");
+  ok(!/left\s*:/.test(m[1]), "the sweep must not animate `left`");
+  ok(/rotate\(12deg\)/.test(m[1]), "the 12deg slant must be preserved");
+  // The inline first-paint copy has its own keyframe; keep them in step.
+  const inline = DASH_HTML.replace(/\r/g, "");
+  const im = /@keyframes nexaSplashSweep \{([\s\S]*?)\}/.exec(inline);
+  ok(im && /translateX/.test(im[1]) && !/left\s*:/.test(im[1]),
+     "the inline copy of nexaSplashSweep must use transform too");
+});
+
+t("the recording bars scale instead of resizing", () => {
+  const src = DASH_CSS.replace(/\r/g, "");
+  const m = /@keyframes vnRecPulse \{([\s\S]*?)\}/.exec(src);
+  ok(m, "vnRecPulse missing");
+  ok(/scaleY/.test(m[1]), "the bars must scaleY, not animate `height`");
+  ok(!/height\s*:/.test(m[1]), "the bars must not animate `height`");
+});
+
 console.log("\n\u2500\u2500 Line endings \u2500\u2500");
 
 t("edited frontend files keep CRLF", () => {

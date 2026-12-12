@@ -1271,6 +1271,45 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   position across both stages; reduced-motion still reveals the text without the
   slide. `tests/splash-alignment.test.js` locks all of it (24 checks).
 
+## Animations must never move layout (do NOT regress)
+- **No `@keyframes` may animate `left`/`top`/`width`/`height`/`margin`/`padding`.**
+  Those are LAYOUT properties: every frame of the animation re-runs layout, so a
+  decorative loop quietly re-flows the page 60 times a second. Animate `transform`
+  (`translateX`, `scaleY`) or `opacity` instead — they are composited.
+- **The splash sheens were the big one.** `nexaSplashSheen` (`.nexa-splash::after`,
+  a 60%-wide 220%-tall bar) and `nexaSplashSweep` (`.nexa-splash-logo::after`)
+  both animated `left`. Measured on a phone-width open: **CLS 0.4865** — "poor"
+  on Core Web Vitals, and felt as the "small shake while opening". Both now
+  `translateX(...) rotate(...)`; CLS is **0**. The rotation MUST stay inside the
+  keyframe (the old base rule carried `transform: rotate(14deg)` / `rotate(12deg)`
+  and a keyframe overrides the base `transform`, so dropping it un-slants the bar).
+  The inline first-paint copy in `dashboard.html` has its own `nexaSplashSweep`
+  keyframe — fix both or the first frames still re-flow.
+- **`vnRecPulse`** (the voice-note recording bars) animated `height`. Now
+  `scaleY` from a fixed `height: 14px` with `transform-origin: bottom center`;
+  the rest pose is still 3x5px. The `prefers-reduced-motion` override was
+  `height: 9px` and is now `scaleY(0.64)`.
+- Locked by `tests/splash-alignment.test.js` ("Animations must not move layout"),
+  which walks EVERY `@keyframes` block and fails on any used one that animates a
+  layout property — so a future decorative loop can't reintroduce this.
+- Measure with Playwright: `PerformanceObserver({type:'layout-shift'})` +
+  `addInitScript` before `goto`, then sum the entries. Anything over ~0.01 on an
+  open is a real shake.
+
+## No APK rebuild is needed for web-side fixes (the APK has NO bundled assets)
+- `nexa-andriod` has **no `app/src/main/assets`** — `MainActivity` only ever calls
+  `webView.loadUrl(APP_URL)` (`https://nexa-qydr.onrender.com`). The APK is a
+  pure shell, so **every web deploy reaches already-installed APKs** on next
+  launch. Do not bump `NEXA_LATEST_APP_VERSION` / `versionName` just because a
+  web file changed; a rebuild is only needed for changes to the Android source
+  (layout drawables, MainActivity, manifest, native splash, deep links).
+- Corollary: when the APK looks stale after a web deploy, the cause is the
+  service worker (`CACHE_NAME` in `firebase-messaging-sw.js` must be bumped per
+  release) or the browser cache — not a missing rebuild.
+- Consequence for the splash work: the `html.nexa-native` CSS overrides ship via
+  the web and take effect immediately; the native splash composition already
+  matches, so no APK release is required for the hand-off fix.
+
 ## Splash on the APK: ONE splash, not two (do NOT regress)
 - **The APK draws the splash twice, and the web copy must not restart it.** The
   native splash (`activity_splash.xml`) is on screen from process start and stays
