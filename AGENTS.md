@@ -2044,8 +2044,21 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   2. `shareStatus()` filters excluded uids out of the story push fan-out.
   3. `shareStatus()` / `reshareStory()` stamp `hiddenFrom: storyExclusions.slice()`
      onto the story doc as an audience SNAPSHOT.
+- **STORY-ONLY. Videos are PUBLIC and must stay public.** This is a hard product
+  rule: the hide list never touches the `videos` collection. Videos are a public
+  feed (`nexa-videos.js` uses a plain `collection('videos').orderBy('createdAt','desc')`
+  with NO connection filter and NO exclusion filter) — anyone can watch them,
+  connected or not. `tests/story-privacy.test.js` asserts that `nexa-videos.js`
+  contains no `storyExclusions`/`isConnectedTo`/`myConnections`, that
+  `isStoryAuthorExcluded()` has exactly ONE call site (the status listener), and
+  that the copy never says "Moments".
+- **Say "Story", never "Moments", in this feature's copy.** The "Moments" TAB
+  holds BOTH the stories rail and the public video feed, so "Hide my Moments
+  from" reads as if it hides videos — it confused the owner. The picker/rows/
+  notes say "Hide my Story from", and the Settings note states explicitly
+  "Your videos stay public — anyone can watch them."
 - **Candidates are accepted connections only** (`storyExclusionCandidates`),
-  because non-connections can't see Moments anyway. Toggling writes the WHOLE
+  because non-connections can't see your Story anyway. Toggling writes the WHOLE
   array each time (small list, one merge write) and ROLLS BACK on failure so the
   UI never lies about what was saved.
 - **Picker surfaces:** composer audience row (`#storyAudienceRow`) and

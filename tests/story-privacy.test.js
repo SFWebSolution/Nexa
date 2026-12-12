@@ -297,7 +297,40 @@ function themeChecks() {
      'ratio ' + ratio([232, 238, 247], darkCard).toFixed(2));
 }
 
-// ── 10. CRLF preserved ────────────────────────────────────────────────────
+// ── 10. Story-only: videos MUST stay public ───────────────────────────────
+// The hide list is a STORY feature. Videos are a public feed - anyone can watch
+// them whether you're connected or not. This section locks that contract in so
+// the exclusion list can never silently start filtering videos, and so the UI
+// copy can't imply that it does.
+function videoIndependenceChecks() {
+  const videos = fs.readFileSync(path.join(ROOT, 'nexa-videos.js'), 'utf8');
+
+  ok('video feed is NOT filtered by the story exclusion list',
+     videos.indexOf('storyExclusions') === -1);
+  ok('video feed is NOT filtered by connections',
+     videos.indexOf('isConnectedTo') === -1 && videos.indexOf('myConnections') === -1);
+  ok('video feed is a plain newest-first public query',
+     /collection\('videos'\)[\s\S]{0,80}orderBy\('createdAt',\s*'desc'\)/.test(videos) ||
+     /collection\("videos"\)[\s\S]{0,80}orderBy\("createdAt",\s*"desc"\)/.test(videos));
+
+  // The exclusion list must only ever be applied to `status` (stories).
+  // Count CALL sites, not the function definition itself.
+  const occurrences = src.split('isStoryAuthorExcluded(').length - 1;
+  const hasDefinition = src.indexOf('function isStoryAuthorExcluded(') !== -1;
+  const statusFilterSites = occurrences - (hasDefinition ? 1 : 0);
+  ok('isStoryAuthorExcluded is called only in the story path', statusFilterSites === 1,
+     'found ' + statusFilterSites + ' call sites');
+
+  // Copy must not claim to hide Moments (the tab that also holds videos).
+  ok('settings row says Story, not Moments',
+     dash.indexOf('Hide my Story from') !== -1 && dash.indexOf('Hide my Moments from') === -1);
+  ok('settings note states videos stay public',
+     /Your videos stay public/i.test(dash));
+  ok('picker subtitle says Story, not Moments',
+     /see your Story/.test(src) && !/see your Moments/.test(src));
+}
+
+// ── 11. CRLF preserved ────────────────────────────────────────────────────
 function lineEndingChecks() {
   const dashRaw = fs.readFileSync(path.join(ROOT, 'dashboard.html'));
   const cssRaw = fs.readFileSync(path.join(ROOT, 'dashboard.css'));
@@ -319,6 +352,7 @@ async function finish() {
   try { countChecks(); } catch (e) { failed++; fails.push('countChecks threw: ' + e.message); }
   try { structuralChecks(); } catch (e) { failed++; fails.push('structuralChecks threw: ' + e.message); }
   try { themeChecks(); } catch (e) { failed++; fails.push('themeChecks threw: ' + e.message); }
+  try { videoIndependenceChecks(); } catch (e) { failed++; fails.push('videoIndependenceChecks threw: ' + e.message); }
   try { lineEndingChecks(); } catch (e) { failed++; fails.push('lineEndingChecks threw: ' + e.message); }
 
   if (failed) {

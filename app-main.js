@@ -11786,7 +11786,7 @@ function updateStoryPrivacyUI() {
   const n = storyExclusions.length;
   const sub = n === 0
     ? 'Nobody — all your connections can see them'
-    : n + (n === 1 ? ' person' : ' people') + ' can\u2019t see your Moments';
+    : n + (n === 1 ? ' person' : ' people') + ' can\u2019t see your Story';
   const settingsSub = document.getElementById('storyPrivacySub');
   if (settingsSub) settingsSub.textContent = sub;
   const audienceSub = document.getElementById('storyAudienceSub');
@@ -11800,7 +11800,7 @@ function updateStoryPrivacyUI() {
 }
 
 /* People eligible to be excluded: accepted connections only. Anyone else can't
-   see your Moments anyway, so listing them would be noise. */
+   see your Story anyway, so listing them would be noise. */
 function storyExclusionCandidates() {
   return Object.keys(myConnections || {})
     .filter(uid => uid && uid !== currentUser?.uid && isConnectedTo(uid))
@@ -11843,7 +11843,7 @@ function renderStoryPrivacyList() {
   if (!people.length) {
     box.innerHTML = '<div class="sp-empty">' +
       (q ? 'Nobody matched \u201c' + escapeHtml(q) + '\u201d'
-         : 'Connect with people first \u2014 only your connections can see your Moments.') +
+         : 'Connect with people first \u2014 only your connections can see your Story.') +
       '</div>';
     return;
   }
@@ -11906,7 +11906,7 @@ function startStatusListener() {
         const uid = s.uid;
         if (!uid) return;
         // Persistent exclusion, BOTH directions:
-        //  - an author on MY "Hide my Moments from" list never paints for me;
+        //  - an author on MY "Hide my Story from" list never paints for me;
         //  - a story whose author excluded ME (hiddenFrom) is skipped too.
         // Filtering here covers the rail, the viewer and the tab dot at once.
         if (isStoryAuthorExcluded(uid)) return;
@@ -13778,7 +13778,7 @@ async function shareStatus() {
     setStoryUploadUI(true, 96, "Posting…");
     await db.collection("status").add(statusData);
     // Only accepted connections can see stories, so notify exactly those -
-    // minus anyone the user has persistently excluded from their Moments.
+    // minus anyone the user has persistently excluded from their Story.
     const storyViewers = Object.values(myConnections || {})
       .filter(c => c && c.status === 'accepted' && c.otherUid)
       .map(c => c.otherUid)
