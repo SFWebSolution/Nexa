@@ -2096,6 +2096,31 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   a portable JDK from adoptium works when apt is unavailable), then
   `@firebase/rules-unit-testing` `initializeTestEnvironment({firestore:{rules}})`.
 
+## Video "focus" (theater) mode — NOT fullscreen (do NOT swap in the Fullscreen API)
+- **A floating `#nvFocusBtn` (`.nv-focus`, top-right just left of `.nv-sound`)
+  gives a posted video the whole Moments pane** by hiding the stories rail, the
+  Moments header and the "Videos" header — `#tabPaneStories.nv-focused > …`
+  collapses them with `display:none` so the feed actually GAINS the height
+  (measured +182px at 430×900) instead of leaving a blank strip.
+- **It is deliberately NOT `requestFullscreen()`.** The owner asked for "full
+  video stuff, not that full screen" — the app's own top nav must stay visible
+  and nothing may leave the page. `nexa-videos.js` contains no
+  `requestFullscreen`/`exitFullscreen` and `tests/video-focus.test.js` asserts
+  that, plus that the CSS never fakes it with `position:fixed` on the pane.
+- **Exit paths:** the same button (icon flips maximize-2 ⇄ minimize-2, `.on`
+  tints it), **Escape**, and leaving the tab — `stop()` calls `exitFocus()` so
+  the pane can never be stranded focused after a tab switch. `setFocus()` is
+  idempotent and `exitFocus()` is safe when already out.
+- State lives in `state.focused` (nexa-videos.js); the inline `onclick` calls
+  the global `window.nexaVideosToggleFocus`, which must stay exposed.
+- The rail/headers hide only while focused; the sound button, action rail,
+  progress bar, scrubbing and the `nv-clear-nav` bottom-nav clearance are all
+  untouched (the feed keeps its full height in focus mode).
+- `tests/video-focus.test.js` (33 assertions) extracts the REAL
+  setFocus/toggleFocus/exitFocus and runs them in a `vm` with a DOM stub;
+  mutation-checked (breaking the rail rule or removing `exitFocus()` from
+  `stop()` each fail the suite).
+
 ## Landing page identity (index.html) — "Your people. Your story."
 - **The identity is: Nexa is for the person the crowded apps bury.** The big
   platforms are built for REACH (everyone, ranked by an algorithm); Nexa is built

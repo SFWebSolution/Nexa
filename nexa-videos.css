@@ -660,3 +660,47 @@
 @media (prefers-reduced-motion: reduce) {
   .nv-spinner { animation: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   FOCUS / THEATER MODE
+   The button gives the video the whole Moments pane by hiding the stories rail
+   and both headers. It is NOT the Fullscreen API on purpose: the app's top nav
+   stays visible, the bottom nav keeps working, and nothing leaves the page.
+   Toggled by .nv-focused on #tabPaneStories (nexa-videos.js setFocus()).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.nv-focus {
+  position: absolute;
+  top: 14px;
+  right: 62px;              /* sits just left of .nv-sound */
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  border: none;
+  color: #fff;
+  background: rgba(0,0,0,0.42);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  z-index: 7;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.nv-focus.on { background: rgba(22,111,229,0.85); }
+.nv-focus:active { transform: scale(0.9); }
+
+/* While focused, the pane shows nothing but the video. The rail and both
+   headers collapse (display:none, not just visually hidden) so the feed gets
+   their height back instead of leaving a blank strip. */
+#tabPaneStories.nv-focused > .moments-head,
+#tabPaneStories.nv-focused > .moments-rail,
+#tabPaneStories.nv-focused > .moments-feed-head {
+  display: none !important;
+}
+
+/* Small screens: keep both controls clear of each other and tappable. */
+@media (max-width: 480px) {
+  .nv-focus { right: 60px; width: 38px; height: 38px; }
+  .nv-sound { width: 38px; height: 38px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-focus { transition: none; }
+}

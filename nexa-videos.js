@@ -79,6 +79,7 @@
     myUnsub: null,
     lastTapZone: 'c',      // 'l' | 'c' | 'r' — which third of the card was tapped
     focusVideoId: null,    // ?video=<id> deep-link target
+    focused: false,        // theater mode: pane shows only the video
     focusFetching: false,
     soundOn: (function () { try { var s = localStorage.getItem('nexa_videos_sound'); return s === null ? true : s === '1'; } catch (e) { return true; } })()
   };
@@ -199,6 +200,7 @@
   }
 
   function stop() {
+    exitFocus();
     if (state.unsub) { try { state.unsub(); } catch (e) {} state.unsub = null; }
     // Leaving the tab must silence the clip, not just drop the listener.
     const feed = el('nvFeed');
@@ -244,6 +246,9 @@
         '<div class="nv-feed" id="nvFeed" tabindex="0"></div>' +
         '<button class="nv-sound" id="nvSoundBtn" onclick="nexaVideosToggleSound()" aria-label="Toggle sound">' +
           '<i data-lucide="volume-x" style="width:20px;height:20px;"></i></button>' +
+        '<button class="nv-focus" id="nvFocusBtn" onclick="nexaVideosToggleFocus()"' +
+          ' aria-label="Watch this video with nothing else on screen">' +
+          '<i data-lucide="maximize-2" style="width:19px;height:19px;"></i></button>' +
         '<div class="nv-load-older" id="nvLoadOlder" style="display:none;">Loading…</div>';
       const feed = el('nvFeed');
       feed.addEventListener('click', onFeedClick);
@@ -672,6 +677,38 @@
   // Sound is ON by default. If the browser blocks audible autoplay before the
   // first gesture, tryPlay falls back to muted and flips the button; one tap on
   // it re-enables audio for the whole feed (and it sticks for next time).
+  /* ── Focus / theater mode ─────────────────────────────────────────────────
+     Gives the video the entire Moments pane by hiding the stories rail, the
+     Moments header and the "Videos" header. Deliberately NOT the Fullscreen API:
+     the app's own top nav stays visible, the bottom nav keeps working, and
+     nothing leaves the page. Escape / leaving the tab also exits. */
+  function setFocus(on) {
+    state.focused = !!on;
+    const pane = document.getElementById('tabPaneStories');
+    if (pane) pane.classList.toggle('nv-focused', state.focused);
+    const btn = el('nvFocusBtn');
+    if (btn) {
+      btn.classList.toggle('on', state.focused);
+      btn.setAttribute('aria-label', state.focused
+        ? 'Exit focus mode' : 'Watch this video with nothing else on screen');
+      btn.innerHTML = '<i data-lucide="' + (state.focused ? 'minimize-2' : 'maximize-2') +
+        '" style="width:19px;height:19px;"></i>';
+    }
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  function toggleFocus() { setFocus(!state.focused); }
+
+  function exitFocus() { if (state.focused) setFocus(false); }
+
+  // Escape leaves focus mode. Registered once, and only acts while focused.
+  if (typeof document !== 'undefined' && !window.__nvFocusKeyBound) {
+    window.__nvFocusKeyBound = true;
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.focused) { setFocus(false); }
+    });
+  }
+
   function applySound() {
     const on = !!state.soundOn;
     syncSoundButton();
@@ -1892,6 +1929,8 @@
   if (window.addEventListener) window.addEventListener('pagehide', pausePreview);
 
   // ── public API ───────────────────────────────────────────────────────────
+  window.nexaVideosToggleFocus = toggleFocus;
+
   window.NexaVideos = {
     open: open,
     close: stop,
