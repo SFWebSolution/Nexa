@@ -3033,8 +3033,29 @@ function switchTab(tabName) {
   }
   updatePollButtonVisibility();
   updateNavIndicator(tabName);
+  syncWideVideosMode(tabName);
 
   if (window.lucide) lucide.createIcons();
+}
+
+/* Moments/Videos on a big screen: the phone layout squeezed the feed into the
+   380px chat sidebar and left a 1060px "Select a conversation" placeholder
+   beside it. On desktop the feed becomes the page instead — a centred watch
+   column with the chat placeholder dropped, the way Facebook Watch lays out.
+   Only the CLASS is toggled here; all the geometry lives in dashboard.css so
+   the phone layout is untouched. */
+function syncWideVideosMode(tabName) {
+  try {
+    const wide = tabName === 'stories' && window.innerWidth >= 1024;
+    document.body.classList.toggle('nexa-wide-videos', wide);
+  } catch (e) {}
+}
+
+if (typeof window !== 'undefined' && !window.__nexaWideVideosWired) {
+  window.__nexaWideVideosWired = true;
+  // Crossing the breakpoint (or rotating a tablet) must re-evaluate, otherwise
+  // the class sticks from the last tab switch and the layout lies.
+  window.addEventListener('resize', () => syncWideVideosMode(currentTab));
 }
 
 /* ── Swipe between tabs (phone) ──────────────────────────────────────────────

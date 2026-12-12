@@ -573,23 +573,84 @@
   pointer-events: none;
   z-index: 6;
 }
+/* Double-tap seek feedback. A chevron burst on the tapped side plus a
+   running time counter, so the gesture reads as a real seek rather than a
+   small "10s" label. */
 .nv-seek-pill {
   position: absolute;
   top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) scale(0.9);
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(0,0,0,0.62);
+  /* Anchored toward the side that was tapped, like WhatsApp. */
+  left: 28%;
+  transform: translate(-50%, -50%) scale(0.86);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  background: rgba(8, 12, 20, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   color: #fff;
-  font-size: 15px;
-  font-weight: 800;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: opacity 0.16s ease, transform 0.16s ease;
   z-index: 8;
+  text-align: center;
 }
+.nv-seek-pill.nv-seek-pill-l { left: 72%; }
 .nv-seek-pill.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+.nv-seek-chev {
+  display: flex;
+  gap: 1px;
+  width: 40px;
+  height: 26px;
+  justify-content: center;
+  align-items: center;
+}
+.nv-seek-chev svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* Points LEFT by default (rewind); the forward side mirrors it. */
+  transform: translateX(5px);
+}
+.nv-seek-pill:not(.nv-seek-pill-l) .nv-seek-chev svg {
+  transform: translateX(-5px) rotate(180deg);
+}
+/* Each chevron lights in sequence, so the burst reads as motion. */
+.nv-seek-pill.show .nv-seek-chev svg {
+  animation: nvChevFlash 0.52s ease-out both;
+}
+.nv-seek-pill.show .nv-seek-chev svg:nth-child(2) { animation-delay: 0.08s; }
+@keyframes nvChevFlash {
+  0%   { opacity: 0.25; }
+  35%  { opacity: 1; }
+  100% { opacity: 0.85; }
+}
+
+.nv-seek-amt {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.nv-seek-at {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-seek-pill.show .nv-seek-chev svg { animation: none; opacity: 1; }
+}
 
 /* ── Composer preview: sound + duration ───────────────────────────────── */
 .nv-composer-mute {

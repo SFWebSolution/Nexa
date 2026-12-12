@@ -590,18 +590,50 @@
     showSeekPill(card, delta);
   }
 
+  // Clock for the seek badge: m:ss, or h:mm:ss past an hour.
+  function seekClock(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    const mm = h ? String(m).padStart(2, '0') : String(m);
+    return (h ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0');
+  }
+
+  // Double-tap seek feedback, WhatsApp/YouTube style: chevrons burst on the
+  // side you tapped plus a running "1:23 / 3:40" counter, so you can see
+  // exactly where you landed instead of a small "10s" label.
   function showSeekPill(card, delta) {
+    const video = card.querySelector('.nv-video');
     let pill = card.querySelector('.nv-seek-pill');
     if (!pill) {
       pill = document.createElement('div');
       pill.className = 'nv-seek-pill';
+      pill.innerHTML =
+        '<div class="nv-seek-chev">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5 9 12l6.5 6.5"/></svg>' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5 9 12l6.5 6.5"/></svg>' +
+        '</div>' +
+        '<div class="nv-seek-amt"></div>' +
+        '<div class="nv-seek-at"></div>';
       card.appendChild(pill);
     }
-    pill.textContent = delta < 0 ? '⏪ ' + Math.abs(delta) + 's' : delta + 's ⏩';
-    pill.classList.toggle('nv-seek-pill-l', delta < 0);
+    const back = delta < 0;
+    pill.classList.toggle('nv-seek-pill-l', back);
+    pill.querySelector('.nv-seek-amt').textContent = (back ? '\u2212' : '+') + Math.abs(delta) + 's';
+    const at = pill.querySelector('.nv-seek-at');
+    if (video && isFinite(video.duration) && video.duration > 0) {
+      at.textContent = seekClock(video.currentTime) + ' / ' + seekClock(video.duration);
+      at.style.display = '';
+    } else {
+      at.style.display = 'none';
+    }
+    // Replay the burst on every tap, not just the first.
+    pill.classList.remove('show');
+    void pill.offsetWidth;
     pill.classList.add('show');
     clearTimeout(pill._t);
-    pill._t = setTimeout(() => pill.classList.remove('show'), 700);
+    pill._t = setTimeout(() => pill.classList.remove('show'), 760);
   }
 
   // Drag the bottom bar to scrub (pointer capture on the document so the drag

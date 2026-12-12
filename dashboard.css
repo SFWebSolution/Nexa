@@ -16874,3 +16874,167 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .story-bg-swatch { transition: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   WIDE (DESKTOP) MOMENTS / VIDEOS — Facebook Watch layout
+   ───────────────────────────────────────────────────────────────────────────
+   On a laptop the feed sat inside the 380px chat sidebar while a 1060px
+   "Select a conversation" placeholder filled the rest of the screen: the video
+   was a postage stamp beside an empty page.
+
+   The tab panes live INSIDE .sidebar, so hiding the chat pane alone just left
+   an empty page. With body.nexa-wide-videos (set by syncWideVideosMode() for
+   the Stories tab at >=1024px) the pane is lifted out to fill the area to the
+   right of the sidebar — a centred watch column, Facebook Watch style.
+
+   `position: fixed` is what makes this work, and it needs two things:
+     1. `.sidebar` must drop `will-change: transform` — a will-change on an
+        ancestor makes it a containing block for fixed children, which would
+        trap the pane inside the 380px rail (measured: 380px wide, not 1060px).
+     2. The left offset must match the sidebar's real width.
+
+   Everything is behind the class, so the phone layout is untouched.
+   ═══════════════════════════════════════════════════════════════════════════ */
+@media (min-width: 1024px) {
+  /* A narrow rail: only the brand header and the tab switcher stay, so the
+     video gets the screen. 168px is exactly the tab switcher's own measure. */
+  body.nexa-wide-videos { --nv-side: 168px; --nv-col: 520px; }
+
+  /* Fixed children must be able to escape the sidebar. */
+  body.nexa-wide-videos .sidebar { will-change: auto; }
+
+  /* The chat pane's placeholder is dead space next to a video feed. */
+  body.nexa-wide-videos .chat { display: none; }
+
+  /* The sidebar keeps its brand header and tab switcher (they live in .top),
+     so the screen still reads as Nexa and every tab stays reachable. The
+     stories pane itself is lifted out, leaving this rail deliberately quiet. */
+  body.nexa-wide-videos .sidebar {
+    width: var(--nv-side);
+    min-width: var(--nv-side);
+    max-width: var(--nv-side);
+    background: var(--bg-1);
+  }
+
+  /* The tab switcher is a horizontal row by default; in a narrow rail it
+     stacks so all four tabs stay tappable and labelled. */
+  body.nexa-wide-videos .sidebar-tab-switcher {
+    flex-direction: column;
+    width: 100%;
+    gap: 4px;
+    padding: 0 10px;
+  }
+  body.nexa-wide-videos .s-tab-btn {
+    width: 100%;
+    justify-content: flex-start;
+    border-radius: 12px;
+  }
+
+  body.nexa-wide-videos .top { padding-inline: 14px; }
+  body.nexa-wide-videos .nx-brand-tag { display: none; }
+
+  /* Lift the whole Moments column (header + rail + feed) out of the sidebar.
+     width:auto is REQUIRED: `.tab-pane` sets `width:100%`, which for a fixed
+     box resolves against the viewport and made the pane 1440px wide starting
+     at x=380 (it ran 380px off the right edge). `left`/`right` size it.
+     The pane's entrance animation is also disabled: `.tab-pane.active` runs
+     nexaPaneIn with `both` fill, and a finished transform animation still
+     counts as a containing block — which would re-trap the fixed pane. */
+  body.nexa-wide-videos #tabPaneStories {
+    position: fixed;
+    top: 0;
+    left: var(--nv-side);
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: auto;
+    animation: none;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--bg-0);
+  }
+
+  body.nexa-wide-videos .moments-feed-head {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: var(--nv-col);
+    margin: 0 auto;
+    padding: 16px 0 6px;
+  }
+
+  body.nexa-wide-videos .moments-rail {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: var(--nv-col);
+    margin: 0 auto;
+  }
+
+  /* The video: a tall centred card with a soft shadow, so it reads as a piece
+     of media on a page rather than a full-bleed phone frame. Height is driven
+     by the viewport, width follows the 9:16 shape, capped by the column. */
+  body.nexa-wide-videos #momentsVideosView {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 320px;
+    width: 100%;
+    max-width: var(--nv-col);
+    margin: 6px auto 20px;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 18px 50px rgba(8, 12, 20, 0.30);
+  }
+
+  body.nexa-wide-videos #nexaVideosRoot,
+  body.nexa-wide-videos .nv-feed { border-radius: 20px; }
+
+  body.nexa-wide-videos .nv-meta { bottom: 22px; }
+  body.nexa-wide-videos .nv-rail { bottom: 28px; }
+
+  /* A wider card leaves room for a longer caption; don't clamp to 3 lines. */
+  body.nexa-wide-videos .nv-caption {
+    -webkit-line-clamp: 4;
+    max-height: 5.2em;
+    font-size: 14px;
+  }
+
+  /* Desktop has no bottom nav, so the feed never needs the clearance offset. */
+  body.nexa-wide-videos #momentsVideosView.nv-clear-nav { --nv-nav-clear: 0px; }
+
+  /* Focus / theater mode on a big screen: the rail and headers are already
+     hidden by nexa-videos.css, so let the card use the whole pane instead of
+     staying a 520px column with dead space either side. Height still wins over
+     width so the video never distorts — the cap below keeps it 9:16-ish. */
+  body.nexa-wide-videos #tabPaneStories.nv-focused {
+    padding: 0 12px;
+  }
+  body.nexa-wide-videos #tabPaneStories.nv-focused #momentsVideosView {
+    max-width: min(100%, 62vh);
+    margin: 8px auto;
+    border-radius: 16px;
+  }
+}
+
+/* Short laptop screens: keep the card from towering over the fold. */
+@media (min-width: 1024px) and (max-height: 820px) {
+  body.nexa-wide-videos { --nv-col: 440px; }
+}
+
+/* Never apply the wide layout inside the native APK: it is a phone shell and
+   the full-bleed feed is the correct experience there. */
+html.nexa-native body.nexa-wide-videos .chat { display: flex; }
+html.nexa-native body.nexa-wide-videos #tabPaneStories {
+  position: static;
+  left: auto;
+  padding: 0;
+  background: none;
+}
+html.nexa-native body.nexa-wide-videos #momentsVideosView {
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+}
