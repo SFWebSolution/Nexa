@@ -870,6 +870,18 @@
               <div id="blockedContactsList" class="blocked-contacts-list"></div>
             </div>
             <div class="settings-group">
+              <div class="settings-group-title"><i data-lucide="eye-off" style="width: 15px; height: 15px;"></i> My Moments</div>
+              <div class="settings-note">Choose who can't see your Moments. This applies to every story you post until you change it.</div>
+              <button class="settings-row" id="storyPrivacyRow" onclick="openStoryPrivacyPicker()">
+                <span class="settings-row-icon"><i data-lucide="users" style="width: 17px; height: 17px;"></i></span>
+                <span class="settings-row-text">
+                  <span class="settings-row-title">Hide my Moments from</span>
+                  <span class="settings-row-sub" id="storyPrivacySub">Nobody — all your connections can see them</span>
+                </span>
+                <i data-lucide="chevron-right" class="settings-row-chev"></i>
+              </button>
+            </div>
+            <div class="settings-group">
               <div class="settings-group-title"><i data-lucide="lock" style="width: 15px; height: 15px;"></i> Security</div>
               <button class="settings-row" onclick="sendPasswordResetFromSettings()">
                 <span class="settings-row-icon"><i data-lucide="key-round" style="width: 17px; height: 17px;"></i></span>
@@ -1830,10 +1842,44 @@
       <!-- TEXT INPUT - VISIBLE FOR IMAGE, VIDEO, AND MUSIC TABS -->
       <textarea id="statusTextInput" class="status-text-input" placeholder="Add caption (optional)…" maxlength="280" style="display: none;" oninput="updateStoryStickerPreview()"></textarea>
 
+      <!-- Audience. Exclusion is PERSISTENT (WhatsApp model): one list that
+           applies to every story until changed, not a per-post choice. -->
+      <button type="button" class="story-audience-row" id="storyAudienceRow" onclick="openStoryPrivacyPicker()">
+        <i data-lucide="users" style="width:15px;height:15px;"></i>
+        <span class="story-audience-text">
+          <span class="story-audience-title">Your connections</span>
+          <span class="story-audience-sub" id="storyAudienceSub">Everyone you're connected with</span>
+        </span>
+        <i data-lucide="chevron-right" style="width:15px;height:15px;"></i>
+      </button>
+
       <div class="status-actions">
         <button class="status-action-btn" onclick="closeStatusModal()">Cancel</button>
         <button class="status-action-btn primary" id="shareStoryBtn" onclick="shareStatus()">Share</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- STORY PRIVACY PICKER - who can't see my Moments -->
+<div class="notif-settings-overlay" id="storyPrivacyModal" onclick="handleStoryPrivacyOverlayClick(event)">
+  <div class="notif-settings-modal sp-card">
+    <div class="notif-hdr">
+      <div class="notif-title">Hide my Moments from</div>
+      <button class="notif-close" onclick="closeStoryPrivacyPicker()" title="Close"><i data-lucide="x" style="width:18px;height:18px;"></i></button>
+    </div>
+    <div class="sp-body">
+      <div class="sp-note">
+        People you pick here <strong>won't see any of your Moments</strong> — not now, not on your next post. It stays that way until you change it.
+      </div>
+      <div class="sp-search-wrap">
+        <input type="text" id="storyPrivacySearch" class="sp-search" placeholder="Search your connections…" oninput="renderStoryPrivacyList()">
+      </div>
+      <div class="sp-list" id="storyPrivacyList"></div>
+    </div>
+    <div class="sp-foot">
+      <span class="sp-count" id="storyPrivacyCount">Nobody excluded</span>
+      <button class="sp-done" onclick="closeStoryPrivacyPicker()">Done</button>
     </div>
   </div>
 </div>

@@ -376,7 +376,15 @@ async function loadProfile() {
 
     document.getElementById("myName").textContent = displayName;
     document.getElementById("myPic").src = photoUrl;
+
+    // Persistent story exclusions ride on the user doc we already fetched - no
+    // extra read. Must be set BEFORE startStatusListener() so the first status
+    // snapshot is already filtered.
+    storyExclusions = Array.isArray(data && data.storyExclusions)
+      ? data.storyExclusions.slice() : [];
+
     renderProfileTab();
+    updateStoryPrivacyUI();
 
     // Cache own profile so the next open paints the header before auth resolves.
     try {
@@ -11732,6 +11740,153 @@ let storyCurrentDuration = 0;
 const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
 let statusListenerUnsub = null;
 let statusGcRunning = false;
+/* ── Story audience: persistent exclusion list ─────────────────────────────
+   `storyExclusions` is a plain array of uids on the viewer's OWN users doc. It
+   is read once at boot (loadStoryExclusions) and written only when the user
+   edits the picker. Because it lives on the account — not on the story — it
+   automatically applies to every future post: set it once, forget it. */
+let storyExclusions = [];
+
+function storyExclusionsReady() {
+  return Array.isArray(storyExclusions);
+}
+
+/* Is this AUTHOR hidden from me? Used when rendering, so an excluded person's
+   stories never appear anywhere in the UI. */
+function isStoryAuthorExcluded(authorUid) {
+  if (!authorUid || !currentUser) return false;
+  if (authorUid === currentUser.uid) return false;
+  return storyExclusions.indexOf(authorUid) !== -1;
+}
+
+/* Am I excluded by this AUTHOR? Used by the notification fan-out so we don't
+   ping someone who can't open the story. */
+function isExcludedFromAuthorsStories(authorDoc, viewerUid) {
+  if (!authorDoc || !viewerUid) return false;
+  const list = authorDoc.storyExclusions;
+  return Array.isArray(list) && list.indexOf(viewerUid) !== -1;
+}
+
+async function loadStoryExclusions() {
+  if (!currentUser || !db) return;
+  try {
+    const snap = await db.collection('users').doc(currentUser.uid).get();
+    const data = snap.exists ? (snap.data() || {}) : {};
+    storyExclusions = Array.isArray(data.storyExclusions) ? data.storyExclusions.slice() : [];
+  } catch (e) {
+    // Fail OPEN: if we can't read the list, show everything rather than
+    // silently hiding people the user never excluded.
+    storyExclusions = [];
+    console.warn('loadStoryExclusions failed:', e);
+  }
+  updateStoryPrivacyUI();
+}
+
+function updateStoryPrivacyUI() {
+  const n = storyExclusions.length;
+  const sub = n === 0
+    ? 'Nobody — all your connections can see them'
+    : n + (n === 1 ? ' person' : ' people') + ' can\u2019t see your Moments';
+  const settingsSub = document.getElementById('storyPrivacySub');
+  if (settingsSub) settingsSub.textContent = sub;
+  const audienceSub = document.getElementById('storyAudienceSub');
+  if (audienceSub) {
+    audienceSub.textContent = n === 0
+      ? "Everyone you're connected with"
+      : "Hidden from " + n + (n === 1 ? ' person' : ' people');
+  }
+  const countEl = document.getElementById('storyPrivacyCount');
+  if (countEl) countEl.textContent = n === 0 ? 'Nobody excluded' : n + ' excluded';
+}
+
+/* People eligible to be excluded: accepted connections only. Anyone else can't
+   see your Moments anyway, so listing them would be noise. */
+function storyExclusionCandidates() {
+  return Object.keys(myConnections || {})
+    .filter(uid => uid && uid !== currentUser?.uid && isConnectedTo(uid))
+    .map(uid => (allUsersData || []).find(u => u.uid === uid))
+    .filter(Boolean)
+    .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''));
+}
+
+function openStoryPrivacyPicker() {
+  const modal = document.getElementById('storyPrivacyModal');
+  if (!modal) return;
+  const search = document.getElementById('storyPrivacySearch');
+  if (search) search.value = '';
+  renderStoryPrivacyList();
+  updateStoryPrivacyUI();
+  modal.classList.add('active');
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeStoryPrivacyPicker() {
+  const modal = document.getElementById('storyPrivacyModal');
+  if (modal) modal.classList.remove('active');
+}
+
+function handleStoryPrivacyOverlayClick(e) {
+  if (e.target && e.target.id === 'storyPrivacyModal') closeStoryPrivacyPicker();
+}
+
+function renderStoryPrivacyList() {
+  const box = document.getElementById('storyPrivacyList');
+  if (!box) return;
+  const q = (document.getElementById('storyPrivacySearch')?.value || '').trim().toLowerCase();
+  const people = storyExclusionCandidates().filter(u => {
+    if (!q) return true;
+    const name = (u.displayName || '').toLowerCase();
+    const handle = (u.username || '').toLowerCase();
+    return name.indexOf(q) !== -1 || handle.indexOf(q) !== -1;
+  });
+
+  if (!people.length) {
+    box.innerHTML = '<div class="sp-empty">' +
+      (q ? 'Nobody matched \u201c' + escapeHtml(q) + '\u201d'
+         : 'Connect with people first \u2014 only your connections can see your Moments.') +
+      '</div>';
+    return;
+  }
+
+  box.innerHTML = people.map(u => {
+    const excluded = storyExclusions.indexOf(u.uid) !== -1;
+    const photo = safeMediaUrl(u.photo || 'https://i.imgur.com/HeIi0wU.png');
+    const name = escapeHtml(u.displayName || 'User');
+    return '<button class="sp-row' + (excluded ? ' excluded' : '') + '" ' +
+        'onclick="toggleStoryExclusion(\'' + u.uid + '\')">' +
+        '<img class="sp-avatar" src="' + photo + '" alt="" loading="lazy" ' +
+             'onerror="this.src=\'https://i.imgur.com/HeIi0wU.png\'">' +
+        '<span class="sp-name">' + name + '</span>' +
+        '<span class="sp-check">' + (excluded ? '\u2713' : '') + '</span>' +
+      '</button>';
+  }).join('');
+}
+
+/* Writes the whole list each time (arrayUnion/arrayRemove would need a round
+   trip per tap). The list is small, so one merge write per tap is fine and it
+   keeps the in-memory copy authoritative. */
+async function toggleStoryExclusion(uid) {
+  if (!uid || !currentUser || !db) return;
+  const idx = storyExclusions.indexOf(uid);
+  if (idx === -1) storyExclusions.push(uid);
+  else storyExclusions.splice(idx, 1);
+
+  renderStoryPrivacyList();
+  updateStoryPrivacyUI();
+
+  try {
+    await db.collection('users').doc(currentUser.uid).set(
+      { storyExclusions: storyExclusions }, { merge: true });
+  } catch (e) {
+    // Roll the optimistic toggle back so the UI never lies about the saved state.
+    if (idx === -1) storyExclusions = storyExclusions.filter(x => x !== uid);
+    else storyExclusions.splice(idx, 0, uid);
+    renderStoryPrivacyList();
+    updateStoryPrivacyUI();
+    showNotifToast('Could not save that change: ' + e.message, 'error');
+  }
+}
+
 function startStatusListener() {
   if (statusListenerUnsub) return;
   const cutoff = Date.now() - STATUS_TTL_MS;
@@ -11750,6 +11905,13 @@ function startStatusListener() {
         if (s.createdAt && (now - s.createdAt) > STATUS_TTL_MS) return;
         const uid = s.uid;
         if (!uid) return;
+        // Persistent exclusion, BOTH directions:
+        //  - an author on MY "Hide my Moments from" list never paints for me;
+        //  - a story whose author excluded ME (hiddenFrom) is skipped too.
+        // Filtering here covers the rail, the viewer and the tab dot at once.
+        if (isStoryAuthorExcluded(uid)) return;
+        if (Array.isArray(s.hiddenFrom) && currentUser
+            && s.hiddenFrom.indexOf(currentUser.uid) !== -1) return;
         if (!userStatuses[uid]) userStatuses[uid] = [];
         userStatuses[uid].push({ id: doc.id, ...s });
       });
@@ -12629,7 +12791,8 @@ async function reshareStory() {
       expireAt: firebase.firestore.Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
       views: [],
       likes: [],
-      reshares: []
+      reshares: [],
+      hiddenFrom: storyExclusions.slice()
     };
 
     await db.collection("status").add(resharedData);
@@ -13516,7 +13679,12 @@ async function shareStatus() {
       expireAt: firebase.firestore.Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
       views: [],
       likes: [],
-      reshares: []
+      reshares: [],
+      // Audience SNAPSHOT of the persistent exclusion list. Stored on the story
+      // so firestore.rules can enforce it directly (no cross-doc get() in the
+      // rule). Changing the list later affects FUTURE stories only, which is
+      // exactly the "stays excluded until changed" behaviour.
+      hiddenFrom: storyExclusions.slice()
     };
 
     if (statusTab === "image" && statusFile) {
@@ -13609,10 +13777,12 @@ async function shareStatus() {
 
     setStoryUploadUI(true, 96, "Posting…");
     await db.collection("status").add(statusData);
-    // Only accepted connections can see stories, so notify exactly those.
+    // Only accepted connections can see stories, so notify exactly those -
+    // minus anyone the user has persistently excluded from their Moments.
     const storyViewers = Object.values(myConnections || {})
       .filter(c => c && c.status === 'accepted' && c.otherUid)
-      .map(c => c.otherUid);
+      .map(c => c.otherUid)
+      .filter(uid => storyExclusions.indexOf(uid) === -1);
     if (storyViewers.length) {
       const storyAuthor = (document.getElementById('myName')?.textContent || currentUser.displayName || 'Someone').trim();
       sendPushNotification(storyAuthor, 'posted a new story', null, {

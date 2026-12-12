@@ -2027,6 +2027,62 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `deleteGroupMsg()` splices `currentGroupMessages` + re-renders optimistically the
   same way. Do NOT revert to post-network pruning.
 
+## Story audience — persistent "Hide my Moments from" (do NOT make it per-post)
+- **Model is WhatsApp's: ONE persistent exclusion list, not a per-post picker.**
+  `users/{me}.storyExclusions` (array of uids) is read once at boot and applies
+  to every story until changed. The composer only shows the current audience and
+  links to the picker; it must NOT grow a per-post checkbox list.
+- **Load with the doc you already have.** `loadProfile()` assigns
+  `storyExclusions` from the users doc it already fetched (no extra read) and
+  this MUST happen before `startStatusListener()` so the first snapshot is
+  already filtered. `loadStoryExclusions()` exists for later refreshes and fails
+  OPEN (shows everything) rather than silently hiding people.
+- **Three enforcement layers:**
+  1. `startStatusListener()` skips a story when the author is on MY list
+     (`isStoryAuthorExcluded`) **or** when the story's own `hiddenFrom` contains
+     me. Filtering there covers the rail, the viewer and the tab dot at once.
+  2. `shareStatus()` filters excluded uids out of the story push fan-out.
+  3. `shareStatus()` / `reshareStory()` stamp `hiddenFrom: storyExclusions.slice()`
+     onto the story doc as an audience SNAPSHOT.
+- **Candidates are accepted connections only** (`storyExclusionCandidates`),
+  because non-connections can't see Moments anyway. Toggling writes the WHOLE
+  array each time (small list, one merge write) and ROLLS BACK on failure so the
+  UI never lies about what was saved.
+- **Picker surfaces:** composer audience row (`#storyAudienceRow`) and
+  Settings > Privacy (`#storyPrivacyRow`). Modal `#storyPrivacyModal` uses
+  `.notif-settings-overlay` (z 9500, above the 8000 composer) and shows via
+  `.active` — NOT `.open`. Search + `sp-row`/`sp-check` styling live in
+  dashboard.css under "STORY PRIVACY".
+- **`.sp-card` MUST tokenise its background (`var(--bg-1)`) + title colour.**
+  The shared `.notif-settings-modal` hardcodes a DARK surface
+  (`rgba(18,24,32,.97)`) while inheriting light-theme text tokens; reused as-is
+  the picker rendered `rgb(13,24,48)` text on a near-black card — **measured
+  1.01:1 contrast, i.e. invisible**. With the token override it is 17.6:1
+  (light) / 15.3:1 (dark). `tests/story-privacy.test.js` asserts this. Watch for
+  the same trap in any other modal that reuses `.notif-settings-modal`.
+
+### Firestore rules CANNOT enforce a per-doc exclusion — emulator-proven
+- **Do NOT add `hiddenFrom` to the `status` READ rule.** Tried it:
+  `allow read: if isRealUser() && !(request.auth.uid in resource.data.hiddenFrom)`.
+  Verified against the real Firestore emulator (`@firebase/rules-unit-testing`):
+  it **denied the direct `doc().get()` but the collection query still returned
+  the hidden story** (`B sees via collection query: 2 docs`, including
+  `SECRET-FROM-B`). Rules are NOT filters — the behaviour differs between
+  point reads and queries, so the rule gives false confidence.
+- The allow-list variant (`visibleTo` + `.where('visibleTo','array-contains',me)`)
+  DOES hide correctly for that exact query — but an unfiltered
+  `collection('status').get()` still leaks everything, so it is only safe if the
+  client ALWAYS filters. It also adds a composite-index dependency
+  (`createdAt` range + `array-contains`) to the single most critical listener,
+  which would break stories app-wide on the Spark plan if the index can't build.
+- **Decision: enforcement is CLIENT-SIDE** (filter in `startStatusListener`) and
+  the story doc keeps `hiddenFrom` for future hardening / auditing. Documented
+  honestly: a crafted client could still read an excluded story. Fixing that
+  properly needs a subcollection-per-audience model, not a rule.
+- To re-verify: `npx firebase emulators:start --only firestore` (needs Java;
+  a portable JDK from adoptium works when apt is unavailable), then
+  `@firebase/rules-unit-testing` `initializeTestEnvironment({firestore:{rules}})`.
+
 ## Landing page identity (index.html) — "Your people. Your story."
 - **The identity is: Nexa is for the person the crowded apps bury.** The big
   platforms are built for REACH (everyone, ranked by an algorithm); Nexa is built

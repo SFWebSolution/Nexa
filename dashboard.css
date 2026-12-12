@@ -14666,6 +14666,167 @@ html.nexa-native .nav-item {
    earlier native pass, which only dropped the blur on overlay BACKDROPS, never
    on the modal/sheet CARDS that actually animate.
    ══════════════════════════════════════════════════════════════════════ */
+/* ══════════════════════════════════════════════════════════════════════════
+   STORY PRIVACY — "Hide my Moments from"
+   One PERSISTENT exclusion list (WhatsApp model) that applies to every story
+   until changed. Surfaces: composer audience row + Settings > Privacy.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* Composer audience row */
+.story-audience-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  margin: 0 0 2px;
+  border: 1px solid var(--border-md);
+  border-radius: 12px;
+  background: var(--bg-2);
+  color: var(--text-0);
+  cursor: pointer;
+  text-align: left;
+  transition: background .16s ease, border-color .16s ease;
+}
+.story-audience-row:hover { background: var(--bg-1); border-color: var(--primary); }
+.story-audience-row:active { transform: scale(.995); }
+.story-audience-row > i { color: var(--primary); flex-shrink: 0; }
+.story-audience-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.story-audience-title { font-size: .82rem; font-weight: 700; color: var(--text-0); }
+.story-audience-sub {
+  font-size: .72rem; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Picker modal */
+/* The base .notif-settings-modal hardcodes a dark surface while inheriting
+   light-theme text tokens, which renders near-black on near-black (measured
+   1.01:1 - invisible). Tokenise the surface so it is readable in BOTH themes. */
+.sp-card {
+  max-width: 440px;
+  padding: 18px 18px 14px;
+  max-height: min(88vh, 680px);
+  gap: 12px;
+  background: var(--bg-1);
+  border-color: var(--border-md);
+}
+.sp-card .notif-title { color: var(--text-0); }
+.sp-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.sp-note {
+  font-size: .78rem;
+  line-height: 1.5;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.sp-note strong { color: var(--text-0); }
+
+.sp-search-wrap { display: flex; }
+.sp-search {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: .82rem;
+  font-family: inherit;
+  color: var(--text-0);
+  background: var(--bg-2);
+  border: 1px solid var(--border-md);
+  border-radius: 10px;
+  outline: none;
+  caret-color: var(--primary);
+}
+.sp-search:focus { border-color: var(--primary); }
+.sp-search::placeholder { color: var(--text-2); }
+
+.sp-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 120px;
+  max-height: min(46vh, 380px);
+  padding-right: 2px;
+}
+.sp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-0);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background .14s ease;
+}
+.sp-row:hover { background: var(--bg-2); }
+.sp-row.excluded { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.sp-avatar {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--bg-2);
+}
+.sp-name {
+  flex: 1;
+  font-size: .84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-check {
+  width: 22px; height: 22px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  font-size: .74rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  color: transparent;
+  border: 1.5px solid var(--border-md);
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.sp-row.excluded .sp-check {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.sp-empty {
+  padding: 22px 12px;
+  text-align: center;
+  font-size: .78rem;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.sp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--border-md);
+  padding-top: 11px;
+}
+.sp-count { font-size: .74rem; font-weight: 600; color: var(--text-2); }
+.sp-done {
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--primary);
+  color: #fff;
+  font-family: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sp-done:hover { filter: brightness(1.06); }
+
 html.nexa-native *,
 html.nexa-native *::before,
 html.nexa-native *::after {
