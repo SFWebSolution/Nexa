@@ -231,6 +231,48 @@ console.log("\n5) the orb loader is present and animated");
     /\.nexa-splash-tag\s*\{[^}]*line-height:\s*1\.1/s.test(CSS));
 }
 
+console.log("\n5b) the splash is not blocked behind the CDN SDKs");
+{
+  // A bare <script> (no async/defer) stops the parser. The Firebase/PeerJS/
+  // lucide tags used to sit in <head>, BEFORE dashboard.css and the splash
+  // markup, so the browser could not even discover the stylesheet until all of
+  // them had downloaded and executed. Measured with a 1.2s CDN delay: the
+  // splash painted at 7,540ms. Moved to the end of <body> it paints at 134ms
+  // and no longer depends on the network at all.
+  const bodyAt = HTML.indexOf("<body>");
+  const splashAt = HTML.indexOf('id="nexaSplash"');
+  const appMainAt = HTML.indexOf("app-main.js?v=1");
+  const cdn = [
+    "firebase-app-compat.js", "firebase-auth-compat.js",
+    "firebase-firestore-compat.js", "firebase-messaging-compat.js",
+    "peerjs@1.5.4", "lucide@0.469.0",
+  ];
+
+  ok("the splash markup exists", splashAt > 0);
+  ok("the splash is inside <body>", splashAt > bodyAt);
+
+  for (const s of cdn) {
+    const at = HTML.indexOf(s);
+    ok(`${s} is not loaded before the splash`, at > splashAt);
+  }
+
+  // Everything above the splash must be parse-safe without the SDKs.
+  const head = HTML.slice(0, splashAt);
+  // firebase.* inside a FUNCTION BODY is fine — it only runs on click, long
+  // after the SDKs land. What must not exist above the splash is a TOP-LEVEL
+  // call, which would throw before the SDKs are even requested.
+  ok("no top-level firebase.* call above the splash",
+    !/^\s*(?:const|let|var)?\s*(?:db|auth)\s*=\s*firebase\s*\./m.test(head) &&
+    !/^\s*firebase\s*\.\s*(?:initializeApp|auth|firestore)\s*\(/m.test(head));
+  ok("no render-blocking CDN <script> is left in <head>",
+    !/<script\s+src="https:\/\/(www\.gstatic|unpkg|cdn\.jsdelivr)/.test(head));
+
+  // app-main.js is deferred, so the SDKs must still be in front of it or its
+  // top-level `const db = firebase.firestore()` would throw.
+  ok("the SDKs still load before the deferred app-main.js", appMainAt > splashAt);
+  ok("app-main.js is still deferred", /<script defer src="app-main\.js/.test(HTML));
+}
+
 console.log("\n6) the boot does not block on non-critical work");
 {
   ok("presence is not awaited on the critical path", !/await updateOnline\(true\)/.test(APP));

@@ -303,15 +303,13 @@
   <link rel="preconnect" href="https://lh3.googleusercontent.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Sora:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging-compat.js"></script>
-  
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script>if (typeof Peer === 'undefined') { document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>'); }</script>
-  <script src="https://unpkg.com/lucide@0.469.0"></script>
-  <script>if (typeof lucide === "undefined") { document.write('<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"><\/script>'); }</script>
+  <!-- Third-party SDKs load at the END of <body>, not here. A bare <script>
+       blocks the parser, so these eight tags sat in front of dashboard.css and
+       the splash markup: the browser could not even DISCOVER the stylesheet
+       until every one had downloaded and executed. On a slow mobile network
+       that put the splash 7.5s behind first paint. Nothing above needs them at
+       parse time (the only firebase.* reference up here is inside a click
+       handler) and app-main.js is deferred, so it still runs after them. -->
 <link rel="stylesheet" href="maintenance.css">
 <script src="maintenance.js"></script>
 <script>
@@ -2302,6 +2300,15 @@
 <input type="file" id="fileInput" hidden accept="*" multiple>
 <input type="file" id="profileUpload" hidden accept="image/*">
 
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging-compat.js"></script>
+  
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>if (typeof Peer === 'undefined') { document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>'); }</script>
+  <script src="https://unpkg.com/lucide@0.469.0"></script>
+  <script>if (typeof lucide === "undefined") { document.write('<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"><\/script>'); }</script>
 <script defer src="app-main.js?v=1"></script>
 <div class="modal-overlay" id="profilePicModal" onclick="closeProfilePicModal(event)">
   <button class="profile-pic-back" onclick="profilePicGoBack()" title="Back"><i data-lucide="arrow-left" style="width:18px;height:18px;"></i></button>
