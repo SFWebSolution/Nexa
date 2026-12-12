@@ -494,8 +494,11 @@ console.log("\n8) group/channel instant-open message cache");
   // The + upload entry moved out of the feed into the Moments header.
   ok("dashboard has a + New Video header button",
     /id="momentsNewVideoBtn"[^>]*nexaVideosOpenComposer\(\)/.test(html));
-  ok("the header button swaps with the Moments sub-tab",
-    /momentsNewVideoBtn[\s\S]{0,420}vb\.style\.display = tab === 'videos' \? '' : 'none';/.test(appJs));
+  // Moments is one surface now: both create buttons are always available, so
+  // there is no sub-tab to swap them against.
+  ok("both create buttons are always present",
+    /id="momentsNewVideoBtn"/.test(html) && /id="momentsNewStoryBtn"/.test(html) &&
+    !/momentsNewVideoBtn[\s\S]{0,200}\.style\.display/.test(appJs));
 
   // Delete: promise-based confirm + cascade of the subcollections.
   ok("delete awaits the promise nexaConfirm (not a callback)", /await window\.nexaConfirm\(/.test(vids));
@@ -570,7 +573,8 @@ console.log("\n8) group/channel instant-open message cache");
   // ── Deep link: ?video=<id> ────────────────────────────────────────────────
   ok("dashboard honours the ?video= deep link", /async function checkVideoUrlParam\(\)/.test(appJs) &&
     /const vid = params\.get\('video'\);/.test(appJs));
-  ok("deep link opens the Videos sub-tab", /switchMomentsSubTab\('videos'\);/.test(appJs) &&
+  ok("deep link opens the Moments feed at that video",
+    /switchTab\('stories'\)[\s\S]{0,200}window\.NexaVideos\.openFocus\(vid\)/.test(appJs) &&
     /window\.NexaVideos\.openFocus\(vid\)/.test(appJs));
   ok("NexaVideos exposes openFocus + focus scroll", /openFocus: \(id\) => \{ state\.focusVideoId = id; open\(id\); \}/.test(vids) &&
     /function focusPendingVideo\(\)/.test(vids));
@@ -1030,8 +1034,8 @@ console.log("\n" + "10) notification-history target mapping + tap router");
   const router = sb.window.nexaOpenNotifItem;
 
   calls.length = 0; router("a", 0);
-  eq("video entry -> Moments>Videos + openFocus",
-    JSON.stringify(calls), JSON.stringify([["close"], ["tab", "stories"], ["mSub", "videos"], ["video", "v1"]]));
+  eq("video entry -> Moments + openFocus",
+    JSON.stringify(calls), JSON.stringify([["close"], ["tab", "stories"], ["video", "v1"]]));
   calls.length = 0; router("b", 1);
   eq("chat entry -> Chats + selectChat", JSON.stringify(calls), JSON.stringify([["close"], ["tab", "chats"], ["chat", "u1"]]));
   calls.length = 0; router("c", 2);
@@ -1043,7 +1047,7 @@ console.log("\n" + "10) notification-history target mapping + tap router");
   calls.length = 0; router("f", 5);
   eq("connect entry -> Connect tab", JSON.stringify(calls), JSON.stringify([["close"], ["tab", "connect"]]));
   calls.length = 0; router("g", 6);
-  eq("moments entry -> Moments>Videos", JSON.stringify(calls), JSON.stringify([["close"], ["tab", "stories"], ["mSub", "videos"]]));
+  eq("moments entry -> Moments", JSON.stringify(calls), JSON.stringify([["close"], ["tab", "stories"]]));
   calls.length = 0; router("h", 7);
   eq("community entry -> Community tab", JSON.stringify(calls), JSON.stringify([["close"], ["tab", "community"]]));
   calls.length = 0; router("b", 6);

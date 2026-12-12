@@ -355,7 +355,8 @@ console.log("\n12) CSS is namespaced and additive");
   ok("segmented tab styles present", /\.connect-seg-tab/.test(css));
   ok("action sheet styles present", /\.nx-cc-menu-overlay/.test(css));
   ok("empty state styles present", /\.nx-cc-empty \{/.test(css));
-  ok("native guards disable the sheet blur", /html\.nexa-native \.nx-cc-menu-overlay \{ backdrop-filter: none/.test(css));
+  // The blur lives on the overlay ::before now (it must not animate with the card).
+  ok("native guards disable the sheet blur", /html\.nexa-native \.nx-cc-menu-overlay::before \{ backdrop-filter: none/.test(css));
   ok("reduced-motion guard", /prefers-reduced-motion: reduce[\s\S]{0,300}nx-cc/.test(css));
   const open = (css.match(/\{/g) || []).length;
   const close = (css.match(/\}/g) || []).length;

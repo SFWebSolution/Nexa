@@ -147,8 +147,9 @@ t("JS only adds the clearance class when the nav is really on screen", () => {
   // A measurement, not a hardcoded assumption about which page we're on.
   ok(/getComputedStyle\(nav\)/.test(js), "navReservesSpace must inspect computed style");
   ok(/getBoundingClientRect\(\)\.height/.test(js), "navReservesSpace must measure the nav");
-  ok(/switchMomentsSubTab[\s\S]{0,900}syncVideosNavClearance/.test(js),
-     "switchMomentsSubTab must sync the clearance");
+  // The sub-tab switch is gone; the pane opener owns the sync now.
+  ok(/function openMoments\(\)[\s\S]{0,400}syncVideosNavClearance/.test(js),
+     "openMoments must sync the clearance");
 });
 
 t("clearance also accounts for the iOS home-indicator inset", () => {

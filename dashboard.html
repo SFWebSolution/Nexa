@@ -538,32 +538,45 @@
 
       <!-- 2. STORIES TAB -->
       <div class="tab-pane" id="tabPaneStories">
-        <div class="tab-pane-header">
+        <!-- MOMENTS: one place. Stories ride a horizontal rail at the top
+             (WhatsApp / Facebook model) and the video feed lives underneath,
+             so there is no sub-tab to switch between. -->
+        <div class="moments-head">
           <h2>Moments</h2>
-          <button class="create-story-btn-sm" id="momentsNewStoryBtn" onclick="openStatusModal()">+ New Story</button>
-          <button class="create-story-btn-sm" id="momentsNewVideoBtn" onclick="nexaVideosOpenComposer()" style="display:none;">+ New Video</button>
-        </div>
-        <div class="connect-subtabs">
-          <button class="connect-subtab active" id="momentsSubTabStories" onclick="switchMomentsSubTab('stories')"><i data-lucide="circle-dot" style="width:15px;height:15px;"></i> Stories</button>
-          <button class="connect-subtab" id="momentsSubTabVideos" onclick="switchMomentsSubTab('videos')"><i data-lucide="clapperboard" style="width:15px;height:15px;"></i> Videos</button>
-        </div>
-        <div class="connect-view active" id="momentsStoriesView">
-          <div class="my-story-card" onclick="openMyStoryOrAdd()">
-            <div class="story-avatar-wrap">
-              <img src="https://i.imgur.com/HeIi0wU.png" id="storyTabMyPic" class="story-avatar">
-              <div class="story-plus-badge">+</div>
-            </div>
-            <div class="story-card-info">
-              <div class="story-card-title">My Story</div>
-              <div class="story-card-sub" id="storyTabMySub">Tap to add or view story</div>
-            </div>
-          </div>
-          <div class="section-divider-title">Recent Updates</div>
-          <div class="stories-feed-list" id="storiesFeedList">
-            <div class="no-stories-msg">No recent stories</div>
+          <div class="moments-head-actions">
+            <button class="moments-action-btn" id="momentsNewVideoBtn" onclick="nexaVideosOpenComposer()" title="Post a video">
+              <i data-lucide="clapperboard" style="width:15px;height:15px;"></i><span>Video</span>
+            </button>
+            <button class="moments-action-btn primary" id="momentsNewStoryBtn" onclick="openStatusModal()" title="Add to your story">
+              <i data-lucide="plus" style="width:15px;height:15px;"></i><span>Story</span>
+            </button>
           </div>
         </div>
-        <div class="connect-view" id="momentsVideosView">
+
+        <div class="moments-rail" id="momentsRail">
+          <div class="moments-rail-item moments-add" id="momentsAddTile" onclick="openMyStoryOrAdd()">
+            <div class="moments-ring moments-ring-add">
+              <div class="moments-ring-inner">
+                <img src="https://i.imgur.com/HeIi0wU.png" id="storyTabMyPic" alt="" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+                <span class="moments-plus">+</span>
+              </div>
+            </div>
+            <div class="moments-rail-name">My Story</div>
+          </div>
+          <div class="moments-rail-item moments-rail-placeholder" id="momentsRailPlaceholder">
+            <div class="moments-ring moments-ring-empty"></div>
+            <div class="moments-rail-name">&nbsp;</div>
+          </div>
+        </div>
+
+        <div class="moments-feed-head">
+          <span>Videos</span>
+          <button class="moments-feed-more" id="momentsVideosRefresh" onclick="nexaMomentsRefreshVideos()" title="Refresh">
+            <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i>
+          </button>
+        </div>
+
+        <div class="connect-view active moments-videos-view" id="momentsVideosView">
           <div id="nexaVideosRoot"></div>
         </div>
       </div>

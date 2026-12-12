@@ -98,6 +98,51 @@
   asserts the re-entry contract plus the structural placement of both gates;
   both bugs were verified to fail it when reintroduced.
 
+## Moments = ONE surface: stories rail + video feed (do NOT re-add sub-tabs)
+- The old **Stories | Videos sub-tabs are GONE**. `#tabPaneStories` (still called
+  "Moments") is now a single pane: a horizontal ring rail (`#momentsRail`) at the
+  top, then a `Videos` section header, then the video feed (`#nexaVideosRoot`)
+  filling the rest. Both create buttons (`#momentsNewStoryBtn`,
+  `#momentsNewVideoBtn`) are always visible in `.moments-head`.
+- `switchMomentsSubTab()` was DELETED. `openMoments()` replaces it: paints the
+  rail, syncs the nav clearance and calls `NexaVideos.open()`. `switchTab('stories')`
+  routes through it. Do NOT reintroduce a sub-tab switch — the whole point is one
+  scroll surface (WhatsApp/Facebook model).
+- `renderMomentsRail()` is the rail renderer: own tile first (`#momentsAddTile`,
+  `+` ring when empty, gradient ring once you have a story), then connections with
+  active stories, **unseen before seen, newest first**. It re-renders by removing
+  `.moments-rail-person` nodes, so calling it repeatedly never duplicates people.
+  `renderStoriesBar()` calls it too, so new stories repaint the rail live.
+- The rail keeps the SAME privacy rules as the old list: `blockedUsers` hidden and
+  `isConnectedTo()` required (stories are connection-gated). Avatars go through
+  `safeMediaUrl()`, names through `escapeHtml()`.
+- `renderStoriesTab()` (the old vertical list) is retained only because legacy
+  entry points reference it; it no-ops when `#storiesFeedList` is absent.
+- **The feed's layout lives in `nexa-videos.css` (`#momentsVideosView.active` is
+  already flex column + overflow hidden). Do NOT re-declare that block in
+  dashboard.css** — the two files then fight over `display` and the feed
+  collapses. The rail stays pinned simply by being a `flex-shrink:0` sibling
+  above a `flex:1` feed.
+
+## Connect card action sheet — no overshoot (the "it shakes before it shows" bug)
+- **The sheet must NOT use an overshoot easing curve.** It used
+  `cubic-bezier(.34,1.4,.64,1)`; the `1.4` drives the card PAST its resting point
+  and springs it back (measured: the card reaches **y = −1.26px** before settling
+  at 0). That rebound is what reads as a shake. It is now
+  `cubic-bezier(.22, 1, .36, 1)` (monotonic, measured min y = 0).
+- **Only `transform` + `opacity` animate on the card** (both compositor
+  properties) and the card enters from `translate3d(0, 24px, 0)` with
+  `opacity: 0`.
+- **The backdrop blur is on `.nx-cc-menu-overlay::before`, NOT on the overlay
+  itself.** A `backdrop-filter` on an element that is also animating forces the
+  compositor to re-sample and re-blur the page behind it every frame — the second
+  half of the shake. The pseudo-element only fades its opacity, so the blur is not
+  recomputed as the card moves. The native override therefore targets
+  `html.nexa-native .nx-cc-menu-overlay::before { backdrop-filter: none; }`.
+- The sheet keeps all five actions: View profile / Send message / Voice call /
+  Video call / Disconnect (`openConnectCardMenu`). Tests:
+  `tests/moments-merge.test.js`.
+
 ## Chat list ordering (`renderUsers`)
 - The user list is sorted primarily by **last-chat time** (`latestMsgTime[uid]`, descending) — "those you chatted last" on top. Favorites / online / name are only tiebreakers among contacts with the same (or no) last-chat time. Don't put favorites or a "has message" tier ABOVE recency — that buries recently-chatted contacts under old favorites.
 - `latestMsgTime` is persisted to `localStorage` (`nexa_latest_msg_time`) and restored on app open for instant ordering, then refreshed from Firestore (`loadInitialChatTimestamps`).

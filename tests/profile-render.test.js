@@ -212,11 +212,12 @@ ok("the like badge keeps its heart icon", /nx-pv-likes"><i data-lucide="heart"/.
 ok("a tile with no likes renders 0, not 'undefined'", /<span class="nx-pv-likes">[\s\S]*> 0<\/span>/.test(nexaGridTileHtml({ id: "v4", uid: "other", views: 0 })));
 
 // Tapping a tile must land on the video in the feed: the feed lives in the
-// Moments > Videos pane, so nexaWatchVideo has to switch there first.
+// Moments pane (there is no Videos sub-tab any more), so nexaWatchVideo has to
+// switch to Moments first and then focus the video.
 navCalls.length = 0;
 nexaWatchVideo("v9");
 ok("tile click switches to the Moments tab", navCalls.some(c => c[0] === "tab" && c[1] === "stories"));
-ok("tile click opens the Videos sub-tab", navCalls.some(c => c[0] === "sub" && c[1] === "videos"));
+ok("tile click needs no sub-tab hop", !navCalls.some(c => c[0] === "sub"));
 ok("tile click focuses that exact video", navCalls.some(c => c[0] === "focus" && c[1] === "v9"));
 
 // ── 4b. the Liked tab is GONE; likes read as a STAT ────────────────────────

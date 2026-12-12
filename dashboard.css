@@ -16261,6 +16261,11 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
 .nx-cc-empty-btn:hover { filter: brightness(1.08); }
 
 /* ── Action sheet ─────────────────────────────────────────────────────── */
+/* The sheet's backdrop blur is NOT animated. A backdrop-filter that is part of
+   an animating element forces the compositor to re-sample and re-blur the page
+   behind it every frame, which reads as a shake on device. It lives on a
+   pseudo-element that only fades, so the blur is painted once per opacity step
+   instead of being recomputed as the card moves. */
 .nx-cc-menu-overlay {
   position: fixed;
   inset: 0;
@@ -16268,13 +16273,27 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  background: transparent;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .18s ease, visibility .18s ease;
+}
+.nx-cc-menu-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
   background: rgba(4, 8, 16, .55);
   backdrop-filter: blur(6px);
   opacity: 0;
-  visibility: hidden;
-  transition: opacity .2s ease, visibility .2s ease;
+  transition: opacity .18s ease;
+  pointer-events: none;
 }
 .nx-cc-menu-overlay.open { opacity: 1; visibility: visible; }
+.nx-cc-menu-overlay.open::before { opacity: 1; }
+/* No overshoot. cubic-bezier(.34,1.4,.64,1) shoots PAST the resting point and
+   springs back - that rebound is the shake the user reported. A plain ease-out
+   settles once and stops. Only transform + opacity animate (both compositor
+   properties), so nothing reflows mid-flight. */
 .nx-cc-menu-card {
   width: 100%;
   max-width: 420px;
@@ -16287,10 +16306,15 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
-  transform: translateY(18px);
-  transition: transform .22s cubic-bezier(.34,1.4,.64,1);
+  transform: translate3d(0, 24px, 0);
+  opacity: 0;
+  transition: transform .26s cubic-bezier(.22, 1, .36, 1), opacity .18s ease;
+  will-change: transform, opacity;
 }
-.nx-cc-menu-overlay.open .nx-cc-menu-card { transform: translateY(0); }
+.nx-cc-menu-overlay.open .nx-cc-menu-card {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
 .nx-cc-menu-head {
   display: flex;
   align-items: center;
@@ -16357,7 +16381,7 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
 
 /* Native (Android WebView) guards: the action sheet animates while a blur
    re-samples the page behind it, which reads as a shake on device. */
-html.nexa-native .nx-cc-menu-overlay { backdrop-filter: none; background: rgba(4,8,16,.72); }
+html.nexa-native .nx-cc-menu-overlay::before { backdrop-filter: none; background: rgba(4,8,16,.72); }
 html.nexa-native .nx-cc { transition: none; }
 html.nexa-native .nx-cc-dot.online { animation: none; }
 
@@ -16375,4 +16399,194 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   .nx-cc, .nx-cc-btn, .nx-cc-menu-card, .nx-cc-menu-item, .connect-seg-tab { transition: none; }
   .nx-cc-dot.online { animation: none; }
   .nx-cc-menu-card { transform: none; }
+}
+
+/* =====================================================
+   MOMENTS — one surface: stories rail + video feed
+   =====================================================
+   The Stories | Videos sub-tabs are gone. Stories ride a horizontal ring rail
+   at the top (WhatsApp / Facebook model) and the video feed sits underneath, so
+   the whole tab is one scroll surface instead of two views to switch between. */
+
+.moments-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 10px;
+  flex-shrink: 0;
+}
+.moments-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--text-0);
+}
+.moments-head-actions { display: flex; align-items: center; gap: 8px; }
+.moments-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-md);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform .14s ease, background .14s ease, border-color .14s ease;
+}
+.moments-action-btn:active { transform: scale(.96); }
+.moments-action-btn.primary {
+  background: var(--primary);
+  border-color: transparent;
+  color: #fff;
+}
+.moments-action-btn.primary i, .moments-action-btn.primary svg { color: #fff; }
+
+/* ── Stories rail ── */
+.moments-rail {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 4px 16px 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  flex-shrink: 0;
+}
+.moments-rail::-webkit-scrollbar { display: none; }
+
+.moments-rail-item {
+  flex: 0 0 auto;
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  scroll-snap-align: start;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.moments-rail-item:active .moments-ring { transform: scale(.94); }
+
+.moments-ring {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  padding: 2.5px;
+  background: var(--border-md);
+  transition: transform .16s ease;
+}
+.moments-ring.unseen {
+  background: conic-gradient(from 200deg, var(--primary), #7b5cff, #ff5c8a, var(--primary));
+}
+.moments-ring.seen { background: var(--border-md); }
+.moments-ring-add {
+  background: transparent;
+  border: 1.5px dashed var(--border-md);
+  padding: 2.5px;
+}
+.moments-rail-item.has-story .moments-ring-add {
+  border: none;
+  background: conic-gradient(from 200deg, var(--primary), #7b5cff, #ff5c8a, var(--primary));
+}
+.moments-ring-empty {
+  background: var(--bg-2);
+  border: 1.5px dashed var(--border-md);
+  opacity: .55;
+}
+.moments-ring-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--bg-1);
+  border: 2px solid var(--bg-0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.moments-ring-inner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.moments-plus {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 300;
+  line-height: 1;
+  color: var(--text-1);
+  background: var(--bg-2);
+}
+.moments-rail-name {
+  width: 100%;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moments-rail-person .moments-rail-name { color: var(--text-1); }
+
+/* ── Video feed below the rail ── */
+.moments-feed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px 8px;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+.moments-feed-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg-2);
+  color: var(--text-2);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.moments-feed-more:active { transform: scale(.92); }
+
+/* The feed's own layout lives in nexa-videos.css (#momentsVideosView.active is
+   already flex column + overflow hidden). Do not re-declare it here or the two
+   files fight over display. The rail stays pinned simply because it is a
+   flex-shrink:0 sibling above a flex:1 feed. */
+
+@media (max-width: 480px) {
+  .moments-head { padding: 12px 13px 8px; }
+  .moments-rail { padding: 2px 13px 12px; gap: 12px; }
+  .moments-rail-item { width: 62px; }
+  .moments-ring { width: 56px; height: 56px; }
+  .moments-action-btn span { display: none; }
+  .moments-action-btn { padding: 8px 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moments-ring, .moments-action-btn, .moments-feed-more { transition: none; }
 }

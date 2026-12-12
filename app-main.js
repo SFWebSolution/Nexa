@@ -1101,7 +1101,6 @@ window.nexaOpenNotifTarget = function (t) {
     if (t.type === 'video') {
       closeNotificationHistory();
       if (typeof switchTab === 'function') switchTab('stories');
-      if (typeof switchMomentsSubTab === 'function') switchMomentsSubTab('videos');
       if (window.NexaVideos) {
         if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(t.id);
         else window.NexaVideos.open(t.id);
@@ -1109,7 +1108,6 @@ window.nexaOpenNotifTarget = function (t) {
     } else if (t.type === 'moments') {
       closeNotificationHistory();
       if (typeof switchTab === 'function') switchTab('stories');
-      if (typeof switchMomentsSubTab === 'function') switchMomentsSubTab('videos');
     } else if (t.type === 'community') {
       closeNotificationHistory();
       if (typeof switchTab === 'function') switchTab('community');
@@ -2367,27 +2365,26 @@ if (typeof window !== 'undefined' && !window.__nexaVideosNavClearanceWired) {
   window.addEventListener('orientationchange', resync);
 }
 
-function switchMomentsSubTab(tab) {
-  activeMomentsSubTab = tab;
-  const sv = document.getElementById('momentsSubTabStories');
-  const vv = document.getElementById('momentsSubTabVideos');
-  const sc = document.getElementById('momentsStoriesView');
-  const vc = document.getElementById('momentsVideosView');
-  const nb = document.getElementById('momentsNewStoryBtn');
-  const vb = document.getElementById('momentsNewVideoBtn');
-  if (sv) sv.classList.toggle('active', tab === 'stories');
-  if (vv) vv.classList.toggle('active', tab === 'videos');
-  if (sc) sc.classList.toggle('active', tab === 'stories');
-  if (vc) vc.classList.toggle('active', tab === 'videos');
-  if (nb) nb.style.display = tab === 'stories' ? '' : 'none';
-  if (vb) vb.style.display = tab === 'videos' ? '' : 'none';
-  syncVideosNavClearance(tab === 'videos');
-  if (tab === 'stories') renderStoriesTab();
-  if (window.NexaVideos) {
-    if (tab === 'videos') window.NexaVideos.open();
-    else window.NexaVideos.close();
+/* Moments is ONE surface: the stories rail on top, the video feed below. There
+   is no sub-tab any more, so opening the pane always starts the video feed and
+   paints the rail. Kept as a named function (rather than inlined into
+   switchTab) because the rail also has to repaint when stories arrive. */
+function openMoments() {
+  activeMomentsSubTab = 'videos';
+  syncVideosNavClearance(true);
+  renderMomentsRail();
+  if (window.NexaVideos && typeof window.NexaVideos.open === 'function') {
+    window.NexaVideos.open();
   }
   if (window.lucide) lucide.createIcons();
+}
+
+function nexaMomentsRefreshVideos() {
+  if (window.NexaVideos && typeof window.NexaVideos.refresh === 'function') {
+    window.NexaVideos.refresh();
+  } else if (window.NexaVideos && typeof window.NexaVideos.open === 'function') {
+    window.NexaVideos.open();
+  }
 }
 
 /* Connect has three views: people you can message now (Connected), requests in
@@ -2876,7 +2873,7 @@ function switchTab(tabName) {
 
   // 5. Trigger tab-specific renders
   if (tabName === 'stories') {
-    switchMomentsSubTab(activeMomentsSubTab);
+    openMoments();
     updateStoryTabDot();
   } else if (tabName === 'settings') {
     renderSettingsTab();
@@ -3045,20 +3042,95 @@ function openMyStoryOrAdd() {
   }
 }
 
+/* Stories rail for the Moments tab — the WhatsApp / Facebook model: a single
+   horizontal row of rings at the top, your own tile first (tap to add or view),
+   then every connection with an active story, newest-unseen first.
+
+   Gating is unchanged from the old list: blocked users are hidden and only
+   accepted connections can be seen (stories are connection-gated). */
+function renderMomentsRail() {
+  const rail = document.getElementById('momentsRail');
+  if (!rail) return;
+
+  const myPic = document.getElementById('myPic')?.src || 'https://i.imgur.com/HeIi0wU.png';
+  const myStatuses = userStatuses[currentUser?.uid] || [];
+  const seenMap = getSeenStories();
+
+  // Own tile: "+" ring when empty, a normal ring when there is something to view.
+  const addTile = document.getElementById('momentsAddTile');
+  if (addTile) {
+    addTile.classList.toggle('has-story', myStatuses.length > 0);
+    const myImg = document.getElementById('storyTabMyPic');
+    if (myImg) myImg.src = myPic;
+    const plus = addTile.querySelector('.moments-plus');
+    if (plus) plus.style.display = myStatuses.length ? 'none' : '';
+    addTile.title = myStatuses.length
+      ? `${myStatuses.length} active update${myStatuses.length > 1 ? 's' : ''} — tap to view`
+      : 'Tap to add to your story';
+  }
+
+  // Collect connections with active stories, unseen before seen, then newest.
+  const entries = [];
+  (allUsersData || []).forEach(user => {
+    if (!user || !user.uid) return;
+    if (blockedUsers[user.uid]) return;
+    if (!isConnectedTo(user.uid)) return;
+    const statuses = userStatuses[user.uid];
+    if (!statuses || !statuses.length) return;
+    const allSeen = statuses.every(s => seenMap[s.id]);
+    const latest = statuses[statuses.length - 1];
+    entries.push({
+      user,
+      statuses,
+      allSeen,
+      at: (latest && (latest.createdAt || 0)) || 0,
+    });
+  });
+  entries.sort((a, b) => {
+    if (a.allSeen !== b.allSeen) return a.allSeen ? 1 : -1;
+    return b.at - a.at;
+  });
+
+  // Drop previously rendered people, keep the two static tiles.
+  Array.prototype.slice.call(rail.querySelectorAll('.moments-rail-person'))
+    .forEach(n => n.remove());
+
+  const placeholder = document.getElementById('momentsRailPlaceholder');
+  entries.forEach(entry => {
+    const { user, allSeen, statuses } = entry;
+    const photo = safeMediaUrl(user.photo || 'https://i.imgur.com/HeIi0wU.png');
+    const name = escapeHtml(user.displayName || 'User');
+    const el = document.createElement('div');
+    el.className = 'moments-rail-item moments-rail-person';
+    el.onclick = () => openStoryViewer(user.uid);
+    el.innerHTML =
+      '<div class="moments-ring ' + (allSeen ? 'seen' : 'unseen') + '">' +
+        '<div class="moments-ring-inner">' +
+          '<img src="' + photo + '" alt="" loading="lazy" decoding="async" ' +
+               'onerror="this.src=\'https://i.imgur.com/HeIi0wU.png\'">' +
+        '</div>' +
+      '</div>' +
+      '<div class="moments-rail-name">' + name + '</div>';
+    if (placeholder) rail.insertBefore(el, placeholder);
+    else rail.appendChild(el);
+  });
+
+  if (placeholder) placeholder.style.display = entries.length ? 'none' : '';
+
+  // Keep the legacy feed list (if still present) in step.
+  if (document.getElementById('storiesFeedList')) renderStoriesTab();
+}
+
+/* Legacy vertical list renderer, retained because renderStoriesBar() calls it
+   and a few older entry points still expect it. The Moments rail is the visible
+   surface now. */
 function renderStoriesTab() {
   const feedList = document.getElementById("storiesFeedList");
   const myPic = document.getElementById("myPic")?.src || "https://i.imgur.com/HeIi0wU.png";
   const myStatuses = userStatuses[currentUser?.uid] || [];
-  
-  // Sync My Story Card
+
   const tabMyPic = document.getElementById("storyTabMyPic");
   if (tabMyPic) tabMyPic.src = myPic;
-  const tabMySub = document.getElementById("storyTabMySub");
-  if (tabMySub) {
-    tabMySub.textContent = myStatuses.length 
-      ? `${myStatuses.length} active story${myStatuses.length > 1 ? 's' : ''} (Tap to view)` 
-      : "Tap to add a new story";
-  }
 
   if (!feedList) return;
   feedList.innerHTML = "";
@@ -3067,8 +3139,8 @@ function renderStoriesTab() {
   let count = 0;
 
   allUsersData.forEach(user => {
-    if (blockedUsers[user.uid]) return; // blocked contacts' stories stay hidden
-    if (!isConnectedTo(user.uid)) return; // stories are for connections only
+    if (blockedUsers[user.uid]) return;
+    if (!isConnectedTo(user.uid)) return;
     const statuses = userStatuses[user.uid];
     if (!statuses || !statuses.length) return;
     count++;
@@ -3082,7 +3154,6 @@ function renderStoriesTab() {
     const card = document.createElement("div");
     card.className = "story-feed-card";
     card.onclick = () => openStoryViewer(user.uid);
-
     card.innerHTML = `
       <div class="story-feed-ring ${allSeen ? 'seen' : 'unseen'}">
         <img src="${photo}" class="story-feed-avatar" loading="lazy" decoding="async" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
@@ -3093,7 +3164,6 @@ function renderStoriesTab() {
       </div>
       <div class="story-feed-arrow">›</div>
     `;
-
     feedList.appendChild(card);
   });
 
@@ -11285,7 +11355,6 @@ function nexaWatchVideo(id) {
     // The feed renders inside the Moments > Videos pane, so switch there first —
     // otherwise openFocus paints into a hidden pane and the tap looks dead.
     switchTab('stories');
-    switchMomentsSubTab('videos');
     window.NexaVideos.openFocus(id);
     return;
   }
@@ -11747,6 +11816,7 @@ function loadCachedStories() {
 
 function renderStoriesBar() {
   renderStoriesTab();
+  renderMomentsRail();
   updateStoryTabDot();
   const bar = document.getElementById("storiesBar");
   if (!bar) return;
@@ -18922,7 +18992,6 @@ async function checkVideoUrlParam() {
     window.history.replaceState({}, document.title, window.location.pathname);
   } catch (e) {}
   switchTab('stories');
-  switchMomentsSubTab('videos');
   if (window.NexaVideos) {
     if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(vid);
     else window.NexaVideos.open(vid);
