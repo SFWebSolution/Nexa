@@ -30,10 +30,10 @@ END = "<!-- og-tags: end -->"
 # path -> (title, description)
 PAGES = {
     "index.html": (
-        "Nexa \u2014 Chat, Moments, Videos & Live",
-        "The all-in-one social app \u2014 real-time chat, 24-hour Moments, short "
-        "videos, a profile you can follow, channels, and live voice & video rooms. "
-        "Free, private, fast.",
+        "Nexa \u2014 Your people. Your story. Chat, Moments & videos",
+        "The social app built for your circle, not the crowd \u2014 chat, Moments, "
+        "short videos, a profile you can follow, channels and live rooms. A place "
+        "where you and your people are actually seen. Free.",
     ),
     "join.html": (
         "Join on Nexa",

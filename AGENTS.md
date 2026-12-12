@@ -2027,6 +2027,33 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `deleteGroupMsg()` splices `currentGroupMessages` + re-renders optimistically the
   same way. Do NOT revert to post-network pruning.
 
+## Landing page identity (index.html) — "Your people. Your story."
+- **The identity is: Nexa is for the person the crowded apps bury.** The big
+  platforms are built for REACH (everyone, ranked by an algorithm); Nexa is built
+  for YOUR people, your story, and being seen. That stance is what explains the
+  features that already exist — connection-gated chat/stories, invite-only Live
+  rooms, Moments. Do NOT reduce the landing page back to a feature list
+  ("Chat, share Moments, watch videos — all in one app") — that framing is
+  exactly what the owner rejected as "no identity".
+- Hero: badge "Your people. Your story." / H1 "Big apps bury you. Nexa puts you
+  first." / CTA "Start your own story." The name **Nexa is NOT being changed** —
+  the owner explicitly said so.
+- **No "24 hours" / "24h" copy anywhere on the landing page** (owner asked for it
+  removed). Moments are referred to simply as "Moments". The stats strip no longer
+  says "24h Disappearing stories"; it is now Yours / Real / 1-tap / 100%.
+  `tests/` has no 24h assertion — do not reintroduce the phrase.
+- **The page must still name the SURFACE** (Moments, short videos, profile you
+  can follow, live rooms) even though the promise leads. `invite-links.test.js`
+  asserts Nexa reads as broader than a messenger. Those assertions now test
+  INTENT (does the title/hero name ≥2 of Moments/video/profile/live?) rather than
+  exact strings, so headline edits don't produce false failures. Keep them
+  intent-based.
+- OG/Twitter copy is GENERATED: edit `scripts/inject-og-tags.py` (the
+  `PAGES["index.html"]` entry) and re-run `python3 scripts/inject-og-tags.py`.
+  Editing the meta tags directly in index.html gets overwritten on the next run.
+  The generator preserves each file's existing line endings (index/signup/login/
+  dashboard are CRLF; join/watch are LF).
+
 ## Install the app + legal pages (2026-10)
 - **The "Install" entry point is the Android APK, NOT a browser PWA install.** The app download lives at `https://nexa-install.onrender.com`. `index.html`'s download button is now an `<a href="https://nexa-install.onrender.com" id="installBtn">` (the old `installPWA()` / `beforeinstallprompt` / `deferredPrompt` flow is GONE — do NOT bring back a PWA-install prompt there). The dashboard adds an **"Install Nexa app"** row in Settings (root list, after Storage & Cache) and an "Install the Nexa app" action inside the About sub-page; both call `openInstallAppPage()` (app-main.js) which opens `NEXA_APP_INSTALL_URL`. Do NOT point these at the PWA/`beforeinstallprompt`.
 - **Real legal pages exist**: `privacy.html`, `terms.html`, `cookies.html` (self-contained, dark-themed, matching the app; authored by `/tmp/gen_legal.py`). They are linked from `index.html` footer + FAQ, from `login.html` / `signup.html` footers (`.auth-legal` links), and from the dashboard's Settings → About sub-page via `openLegalPage('privacy'|'terms'|'cookies')` (app-main.js, opens `NEXA_LEGAL_PAGES`). Do NOT go back to `href="#"` placeholders for Privacy/Terms/Cookies. Contact email used on the pages: `neuro_stack@outlook.com`.

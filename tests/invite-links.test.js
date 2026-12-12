@@ -784,15 +784,29 @@ console.log("\n8) group/channel instant-open message cache");
   const idx = read("index.html");
   const dash = read("dashboard.html");
 
+  // These assert INTENT, not exact wording: the landing page must present Nexa
+  // as broader than a messenger. Pinning literal copy made every headline edit
+  // a false failure, so the checks look for the surface being named instead.
+  const titleTag = (idx.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || "";
   ok("index title leads with more than messaging",
-    /<title>Nexa — Chat, Moments, short videos, profiles/.test(idx));
+    /Nexa/.test(titleTag) && /Moments|videos|profile/i.test(titleTag));
   ok("index description mentions videos + profile/follow",
     /short videos/.test(idx) && /profile you can follow/.test(idx));
   ok("index keywords cover social + video", /Short Videos/.test(idx) && /Profiles/.test(idx) && /Follow/.test(idx));
-  ok("hero headline is broader than chat", /Chat, share Moments, watch<br>videos/.test(idx));
+  const heroH1 = (idx.match(/<h1>([\s\S]*?)<\/h1>/) || [])[1] || "";
+  const heroLede = (idx.match(/<p class="lede">([\s\S]*?)<\/p>/) || [])[1] || "";
+  const heroBlob = heroH1 + " " + heroLede;
+  const heroSurfaces = ["Moments", "video", "profile", "live"].filter(w =>
+    new RegExp(w, "i").test(heroBlob));
+  ok("hero headline is broader than chat", heroSurfaces.length >= 2,
+     "hero names only: " + heroSurfaces.join(", "));
   ok("index has a Short videos feature card", /<h3>Short videos<\/h3>/.test(idx));
   ok("index has a profile & followers feature card", /<h3>Your profile &amp; followers<\/h3>/.test(idx));
-  ok("OG/Twitter titles refreshed", /og:title" content="Nexa — Chat, Moments, Videos/.test(idx) && /twitter:title" content="Nexa — Chat, Moments, Videos/.test(idx));
+  const ogTitle = (idx.match(/og:title" content="([^"]*)"/) || [])[1] || "";
+  const twTitle = (idx.match(/twitter:title" content="([^"]*)"/) || [])[1] || "";
+  ok("OG/Twitter titles refreshed",
+    ogTitle === twTitle && /Nexa/.test(ogTitle) && /Moments|videos/i.test(ogTitle),
+     "og=" + ogTitle + " | tw=" + twTitle);
   ok("footer no longer says 'messaging' only", /Chat, Moments, videos and live rooms/.test(idx));
 
   ok("splash tagline broadened", /nexa-splash-tag">Chat · Moments · Video · Live</.test(dash));
