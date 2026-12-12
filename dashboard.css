@@ -8561,6 +8561,7 @@ a:focus-visible, [tabindex]:focus-visible {
   --sp-blob-c: rgba(122, 92, 240, 0.22);
   --sp-sheen: rgba(255, 255, 255, 0.5);
   --sp-ring: rgba(74, 148, 240, 0.18);
+  --sp-orb-h: 156px;
   position: fixed;
   inset: 0;
   z-index: 10000;
@@ -8647,7 +8648,26 @@ a:focus-visible, [tabindex]:focus-visible {
 
 /* ── Composition ─────────────────────────────────────────────────────────── */
 .nexa-splash-inner {
-  position: relative;
+  /* The launch MARK belongs at the WINDOW CENTRE, not at the centre of this
+     column, because that is where the OS draws it before the page exists: the
+     Android 12+ system splash draws its icon dead centre and the APK's
+     nexa_window_bg.xml does the same. A centred column puts its orb about half
+     the text block's height ABOVE the centre (~79px on a phone), so the mark
+     visibly jumped the instant the splash appeared — the "shaking on open"
+     complaint.
+
+     Anchoring the column's TOP at the window centre and lifting it by half the
+     orb height puts the orb centre exactly on the window centre. Only the orb
+     size is needed, and it is a per-breakpoint constant; deriving the offset
+     from the column height would break as soon as the tagline wrapped.
+
+     MainActivity.centreSplashOrbOnWindow() applies the same correction natively
+     (a spacer set to the text block's measured height), so the system splash,
+     the native splash and this web splash all place the mark identically. */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, calc(var(--sp-orb-h, 156px) / -2));
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -8912,6 +8932,7 @@ a:focus-visible, [tabindex]:focus-visible {
 
 /* Small phones: shrink the orb so the composition never crowds the viewport. */
 @media (max-width: 480px) {
+  .nexa-splash { --sp-orb-h: 132px; }
   .nexa-splash-orb { width: 132px; height: 132px; }
   .nexa-splash-ring--inner { inset: 23px; }
   .nexa-splash-sat--2 { inset: 23px; }
@@ -8919,6 +8940,13 @@ a:focus-visible, [tabindex]:focus-visible {
   .nexa-splash-name { font-size: 27px; }
   .nexa-splash-tag { font-size: 11px; letter-spacing: 2.8px; }
 }
+
+/* The native splash already shows this composition, so the intro fade must NOT
+   run on Android: the native layer fades out while this would fade in, and the
+   two overlapping fades dip to half opacity in between — the flash felt at
+   hand-off. At full opacity the native layer's own 260ms fade reveals it as one
+   clean cross-dissolve. */
+html.nexa-native .nexa-splash-inner { animation: none; opacity: 1; }
 
 /* Android WebView: large blurs are re-rasterised on every composited frame and
    read as a shake. Keep the aurora as soft static washes instead. */

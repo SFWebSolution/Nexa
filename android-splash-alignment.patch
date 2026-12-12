@@ -1,0 +1,277 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 87ee303..6ab48ac 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -18,8 +18,8 @@ android {
+         applicationId "com.nexa.messenger"
+         minSdk 23
+         targetSdk 34
+-        versionCode 11
+-        versionName "1.6.1"
++        versionCode 12
++        versionName "1.7.0"
+     }
+ 
+     // A FIXED signing key committed to the repo. CI builds otherwise use a
+diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
+index bc36dda..8cb83ff 100644
+--- a/app/src/main/java/com/nexa/messenger/MainActivity.java
++++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
+@@ -93,6 +93,11 @@ public class MainActivity extends AppCompatActivity {
+      *  in-app navigation and must not re-run the fade). */
+     private boolean splashDismissed = false;
+     private final java.util.List<ObjectAnimator> splashBarAnimators = new java.util.ArrayList<>();
++    /** Guards centreSplashOrbOnWindow() — it measures, so re-running would
++     *  compound the offset. Reset whenever the splash is re-armed. */
++    private boolean splashOrbCentred = false;
++    /** Bounded retries while the splash has no layout yet. */
++    private int splashCentreAttempts = 0;
+ 
+     private ValueCallback<Uri[]> filePathCallback;
+     private PermissionRequest pendingPermissionRequest;
+@@ -163,15 +168,19 @@ public class MainActivity extends AppCompatActivity {
+                 nativeSplash.setVisibility(View.VISIBLE);
+             }
+             splashDismissed = false;
++            splashOrbCentred = false;
++            splashCentreAttempts = 0;
+             webView.setVisibility(View.INVISIBLE);
+             webView.reload();
+             if (nativeSplash != null) nativeSplash.post(this::startSplashEqualiser);
++            centreSplashOrbOnWindow();
+         });
+ 
+         // Bars have no height until the first layout pass, so the pivot has to
+         // be read after one — starting the animation in onCreate would scale
+         // them from y=0 and make the whole row collapse.
+         if (nativeSplash != null) nativeSplash.post(this::startSplashEqualiser);
++        centreSplashOrbOnWindow();
+     }
+ 
+     @SuppressLint("SetJavaScriptEnabled")
+@@ -698,6 +707,57 @@ public class MainActivity extends AppCompatActivity {
+         }
+     }
+ 
++    /** Centre the splash ORB on the window, not the whole column.
++     *
++     *  Android 12+'s system splash always draws its icon dead centre, and
++     *  nexa_window_bg.xml does the same, so those two stages agree. The native
++     *  splash is a vertically centred COLUMN (orb + wordmark + tagline +
++     *  equaliser + "loading"), which leaves its orb about half the text block's
++     *  height ABOVE the window centre — ~79dp on an 844dp phone. The mark
++     *  therefore jumped at hand-off, and that jump is the "shaking" on open.
++     *
++     *  Setting the leading spacer's height to the text block's height makes the
++     *  column spacer + orb + text, whose orb centre is exactly H/2 + (S-T)/2,
++     *  i.e. dead centre when S == T. A spacer rather than root padding because
++     *  the root uses fitsSystemWindows, whose insets live in that padding, and
++     *  overwriting it would drop the status-bar inset.
++     *
++     *  Measured, not assumed: the text block's height depends on resolved font
++     *  metrics and the user's font-size setting. */
++    private void centreSplashOrbOnWindow() {
++        if (nativeSplash == null) return;
++        View text = nativeSplash.findViewWithTag("splashText");
++        View spacer = nativeSplash.findViewById(R.id.splashSpacer);
++        if (text == null || spacer == null) return;
++        nativeSplash.post(() -> {
++            try {
++                if (splashOrbCentred) return;
++                if (text.getHeight() == 0) {
++                    // No layout pass yet (the splash may still be GONE at boot).
++                    // Retry shortly instead of silently skipping the correction.
++                    if (splashCentreAttempts++ < 8) {
++                        nativeSplash.postDelayed(this::centreSplashOrbOnWindow, 50);
++                    }
++                    return;
++                }
++                int textH = text.getHeight();
++                int orbH = nativeSplash.findViewWithTag("splashOrb") != null
++                        ? nativeSplash.findViewWithTag("splashOrb").getHeight() : 0;
++                // Keep the column inside the window: spacer + orb + text must
++                // fit, so cap the spacer at whatever is left over. On a short
++                // (landscape) splash that means a partial correction instead of
++                // the "loading" line sliding off the bottom.
++                int room = nativeSplash.getHeight() - orbH - textH
++                        - nativeSplash.getPaddingTop() - nativeSplash.getPaddingBottom();
++                int spacerH = Math.max(0, Math.min(textH, room));
++                android.view.ViewGroup.LayoutParams lp = spacer.getLayoutParams();
++                lp.height = spacerH;
++                spacer.setLayoutParams(lp);
++                splashOrbCentred = true;
++            } catch (Throwable ignored) {}
++        });
++    }
++
+     /**
+      * Cross-fade the native splash away and reveal the WebView.
+      *
+diff --git a/app/src/main/res/layout/activity_splash.xml b/app/src/main/res/layout/activity_splash.xml
+index d39c91b..c00d2a0 100644
+--- a/app/src/main/res/layout/activity_splash.xml
++++ b/app/src/main/res/layout/activity_splash.xml
+@@ -24,7 +24,19 @@
+      put the native column 30dp lower than the web one.
+ 
+      fitsSystemWindows keeps the column centred in the same box the web page
+-     sees (below the status bar), matching the non-edge-to-edge window. -->
++     sees (below the status bar), matching the non-edge-to-edge window.
++
++     THE ORB IS CENTRED ON THE WINDOW, NOT THE COLUMN. Android 12+'s system
++     splash always draws its icon dead centre, and nexa_window_bg.xml does the
++     same, so those two stages agree. A column centred as a whole would put its
++     orb ~79dp higher, and the mark would jump the moment this layout replaced
++     the window background — the "shaking" felt on open.
++
++     MainActivity sets the leading spacer's height to the text block's measured
++     height, so the centred column becomes spacer + orb + text. Its orb centre
++     is then H/2 + (S-T)/2, i.e. exactly the window centre when S == T. The web
++     splash anchors the same way, so all three stages put the mark in one
++     place. -->
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/nativeSplash"
+     android:layout_width="match_parent"
+@@ -36,10 +48,20 @@
+     android:clickable="true"
+     android:focusable="true">
+ 
++    <!-- Transparent spacer. MainActivity sets its height to the text block's
++         height, which is what centres the ORB on the window (see the root
++         comment). It is a spacer rather than root padding because the root uses
++         fitsSystemWindows, whose insets live in that same padding. -->
++    <View
++        android:id="@+id/splashSpacer"
++        android:layout_width="1dp"
++        android:layout_height="0dp" />
++
+     <!-- Stands in for .nexa-splash-orb: same 132dp box, logo centred in it. -->
+     <FrameLayout
+         android:layout_width="132dp"
+-        android:layout_height="132dp">
++        android:layout_height="132dp"
++        android:tag="splashOrb">
+ 
+         <ImageView
+             android:layout_width="72dp"
+@@ -49,58 +71,69 @@
+             android:contentDescription="@string/app_name" />
+     </FrameLayout>
+ 
+-    <TextView
+-        android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        android:layout_marginTop="20dp"
+-        android:text="@string/app_name"
+-        android:textColor="@color/splash_ink"
+-        android:textSize="27sp"
+-        android:textStyle="bold"
+-        android:letterSpacing="0.018"
+-        android:fontFamily="sans-serif-black" />
+-
+-    <TextView
+-        android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        android:layout_marginTop="20dp"
+-        android:text="@string/splash_tagline"
+-        android:textColor="@color/splash_muted"
+-        android:textSize="11sp"
+-        android:textStyle="bold"
+-        android:letterSpacing="0.254"
+-        android:fontFamily="sans-serif-medium" />
+-
+-    <!-- The web splash's equaliser, so both stages share the same motion. -->
++    <!-- Tagged so MainActivity can measure the block and centre the ORB on the
++         window instead of centring the whole column (see the root comment). -->
+     <LinearLayout
+-        android:layout_width="wrap_content"
+-        android:layout_height="18dp"
+-        android:layout_marginTop="20dp"
+-        android:orientation="horizontal"
+-        android:gravity="bottom|center_horizontal">
+-
+-        <View
+-            android:id="@+id/splashBar1"
+-            style="@style/NexaSplashBar" />
+-        <View
+-            android:id="@+id/splashBar2"
+-            style="@style/NexaSplashBar" />
+-        <View
+-            android:id="@+id/splashBar3"
+-            style="@style/NexaSplashBar" />
+-        <View
+-            android:id="@+id/splashBar4"
+-            style="@style/NexaSplashBar" />
+-        <View
+-            android:id="@+id/splashBar5"
+-            style="@style/NexaSplashBar" />
+-    </LinearLayout>
+-
+-    <TextView
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:layout_marginTop="20dp"
+-        android:text="@string/splash_loading"
+-        android:textColor="@color/splash_faint"
+-        android:textSize="11.5sp" />
++        android:orientation="vertical"
++        android:gravity="center_horizontal"
++        android:tag="splashText">
++
++        <TextView
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="20dp"
++            android:text="@string/app_name"
++            android:textColor="@color/splash_ink"
++            android:textSize="27sp"
++            android:textStyle="bold"
++            android:letterSpacing="0.018"
++            android:fontFamily="sans-serif-black" />
++
++        <TextView
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="20dp"
++            android:text="@string/splash_tagline"
++            android:textColor="@color/splash_muted"
++            android:textSize="11sp"
++            android:textStyle="bold"
++            android:letterSpacing="0.254"
++            android:fontFamily="sans-serif-medium" />
++
++        <!-- The web splash's equaliser, so both stages share the same motion. -->
++        <LinearLayout
++            android:layout_width="wrap_content"
++            android:layout_height="18dp"
++            android:layout_marginTop="20dp"
++            android:orientation="horizontal"
++            android:gravity="bottom|center_horizontal">
++
++            <View
++                android:id="@+id/splashBar1"
++                style="@style/NexaSplashBar" />
++            <View
++                android:id="@+id/splashBar2"
++                style="@style/NexaSplashBar" />
++            <View
++                android:id="@+id/splashBar3"
++                style="@style/NexaSplashBar" />
++            <View
++                android:id="@+id/splashBar4"
++                style="@style/NexaSplashBar" />
++            <View
++                android:id="@+id/splashBar5"
++                style="@style/NexaSplashBar" />
++        </LinearLayout>
++
++        <TextView
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="20dp"
++            android:text="@string/splash_loading"
++            android:textColor="@color/splash_faint"
++            android:textSize="11.5sp" />
++
++    </LinearLayout>
+ </LinearLayout>

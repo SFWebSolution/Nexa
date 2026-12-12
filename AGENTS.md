@@ -1218,6 +1218,48 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - `persistNotificationSettings()` writes `notificationSettings.all` alongside the
   per-type flags to localStorage (`notificationSettings`).
 
+## Launch splash: the mark sits on the WINDOW CENTRE (do NOT regress)
+- **The launch mark is drawn FOUR times in a row and they must all agree on where
+  it is:** (1) Android 12+ system splash (`windowSplashScreenAnimatedIcon`),
+  (2) `nexa_window_bg.xml` (the pre-paint window layer-list), (3) the native
+  splash `activity_splash.xml`, (4) the web splash `.nexa-splash`. Stages 1–2
+  draw it **dead centre**; stages 3–4 used to centre a *column* (orb + wordmark
+  + tagline + equaliser + "loading"), which put the orb about **half the text
+  block's height ABOVE the centre — ~79dp/79px on an 844dp phone**. The mark
+  therefore JUMPED ~79dp the instant the native splash replaced the window
+  background. **That jump is the "shaking when the app opens" complaint** — it
+  was never a blur or a GPU problem.
+- **Web fix (`dashboard.css`, `.nexa-splash-inner`):** the column is
+  `position: absolute; top: 50%; left: 50%` and lifted by
+  `translate(-50%, calc(var(--sp-orb-h, 156px) / -2))`, so the ORB centre lands
+  on 50%. `--sp-orb-h` is 156px and is overridden to **132px inside the
+  `@media (max-width: 480px)` block** — if you change `.nexa-splash-orb`'s size
+  you MUST change the matching token or the mark drifts off centre.
+  Only the orb size is needed; do NOT derive the offset from the column height
+  (it changes when the tagline wraps).
+- **Native fix (`MainActivity.centreSplashOrbOnWindow()` + the `splashSpacer`
+  view):** the layout leads with a `splashSpacer` (0dp) above the orb, and the
+  text below is wrapped in a `splashText`-tagged block. Java sets the spacer to
+  the text block's **measured** height, so the column becomes
+  spacer + orb + text and the orb centre is `H/2 + (S-T)/2` = **H/2 when S == T**.
+  Measured, not computed: the text height depends on font metrics and the user's
+  font-size setting. The spacer is capped by the room left in the window so a
+  short/landscape splash cannot push "loading" off the bottom. A spacer is used
+  rather than root padding because the root is `fitsSystemWindows`, whose insets
+  live in that same padding.
+- **The intro fade must NOT run inside the APK** (`html.nexa-native
+  .nexa-splash-inner { animation: none; opacity: 1 }`). The native layer is
+  already fading OUT while the web layer would fade IN — two overlapping fades
+  dip to half opacity in between, which reads as a flash at hand-off. At full
+  opacity the native layer's own 260ms fade is one clean cross-dissolve.
+- The **aurora blobs stay non-animated under `html.nexa-native`** (a drifting
+  48px blur is re-rasterised every frame and reads as a shake) and the native
+  blur stays reduced to 24px. Keep both.
+- Regression suite: `node tests/splash-alignment.test.js` (15 checks — web
+  anchoring, token/breakpoint agreement, native tags/spacer/measurement/retry,
+  and CRLF). It reads the Android repo from `/tmp/na` and skips those checks
+  when that checkout is absent.
+
 ## APK / WebView theme flash (do NOT regress)
 - The web app **defaults to a LIGHT theme** (`#EDF1F7` page background). The native
   APK (`SFWebSolution/nexa-andriod`, `MainActivity.java` + `res/values/{colors,themes}.xml`)
