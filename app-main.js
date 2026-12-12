@@ -941,11 +941,50 @@ function nexaBootPaint(pct) {
   if (hold && pct < NEXA_BOOT_TOTAL) hold.textContent = 'Loading your chats and contacts…';
 }
 
+/* Stage 2 of the splash: the wordmark, tagline, equaliser and status line fade
+   up under the mark. Until this runs the splash shows the Nexa mark ALONE.
+
+   The dwell is a floor, not a delay on the reveal: the mark is held on its own
+   for SPLASH_MARK_DWELL_MS and then the text arrives. If the app boots faster
+   than that the splash is already fading and the class lands on a gone node —
+   harmless, and the fast path keeps its speed. It never holds the app open. */
+/* `var`, not `const`/`let`, for BOTH bindings: nexaBootStep() is declared
+   above this block and is called from listeners registered before it executes.
+   A `const`/`let` read from there throws "Cannot access before initialization",
+   and that throw would propagate out of nexaBootStep and halt the boot script —
+   the same TDZ failure that once stopped the dashboard initialising at all.
+   `var` hoists as undefined, so the `|| 550` keeps the intended dwell even if
+   this line never ran. */
+var SPLASH_MARK_DWELL_MS = 550;
+var _nexaSplashStage2 = false;
+
+function nexaSplashStage2() {
+  if (_nexaSplashStage2) return;
+  _nexaSplashStage2 = true;
+  setTimeout(() => {
+    const splash = document.getElementById('nexaSplash');
+    if (!splash) return;
+    if (splash.classList.contains('nexa-done')) return;
+    splash.classList.add('nexa-splash-stage2');
+  }, SPLASH_MARK_DWELL_MS || 550);
+}
+
+/* Backstop: start the dwell as soon as this script runs, not only from the
+   first boot milestone. The milestone path covers the normal case, but if auth
+   is slow or Firebase fails to load, no milestone ever fires — and the splash
+   would then show the mark alone, with no text and no sign of life, until the
+   safety timeout. The guard makes this idempotent, so whichever fires first
+   wins. */
+if (typeof document !== 'undefined') nexaSplashStage2();
+
 // Mark a milestone complete. Idempotent, and paints a smooth intermediate
 // value so the reveal never jumps ahead of the real work.
 function nexaBootStep(name) {
   if (!NEXA_BOOT_STEPS[name] || _nexaBootDone.has(name)) return;
   _nexaBootDone.add(name);
+  // The first milestone means the app is really starting, so let the rest of
+  // the splash fade in under the mark (see nexaSplashStage2).
+  nexaSplashStage2();
   const pct = nexaBootPct();
   if (pct > _nexaBootShownPct) {
     _nexaBootShownPct = pct;
@@ -5303,9 +5342,8 @@ const NEXA_APP_VERSION = '1.0.0';
 // BEHIND this value is re-prompted every open. Bump this in the SAME release that
 // publishes the new APK — the download URL is a fixed "latest" tag, so raising
 // this before the new build is uploaded would prompt forever without ever
-// clearing. (1.3.0 = the join.html App Link / deep-link build, published
-// 2026-10-17.)
-const NEXA_LATEST_APP_VERSION = '1.7.0';
+// clearing. (1.8.0 = the two-stage splash — the mark alone, then the text.)
+const NEXA_LATEST_APP_VERSION = '1.8.0';
 
 function _verNum(v) { return String(v || '0').split('.').map(n => parseInt(n, 10) || 0); }
 function _cmpVersion(a, b) {

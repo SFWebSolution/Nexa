@@ -8851,6 +8851,53 @@ a:focus-visible, [tabindex]:focus-visible {
 .nexa-splash-eq span:nth-child(4) { animation-delay: 0.36s; }
 .nexa-splash-eq span:nth-child(5) { animation-delay: 0.48s; }
 
+/* ── Two-stage entrance: the MARK alone, then the rest fades up ───────────
+   The splash opens on the Nexa mark by itself — nothing else — and the
+   wordmark, tagline, equaliser and status line fade up beneath it a beat
+   later. That reads as one continuous arrival instead of a wall of text
+   appearing at once.
+
+   Opacity, NOT display, so the column never reflows: `.nexa-splash-inner` is
+   anchored on its TOP edge and lifted by half the orb, so the mark's position
+   is independent of how tall the column is. Showing/hiding text can therefore
+   never move the mark.
+
+   The class is added by nexaSplashStage2() in app-main.js on the first real
+   boot milestone, with a short dwell so the mark is actually seen alone. If
+   the app boots faster than that, the splash is already gone and the stage
+   never runs — the fast path is unaffected. */
+.nexa-splash-name,
+.nexa-splash-tag,
+.nexa-splash-eq,
+.nexa-splash-hold {
+  opacity: 0;
+  transform: translateY(7px);
+  transition: opacity .45s ease, transform .45s ease;
+}
+.nexa-splash-name { transition-delay: 0s; }
+.nexa-splash-tag  { transition-delay: .08s; }
+.nexa-splash-eq   { transition-delay: .16s; }
+.nexa-splash-hold { transition-delay: .24s; }
+
+.nexa-splash-stage2 .nexa-splash-name,
+.nexa-splash-stage2 .nexa-splash-tag,
+.nexa-splash-stage2 .nexa-splash-eq,
+.nexa-splash-stage2 .nexa-splash-hold {
+  opacity: 1;
+  transform: none;
+}
+/* The wordmark's sheen animation also animates `background-position`; leaving
+   it running while the element is invisible just burns frames. */
+.nexa-splash:not(.nexa-splash-stage2) .nexa-splash-name { animation-play-state: paused; }
+.nexa-splash-stage2 .nexa-splash-name { animation-play-state: running; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nexa-splash-name, .nexa-splash-tag, .nexa-splash-eq, .nexa-splash-hold {
+    transform: none;
+    transition: opacity .2s ease;
+  }
+}
+
 /* Status line: words only, never a number. */
 .nexa-splash-hold {
   min-height: 15px;

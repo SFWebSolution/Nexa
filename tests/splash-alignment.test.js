@@ -184,6 +184,100 @@ if (!haveAndroid) {
   });
 }
 
+console.log("\n\u2500\u2500 First paint: the inline copy must not jump \u2500\u2500");
+
+/* The splash is styled TWICE: once in dashboard.html's inline <style> (which is
+   what paints before the stylesheet arrives) and once in dashboard.css. Only the
+   dashboard.css copy was ever anchored on the window centre, so the FIRST frame
+   showed a plain centred column — the orb ~77px above centre — and the mark
+   snapped down the moment dashboard.css landed. That snap is the jump the user
+   reported, and it happens on every single open. The inline copy must anchor the
+   mark the same way. */
+t("the inline first-paint splash anchors the mark on the window centre", () => {
+  ok(/^\s*\.nexa-splash-inner \{[\s\S]{0,700}?position: absolute; top: 50%; left: 50%;/m.test(DASH_HTML),
+     "the inline .nexa-splash-inner must be absolutely positioned at 50%/50%, not a centred column");
+  ok(/translate\(-50%, calc\(var\(--sp-orb-h, 156px\) \/ -2\)\)/.test(DASH_HTML),
+     "the inline copy must lift the column by half the orb height");
+});
+
+t("the orb height is a per-breakpoint variable in both copies", () => {
+  ok(/--sp-orb-h: 156px/.test(DASH_HTML), "inline: desktop orb size must be declared");
+  ok(/--sp-orb-h: 132px/.test(DASH_HTML), "inline: the 480px block must shrink the orb size too");
+  ok(/--sp-orb-h: 156px/.test(DASH_CSS), "dashboard.css: desktop orb size must be declared");
+  ok(/--sp-orb-h: 132px/.test(DASH_CSS), "dashboard.css: the 480px block must shrink the orb size too");
+});
+
+console.log("\n\u2500\u2500 Two-stage entrance: the mark alone, then the text \u2500\u2500");
+
+/* The splash opens on the Nexa mark by itself and the wordmark/tagline/
+   equaliser/status line fade up beneath it. Both the inline copy and
+   dashboard.css need the rule, or the text flashes and then fades out again
+   when the stylesheet lands. */
+t("stage 1 shows the mark alone", () => {
+  [["dashboard.css", DASH_CSS], ["dashboard.html", DASH_HTML]].forEach(([name, src]) => {
+    ok(/\.nexa-splash-name,[\s\n]*\.nexa-splash-tag,[\s\n]*\.nexa-splash-eq,[\s\n]*\.nexa-splash-hold \{[\s\S]{0,200}?opacity: 0;/.test(src),
+       `${name}: the text block must start invisible`);
+    ok(/\.nexa-splash-stage2[\s\S]{0,300}?opacity: 1;/.test(src),
+       `${name}: stage 2 must reveal the text`);
+  });
+});
+
+t("stage 2 is driven by the first boot milestone", () => {
+  const APP = read("app-main.js");
+  ok(/function nexaSplashStage2\(\)/.test(APP), "nexaSplashStage2() must exist");
+  ok(/classList\.add\('nexa-splash-stage2'\)/.test(APP), "it must add the stage-2 class");
+  // Fired from nexaBootStep, so the mark is only held while the app is really
+  // initialising — never as a fixed delay before the reveal.
+  ok(/function nexaBootStep\(name\) \{[\s\S]{0,400}?nexaSplashStage2\(\)/.test(APP),
+     "nexaBootStep must trigger stage 2");
+  ok(/SPLASH_MARK_DWELL_MS/.test(APP), "the dwell must be a named constant");
+});
+
+t("stage 2 never delays the reveal", () => {
+  const APP = read("app-main.js");
+  // It is a setTimeout that only adds a class — it must not touch the reveal,
+  // and it must bail out if the splash has already gone.
+  ok(/classList\.contains\('nexa-done'\)\) return/.test(APP),
+     "stage 2 must no-op once the splash is already fading");
+  ok(!/nexaSplashStage2[\s\S]{0,400}?revealNexaApp/.test(APP),
+     "stage 2 must never call revealNexaApp — it is cosmetic only");
+});
+
+t("stage 2 uses opacity, so the column never reflows", () => {
+  // The column is anchored on its TOP edge, so a height change cannot move the
+  // mark — but only if the text is hidden with opacity. `display:none` would
+  // also drop the equaliser's measured height and flicker the layout.
+  const block = /\.nexa-splash-name,[\s\S]{0,600}?\.nexa-splash-hold \{[\s\S]{0,300}?\}/.exec(DASH_CSS);
+  ok(!!block, "the stage-1 rule must exist in dashboard.css");
+  ok(!/display:\s*none/.test(block[0]), "stage 1 must not use display:none");
+});
+
+if (haveAndroid) {
+  console.log("\n\u2500\u2500 Native: the same two stages \u2500\u2500");
+  const JAVA = fs.readFileSync(path.join(ANDROID, "app/src/main/java/com/nexa/messenger/MainActivity.java"), "utf8");
+  const LAYOUT = fs.readFileSync(path.join(ANDROID, "app/src/main/res/layout/activity_splash.xml"), "utf8");
+
+  t("the native text block starts invisible and fades up", () => {
+    ok(/android:id="@\+id\/splashTextBlock"/.test(LAYOUT), "the text block needs an id to fade as one unit");
+    ok(/android:alpha="0"/.test(LAYOUT), "it must start invisible");
+    ok(/private void revealSplashText\(\)/.test(JAVA), "revealSplashText() must exist");
+    ok(/splashTextBlock\)[\s\S]{0,120}?alpha\(1f\)/.test(JAVA), "it must animate the block to alpha 1");
+    ok(/SPLASH_MARK_DWELL_MS = 550L/.test(JAVA), "the native dwell must match the web's 550ms");
+  });
+
+  t("the native splash re-arms both stages on retry", () => {
+    ok(/rearmSplashText\(\)/.test(JAVA), "a retry must put the text back to invisible");
+    ok(/block\.setAlpha\(0f\)/.test(JAVA), "re-arm must reset the alpha");
+    ok(/scheduleSplashTextReveal\(\)/.test(JAVA), "a retry must re-schedule the reveal");
+  });
+
+  t("alpha, not visibility, keeps the block measurable", () => {
+    // centreSplashOrbOnWindow() measures the text block to place the orb. A
+    // GONE/INVISIBLE block measures 0 and the centring silently falls back.
+    ok(!/android:visibility="(gone|invisible)"/.test(LAYOUT), "the text block must stay laid out");
+  });
+}
+
 console.log("\n\u2500\u2500 Line endings \u2500\u2500");
 
 t("edited frontend files keep CRLF", () => {

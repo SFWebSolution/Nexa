@@ -1218,6 +1218,59 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - `persistNotificationSettings()` writes `notificationSettings.all` alongside the
   per-type flags to localStorage (`notificationSettings`).
 
+## Launch splash: the mark is DEAD CENTRE from the very first frame (do NOT regress)
+- **The splash is styled TWICE and both copies must anchor the mark the same
+  way.** `dashboard.html` has an inline `<style>` (which paints before the
+  stylesheet arrives) and `dashboard.css` has the full copy. Only the
+  `dashboard.css` copy was ever anchored on the window centre; the inline one
+  was still a plain `display:flex; align-items:center` column, so the FIRST
+  frame drew the orb ~77px above centre and the mark snapped down the instant
+  `dashboard.css` landed. That snap is the "splash sits too low / jumps" report —
+  it happens on every single open, before any native hand-off.
+  Both copies now use `position:absolute; top:50%; left:50%;
+  transform: translate(-50%, calc(var(--sp-orb-h,156px) / -2))`.
+- **`--sp-orb-h` is a per-breakpoint variable and MUST be set in both copies**:
+  `156px` on the root, `132px` inside the `max-width:480px` block (where the orb
+  itself shrinks to 132px). If the phone block shrinks the orb but not the
+  variable, the centring offset is wrong by 12px on every phone.
+- **Two-stage entrance: the splash opens on the Nexa mark ALONE**, then the
+  wordmark, tagline, equaliser and status line fade up beneath it (`.nexa-splash-stage2`,
+  `SPLASH_MARK_DWELL_MS = 550`). This is deliberate and requested — do NOT put
+  all the text back on the first frame.
+  - Stage 2 uses **opacity + translateY, never `display:none`**. The column is
+    anchored on its TOP edge and lifted by half the orb, so a height change
+    cannot move the mark — but only if the elements stay laid out. `display:none`
+    would also drop the equaliser's measured height and flicker the layout.
+  - **The stage-2 rules must exist in BOTH the inline `<style>` and
+    `dashboard.css`.** Without the inline copy the text flashes for a frame and
+    then fades out again when the stylesheet lands.
+  - **The dwell is a floor, never a delay on the reveal.** It only adds a class;
+    it never calls `revealNexaApp()`, and it bails if `.nexa-done` is already
+    set. A fast boot keeps its speed.
+  - **Stage 2 is armed from the inline pre-paint script as well as from
+    `app-main.js`.** `app-main.js` is deferred and its top level touches
+    `firebase.*`, so if a third-party script fails to load the file aborts and
+    no boot milestone ever fires — the splash would sit on a bare mark with no
+    text and no sign of life. The inline `setTimeout` needs nothing external.
+  - `SPLASH_MARK_DWELL_MS` and `_nexaSplashStage2` are **`var`, not
+    `const`/`let`**: `nexaBootStep()` is declared above them and is called from
+    listeners registered before they execute. A `const`/`let` read there throws
+    "Cannot access before initialization", and that throw propagates out of
+    `nexaBootStep` and halts the boot script — the same TDZ failure that once
+    stopped the dashboard initialising at all.
+- **Native mirrors both stages**: `activity_splash.xml`'s text block is
+  `android:id="@+id/splashTextBlock"` + `android:alpha="0"`, and
+  `MainActivity.scheduleSplashTextReveal()` fades it to 1 after the same 550ms
+  (`rearmSplashText()` restores alpha 0 on retry). **Alpha, not visibility** —
+  `centreSplashOrbOnWindow()` measures that block to place the orb, and a
+  GONE/INVISIBLE block measures 0. The equaliser is started from
+  `revealSplashText()` because it lives inside the block and would otherwise be
+  animated while invisible.
+- Verified: 8 viewports (360→2560), first paint vs after-stylesheet orb centre
+  identical to 0.1px and dead centre; a 100ms-sampled boot shows ONE distinct orb
+  position across both stages; reduced-motion still reveals the text without the
+  slide. `tests/splash-alignment.test.js` locks all of it (24 checks).
+
 ## Nav rail: the labels are the nav (do NOT regress)
 - The five tabs (Chats / Moments / Connect / Community / Settings) are reachable
   three ways, and each layout must show all five with a readable label:
