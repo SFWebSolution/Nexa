@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle b/app/build.gradle
-index e5cfad3..38c3558 100644
+index e5cfad3..87ee303 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -18,8 +18,8 @@ android {
@@ -8,16 +8,24 @@ index e5cfad3..38c3558 100644
          targetSdk 34
 -        versionCode 9
 -        versionName "1.5.3"
-+        versionCode 10
-+        versionName "1.6.0"
++        versionCode 11
++        versionName "1.6.1"
      }
  
      // A FIXED signing key committed to the repo. CI builds otherwise use a
 diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
-index 728ffaa..fa14538 100644
+index 728ffaa..bc36dda 100644
 --- a/app/src/main/java/com/nexa/messenger/MainActivity.java
 +++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
-@@ -86,6 +86,11 @@ public class MainActivity extends AppCompatActivity {
+@@ -33,6 +33,7 @@ import android.webkit.WebSettings;
+ import android.webkit.WebView;
+ import android.webkit.WebViewClient;
+ import android.webkit.JavascriptInterface;
++import android.animation.ObjectAnimator;
+ import android.graphics.drawable.ColorDrawable;
+ import android.widget.Button;
+ import android.widget.LinearLayout;
+@@ -86,6 +87,12 @@ public class MainActivity extends AppCompatActivity {
      private ProgressBar progressBar;
      private LinearLayout layoutOffline;
      private Button btnRetry;
@@ -26,10 +34,11 @@ index 728ffaa..fa14538 100644
 +     *  ever dismissed once per Activity (onPageCommitVisible can fire again on
 +     *  in-app navigation and must not re-run the fade). */
 +    private boolean splashDismissed = false;
++    private final java.util.List<ObjectAnimator> splashBarAnimators = new java.util.ArrayList<>();
  
      private ValueCallback<Uri[]> filePathCallback;
      private PermissionRequest pendingPermissionRequest;
-@@ -114,6 +119,10 @@ public class MainActivity extends AppCompatActivity {
+@@ -114,6 +121,10 @@ public class MainActivity extends AppCompatActivity {
          // Load the Nexa Messenger App (or the invite link that launched us).
          if (savedInstanceState != null) {
              webView.restoreState(savedInstanceState);
@@ -40,7 +49,7 @@ index 728ffaa..fa14538 100644
          } else {
              webView.loadUrl(deepLinkUrl != null ? deepLinkUrl : APP_URL);
          }
-@@ -137,6 +146,7 @@ public class MainActivity extends AppCompatActivity {
+@@ -137,6 +148,7 @@ public class MainActivity extends AppCompatActivity {
      }
  
      private void initViews() {
@@ -48,7 +57,7 @@ index 728ffaa..fa14538 100644
          webView = findViewById(R.id.webView);
          progressBar = findViewById(R.id.progressBar);
          layoutOffline = findViewById(R.id.layoutOffline);
-@@ -144,7 +154,14 @@ public class MainActivity extends AppCompatActivity {
+@@ -144,9 +156,22 @@ public class MainActivity extends AppCompatActivity {
  
          btnRetry.setOnClickListener(v -> {
              layoutOffline.setVisibility(View.GONE);
@@ -62,9 +71,17 @@ index 728ffaa..fa14538 100644
 +            splashDismissed = false;
 +            webView.setVisibility(View.INVISIBLE);
              webView.reload();
++            if (nativeSplash != null) nativeSplash.post(this::startSplashEqualiser);
          });
++
++        // Bars have no height until the first layout pass, so the pivot has to
++        // be read after one — starting the animation in onCreate would scale
++        // them from y=0 and make the whole row collapse.
++        if (nativeSplash != null) nativeSplash.post(this::startSplashEqualiser);
      }
-@@ -297,7 +314,10 @@ public class MainActivity extends AppCompatActivity {
+ 
+     @SuppressLint("SetJavaScriptEnabled")
+@@ -297,7 +322,10 @@ public class MainActivity extends AppCompatActivity {
      private class NexaWebChromeClient extends WebChromeClient {
          @Override
          public void onProgressChanged(WebView view, int newProgress) {
@@ -76,7 +93,7 @@ index 728ffaa..fa14538 100644
                  progressBar.setVisibility(View.VISIBLE);
                  progressBar.setProgress(newProgress);
              } else {
-@@ -338,13 +358,32 @@ public class MainActivity extends AppCompatActivity {
+@@ -338,13 +366,32 @@ public class MainActivity extends AppCompatActivity {
          public void onPageStarted(WebView view, String url, Bitmap favicon) {
              super.onPageStarted(view, url, favicon);
              layoutOffline.setVisibility(View.GONE);
@@ -110,7 +127,7 @@ index 728ffaa..fa14538 100644
          }
  
          @Override
-@@ -396,6 +435,10 @@ public class MainActivity extends AppCompatActivity {
+@@ -396,6 +443,10 @@ public class MainActivity extends AppCompatActivity {
          @Override
          public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
              if (request.isForMainFrame()) {
@@ -121,7 +138,7 @@ index 728ffaa..fa14538 100644
                  webView.setVisibility(View.GONE);
                  layoutOffline.setVisibility(View.VISIBLE);
              }
-@@ -647,6 +690,49 @@ public class MainActivity extends AppCompatActivity {
+@@ -647,6 +698,83 @@ public class MainActivity extends AppCompatActivity {
          }
      }
  
@@ -133,11 +150,45 @@ index 728ffaa..fa14538 100644
 +     * safe to call from anywhere: the flag makes every call after the first a
 +     * no-op, so in-app navigation cannot re-hide a WebView the user is using.
 +     */
++    /**
++     * Run the splash equaliser, mirroring the web splash's nexaSplashEq.
++     *
++     * The five bars are all full height in the layout (that is the CSS default
++     * too — the animation's scaleY is what makes them read as an equaliser). The
++     * web version staggers them by 120ms; a shared 1.15s period with a per-bar
++     * offset reproduces that, and scaling from the bottom keeps them anchored to
++     * the baseline the way transform-origin: bottom center does on the web.
++     */
++    private void startSplashEqualiser() {
++        int[] ids = {R.id.splashBar1, R.id.splashBar2, R.id.splashBar3, R.id.splashBar4, R.id.splashBar5};
++        for (int i = 0; i < ids.length; i++) {
++            View bar = findViewById(ids[i]);
++            if (bar == null) continue;
++            bar.setPivotY(bar.getHeight());
++            ObjectAnimator anim = ObjectAnimator.ofFloat(bar, "scaleY", 0.26f, 1f, 0.26f);
++            anim.setDuration(1150);
++            anim.setStartDelay(i * 120L);
++            anim.setRepeatCount(ObjectAnimator.INFINITE);
++            anim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
++            anim.start();
++            splashBarAnimators.add(anim);
++        }
++    }
++
++    /** Stop and release the equaliser so it cannot outlive the splash. */
++    private void stopSplashEqualiser() {
++        for (ObjectAnimator a : splashBarAnimators) {
++            try { a.cancel(); } catch (Throwable ignored) {}
++        }
++        splashBarAnimators.clear();
++    }
++
 +    private void hideNativeSplash() {
 +        if (splashDismissed) return;
 +        splashDismissed = true;
 +        runOnUiThread(() -> {
 +            try {
++                stopSplashEqualiser();
 +                if (webView != null) webView.setVisibility(View.VISIBLE);
 +                if (nativeSplash == null) return;
 +                // 260ms matches the web splash's own .3s opacity transition, so
@@ -171,7 +222,7 @@ index 728ffaa..fa14538 100644
      /** Paint the WebView with the last-known theme's background colour. */
      private void applyStoredThemeToWebView() {
          String theme = getSharedPreferences(PREFS, MODE_PRIVATE).getString("theme", "light");
-@@ -664,6 +750,7 @@ public class MainActivity extends AppCompatActivity {
+@@ -664,6 +792,7 @@ public class MainActivity extends AppCompatActivity {
          getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("theme", dark ? "nexa" : "light").apply();
          runOnUiThread(() -> {
              try {
@@ -380,10 +431,10 @@ index 9f09c6a..3a03607 100644
      <ProgressBar
 diff --git a/app/src/main/res/layout/activity_splash.xml b/app/src/main/res/layout/activity_splash.xml
 new file mode 100644
-index 0000000..51cefad
+index 0000000..d39c91b
 --- /dev/null
 +++ b/app/src/main/res/layout/activity_splash.xml
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,106 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Native launch splash, on screen from the very first frame (it is layered
 +     over the window background, so it appears before the WebView exists) until
@@ -465,11 +516,21 @@ index 0000000..51cefad
 +        android:orientation="horizontal"
 +        android:gravity="bottom|center_horizontal">
 +
-+        <View style="@style/NexaSplashBar" />
-+        <View style="@style/NexaSplashBar" />
-+        <View style="@style/NexaSplashBar" />
-+        <View style="@style/NexaSplashBar" />
-+        <View style="@style/NexaSplashBar" />
++        <View
++            android:id="@+id/splashBar1"
++            style="@style/NexaSplashBar" />
++        <View
++            android:id="@+id/splashBar2"
++            style="@style/NexaSplashBar" />
++        <View
++            android:id="@+id/splashBar3"
++            style="@style/NexaSplashBar" />
++        <View
++            android:id="@+id/splashBar4"
++            style="@style/NexaSplashBar" />
++        <View
++            android:id="@+id/splashBar5"
++            style="@style/NexaSplashBar" />
 +    </LinearLayout>
 +
 +    <TextView
@@ -606,10 +667,10 @@ index 7ed218b..7cfae55 100644
          <item name="windowNoTitle">true</item>
 diff --git a/tests/native-splash.test.js b/tests/native-splash.test.js
 new file mode 100644
-index 0000000..360c871
+index 0000000..44dc858
 --- /dev/null
 +++ b/tests/native-splash.test.js
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,321 @@
 +#!/usr/bin/env node
 +/**
 + * Native launch-splash invariants (nexa-andriod).
@@ -869,6 +930,48 @@ index 0000000..360c871
 +  ok(/android:fitsSystemWindows="true"/.test(xml),
 +     "without it the native column centres ~12dp higher than the web one");
 +  ok(/android:gravity="center"/.test(xml), "column must be centred");
++});
++
++/* ── The equaliser ─────────────────────────────────────────────────────────── */
++
++t("the equaliser bars have ids so they can be animated", () => {
++  const xml = read("app/src/main/res/layout/activity_splash.xml");
++  for (let i = 1; i <= 5; i++) {
++    ok(xml.includes(`@+id/splashBar${i}`), `bar ${i} has no id`);
++  }
++});
++
++t("the equaliser animates scaleY like the web keyframes", () => {
++  const i = MAIN.indexOf("private void startSplashEqualiser");
++  ok(i !== -1, "startSplashEqualiser missing");
++  const body = MAIN.slice(i, i + 900);
++  ok(/"scaleY"/.test(body), "must animate scaleY (the bars are full height otherwise)");
++  ok(/0\.26f, 1f, 0\.26f/.test(body), "must match the web keyframes' 0.26 -> 1 -> 0.26");
++  ok(/setPivotY/.test(body), "must pivot at the bottom or the bars grow upward from the middle");
++});
++
++t("the equaliser is staggered and repeating", () => {
++  const i = MAIN.indexOf("private void startSplashEqualiser");
++  const body = MAIN.slice(i, i + 900);
++  ok(/setRepeatCount\(ObjectAnimator\.INFINITE\)/.test(body), "must loop while the splash is up");
++  ok(/setStartDelay\(i \* 120/.test(body), "must stagger the bars like the web's 120ms delays");
++});
++
++t("the equaliser starts after layout, not in onCreate", () => {
++  // The bars have zero height before the first layout pass, so setPivotY would
++  // read 0 and the whole row would collapse.
++  ok(/nativeSplash\.post\(this::startSplashEqualiser\)/.test(MAIN),
++     "must post so the pivot is read after a layout pass");
++});
++
++t("the equaliser is cancelled when the splash is dismissed", () => {
++  const i = MAIN.indexOf("private void hideNativeSplash()");
++  const body = MAIN.slice(i, i + 900);
++  ok(/stopSplashEqualiser\(\)/.test(body), "an infinite animation must not outlive the splash");
++  const s = MAIN.indexOf("private void stopSplashEqualiser");
++  ok(s !== -1, "stopSplashEqualiser missing");
++  ok(/cancel\(\)/.test(MAIN.slice(s, s + 300)), "must cancel the animators");
++  ok(/splashBarAnimators\.clear\(\)/.test(MAIN.slice(s, s + 300)), "must drop the references");
 +});
 +
 +/* ── Version invariant ─────────────────────────────────────────────────────── */

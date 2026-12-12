@@ -327,7 +327,7 @@ console.log("\n9) in-app update gate");
     if (r) removedVer = r;
     if (a) addedVer = a;
   }
-  eq("newest patch bumps the version", (removedVer && removedVer[1]) + "->" + (addedVer && addedVer[1]), "1.5.3->1.6.0");
+  eq("newest patch bumps the version", (removedVer && removedVer[1]) + "->" + (addedVer && addedVer[1]), "1.5.3->1.6.1");
   eq("NEXA_LATEST_APP_VERSION == published APK version", latest, addedVer && addedVer[1]);
 
   // The download patch must keep the native bridge + in-app download routing
