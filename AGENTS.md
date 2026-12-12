@@ -1271,6 +1271,34 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   position across both stages; reduced-motion still reveals the text without the
   slide. `tests/splash-alignment.test.js` locks all of it (24 checks).
 
+## Wide-screen tab panes: only the ACTIVE one may be shown (do NOT regress)
+- **The wide-pane rule MUST be qualified with `.active`.**
+  `body.nexa-wide-pane #tabPaneConnect.active` — not `#tabPaneConnect`. The rule
+  sets `position:fixed; top/left/right/bottom:0; z-index:5; display:flex`, so
+  without `.active` it matched ALL THREE panes at once: every one of them was a
+  full-screen fixed box at the SAME z-index, stacked on each other. The last one
+  in the DOM (`#tabPaneCommunity`, which sits after Connect and Settings in
+  `dashboard.html`) painted on top, so **tapping Connect or Settings on a laptop
+  showed Community** — the "settings is not showing settings, na community e dey
+  show" report. Community looked fine purely because it happened to be last.
+  `display:none` on the inactive panes must keep coming from the base
+  `.tab-pane { display:none }` rule; the wide rule only says HOW the active one
+  is laid out.
+- Symptom to recognise: on a >=1024px screen, several tab panes look identical
+  (you always land on whichever pane is last in the DOM). On phones it never
+  reproduces, because `nexa-wide-pane` is only added at >=1024px.
+- `nexa-wide-pane` (Connect/Community/Settings) and `nexa-wide-videos` (Stories)
+  are mutually exclusive by construction: both are driven from the same
+  `tabName` in `syncWidePaneMode()`/`syncWideVideosMode()`, called together on
+  every tab switch. If they could co-exist, Stories and a tab pane would both be
+  `position:fixed` at `z-index:5` and the same overlap would return.
+- Verified: 35 viewport×tab combinations (1024/1280/1440/1920/2560/390/768 ×
+  chats/stories/connect/community/settings) — exactly ONE pane visible, correct
+  pane painted at the viewport centre, and each pane renders its own heading
+  (Connect / Settings / Community) at 1272px wide beside the 168px rail.
+  Locked by `tests/desktop-nav-rail.test.js` (wide-pane section) and
+  `tests/desktop-idle-home.test.js`.
+
 ## Nav rail: the labels are the nav (do NOT regress)
 - The five tabs (Chats / Moments / Connect / Community / Settings) are reachable
   three ways, and each layout must show all five with a readable label:

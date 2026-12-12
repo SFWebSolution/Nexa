@@ -201,13 +201,19 @@ t("the sidebar drops will-change so fixed children can escape", () => {
 });
 
 t("the fixed pane overrides width:100% with width:auto", () => {
-  const m = DASH_CSS.match(/body\.nexa-wide-pane #tabPaneConnect,[\s\S]*?\}/);
+  // `.active` is part of the selector: without it the rule matched all three
+  // panes at once and Community (last in the DOM) painted over Connect and
+  // Settings. See the wide-pane section in desktop-nav-rail.test.js.
+  const m = DASH_CSS.match(/body\.nexa-wide-pane #tabPaneConnect\.active,[\s\S]*?\}/);
   ok(m, "wide pane rule missing");
   ok(/width:\s*auto/.test(m[0]), "a fixed box with width:100% resolves against the viewport");
 });
 
 t("the pane's entrance animation is disabled", () => {
-  const m = DASH_CSS.match(/body\.nexa-wide-pane #tabPaneConnect,[\s\S]*?\}/);
+  // `.active` is part of the selector: without it the rule matched all three
+  // panes at once and Community (last in the DOM) painted over Connect and
+  // Settings. See the wide-pane section in desktop-nav-rail.test.js.
+  const m = DASH_CSS.match(/body\.nexa-wide-pane #tabPaneConnect\.active,[\s\S]*?\}/);
   ok(/animation:\s*none/.test(m[0]), "a finished fill-mode animation re-traps fixed children");
 });
 

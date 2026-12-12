@@ -150,6 +150,55 @@ t("tablets get an even horizontal segmented row", () => {
      "the 46px cap that caused the ragged gaps must be gone");
 });
 
+console.log("\n\u2500\u2500 Wide panes: only the ACTIVE one may be shown \u2500\u2500");
+
+/* The wide-screen treatment lifts Connect / Community / Settings out of the
+   sidebar into a fixed full-width pane. The rule used to select all three ids
+   with no `.active` qualifier, so it set display:flex on ALL of them at once —
+   each position:fixed over the same area at the same z-index:5. The LAST one in
+   the DOM (Community) therefore painted on top, and tapping Settings or Connect
+   showed Community. Both those tabs looked broken on a laptop; Community looked
+   fine only because it happened to be last. */
+t("the wide-pane layout is scoped to .active", () => {
+  const ids = ["#tabPaneConnect", "#tabPaneCommunity", "#tabPaneSettings"];
+  ids.forEach((id) => {
+    ok(new RegExp("body\\.nexa-wide-pane " + id + "\\.active").test(DASH_CSS),
+       `${id} must be qualified with .active`);
+    ok(!new RegExp("body\\.nexa-wide-pane " + id + "\\s*[,{]").test(DASH_CSS),
+       `${id} must never be styled WITHOUT .active — that shows every pane at once`);
+  });
+});
+
+t("the base rule still hides inactive panes", () => {
+  // The fix depends on .tab-pane { display:none } winning for the inactive
+  // panes; the wide rule only says how the active one is laid out.
+  ok(/^\.tab-pane \{\s*\n\s*display: none;/m.test(DASH_CSS),
+     ".tab-pane must default to display:none");
+  ok(/^\.tab-pane\.active \{\s*\n\s*display: flex;/m.test(DASH_CSS),
+     ".tab-pane.active must be display:flex");
+});
+
+t("wide mode is only on for the tabs that have no conversation", () => {
+  const APP = read("app-main.js");
+  const m = /const NEXA_WIDE_PANE_TABS = \[([^\]]+)\]/.exec(APP);
+  ok(!!m, "NEXA_WIDE_PANE_TABS must exist");
+  const tabs = m[1].split(",").map((s) => s.trim().replace(/['"]/g, ""));
+  ok(tabs.join(",") === "connect,community,settings",
+     `wide-pane tabs must be connect,community,settings (got ${tabs.join(",")})`);
+  ok(/window\.innerWidth >= 1024/.test(APP), "wide mode must be gated on the desktop breakpoint");
+});
+
+t("wide-videos and wide-pane can never both be on", () => {
+  // Both classes are driven from the same tabName, so a single switch clears
+  // the other. If they could co-exist, Stories and a tab pane would both be
+  // position:fixed at z-index 5 and the same overlap bug would return.
+  const APP = read("app-main.js");
+  ok(/classList\.toggle\('nexa-wide-videos', wide\)/.test(APP), "wide-videos toggle missing");
+  ok(/classList\.toggle\('nexa-wide-pane', wide\)/.test(APP), "wide-pane toggle missing");
+  ok(/syncWideVideosMode\(tabName\);\s*\n\s*syncWidePaneMode\(tabName\);/.test(APP),
+     "both syncs must run together on every tab switch");
+});
+
 console.log("\n\u2500\u2500 Line endings \u2500\u2500");
 
 t("edited files keep CRLF", () => {

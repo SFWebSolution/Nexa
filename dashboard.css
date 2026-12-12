@@ -17755,9 +17755,15 @@ html.nexa-native .nexa-idle-layer { display: none !important; }
     margin-top: -4px;
   }
 
-  body.nexa-wide-pane #tabPaneConnect,
-  body.nexa-wide-pane #tabPaneCommunity,
-  body.nexa-wide-pane #tabPaneSettings {
+  /* `.active` is REQUIRED here. Without it this rule set display:flex on all
+   three panes at once, each position:fixed over the same area at the same
+   z-index:5 — so on a wide screen the LAST one in the DOM (Community) painted
+   over Connect and Settings. Tapping Settings or Connect showed Community.
+   The base `.tab-pane { display:none }` must keep applying to the inactive
+   panes; this rule only decides HOW the active one is laid out. */
+body.nexa-wide-pane #tabPaneConnect.active,
+  body.nexa-wide-pane #tabPaneCommunity.active,
+  body.nexa-wide-pane #tabPaneSettings.active {
     position: fixed;
     top: 0;
     left: var(--nwp-side);
