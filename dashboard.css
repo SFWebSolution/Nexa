@@ -17188,6 +17188,30 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   text-shadow: none;
 }
 
+/* ── A text story's colour is the WHOLE SCREEN, not a card ────────────────
+   The viewer used to colour only the 9:16 `.story-viewer-frame` inside the
+   padded `.story-viewer-content`, so 29% of the screen (measured: 70.8%
+   covered) sat outside the colour showing the blue backdrop — "just part or
+   middle of it, the other part showing blue". `story-themed` is set by
+   renderStorySlide ONLY for text stories that carry a `bg`, so photo/video
+   stories keep their letterboxed 9:16 frame exactly as before. */
+.story-viewer-overlay.story-themed .story-viewer-main {
+  max-width: none;
+}
+.story-viewer-overlay.story-themed .story-viewer-content.is-text-story {
+  padding: 0;
+}
+.story-viewer-content.is-text-story .story-viewer-frame {
+  height: 100%;
+  width: 100%;
+  max-width: none;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+/* Keep the themed layer under the chrome (progress row, header, actions) so
+   the colour never washes out the controls. */
+.story-viewer-overlay.story-themed .story-viewer-bg { z-index: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .story-bg-swatch { transition: none; }
 }

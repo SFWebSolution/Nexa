@@ -503,6 +503,49 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   individual messages inside). `getChatKey(uid, uid)` returns the single uid
   (sorted join), so disappearing-settings works for self-chat too.
 
+## A text story's background fills the WHOLE screen (do NOT regress)
+- **The colour you pick is the canvas, not a card.** The viewer used to paint the
+  chosen preset ONLY onto the 9:16 `.story-viewer-frame` sitting inside the
+  padded `.story-viewer-content`, so everything outside that frame — the 80px
+  top / 120px bottom padding plus the side gutters of the 420px column — showed
+  the blue backdrop. Measured at 390x844: the theme covered **70.8%** of the
+  screen and the rest was `#166FE5`. That is the "just part or middle of it, the
+  other part showing blue" report.
+- **`renderStorySlide()` resolves the theme ONCE, up front**, as
+  `textTheme = (story.type === "text" && story.bg) ? storyBgPreset(story.bg) : null`,
+  then: adds `story-themed` to `#storyViewerOverlay`, `is-text-story` to
+  `#storyViewerMain` and to `#storyViewerContent`, and paints
+  `#storyViewerBg` with `textTheme.css` instead of the
+  `linear-gradient(var(--primary), var(--primary-dk))` wash. Because the
+  full-bleed backdrop is the only layer painted, there is no seam where the
+  column would end.
+- **The gating is `story-themed`, set ONLY for text stories that carry a `bg`.**
+  Photo/video/music stories and LEGACY text stories with no `bg` keep the old
+  letterboxed 9:16 frame and the old blue — do not "simplify" this by theming
+  every text story, or pre-existing stories change appearance.
+- **CSS block** (dashboard.css, next to `.story-text-slide.ink-dark`):
+  `.story-viewer-overlay.story-themed .story-viewer-main { max-width: none }`
+  (lifts the 420px cap), `.story-viewer-overlay.story-themed
+  .story-viewer-content.is-text-story { padding: 0 }` (drops the letterbox),
+  and `.story-viewer-content.is-text-story .story-viewer-frame { height:100%;
+  width:100%; max-width:none; aspect-ratio:auto; border-radius:0 }` (the frame
+  becomes the screen). `story-themed` on the overlay also pins
+  `.story-viewer-bg { z-index: 0 }` so the colour sits under the chrome.
+- **The COMPOSER already did this** — `sizeStoryFrame()` sizes the frame to the
+  whole stage when `storyBgActive()`, and `.status-preview-wrap.is-text-story`
+  goes edge to edge. So before the fix the editor preview was full-bleed and the
+  POSTED story was letterboxed: you saw one thing and got another. Both are now
+  full-bleed (verified 100% in each).
+- **`reshareStory()` carries `bg` forward.** It copies `text`/`sticker`/
+  `promptId`/`questionId`, and without `bg` a reshared text story lost its colour
+  and fell back to blue. Keep it in the copied-fields list.
+- Verified with real pixels: screenshots at 390x844 for rose / midnight / sand
+  decoded and sampled — all four corners + centre carry the preset endpoints,
+  and **0 of 20,678 sampled pixels per theme** matched the old blue wash.
+  Locked by `tests/story-text-bg.test.js`, which runs the REAL
+  `renderStorySlide` theme block and the REAL `storyBgPreset` in a VM against
+  text-with-bg / text-no-bg / text-unknown-bg / photo / music shapes.
+
 ## Stories gotchas (dashboard.html, "STORIES / STATUS" + story viewer)
 - **Add Yours composer z-index (the "Add Yours button does nothing" bug):**
   `#addYoursModalOverlay` uses class `status-modal-overlay` (z-index 8000) but

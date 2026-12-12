@@ -12592,6 +12592,16 @@ function renderStorySlide(idx) {
 
   document.getElementById("storyUserTime").textContent = formatTime(story.createdAt);
 
+  // A TEXT story's colour is the story. Resolve the saved preset up front so
+  // the full-screen backdrop can carry it — otherwise only the 9:16 frame is
+  // coloured and the rest of the screen falls back to the blue wash, which is
+  // exactly the "only part/middle of it" report.
+  const textTheme = (story.type === "text" && story.bg) ? storyBgPreset(story.bg) : null;
+  const overlayEl = document.getElementById("storyViewerOverlay");
+  const mainEl = document.getElementById("storyViewerMain");
+  if (overlayEl) overlayEl.classList.toggle("story-themed", !!textTheme);
+  if (mainEl) mainEl.classList.toggle("is-text-story", !!textTheme);
+
   const bg = document.getElementById("storyViewerBg");
   bg.innerHTML = "";
   if (story.url && story.type !== "music") {
@@ -12603,12 +12613,18 @@ function renderStorySlide(idx) {
       bgEl.loop = true;
     }
     bg.appendChild(bgEl);
+  } else if (textTheme) {
+    // Whole screen, one gradient — no seam where the 420px column would end,
+    // because only this full-bleed layer is painted (the column stays clear).
+    bg.style.background = textTheme.css;
   } else {
     bg.style.background = "linear-gradient(135deg, var(--primary), var(--primary-dk))";
   }
 
   const content = document.getElementById("storyViewerContent");
   content.innerHTML = "";
+  // Drop the 9:16 frame + letterbox padding so the themed slide IS the screen.
+  content.classList.toggle("is-text-story", !!textTheme);
   // A 9:16 story frame INSIDE the padded content area, mirroring the composer's
   // frame exactly. Caption/sticker positions are normalized to this box in both
   // places, so a drop in the editor lands in the same spot in the viewer.
@@ -13188,6 +13204,9 @@ async function reshareStory() {
       type: story.type || "image",
       url: story.url || null,
       text: story.text || null,
+      // Carry the text-story colour forward too, or a reshared text story
+      // loses its background and falls back to the default blue.
+      bg: story.bg || null,
       musicData: story.musicData || null,
       // Carry the interactive sticker + prompt/question chain forward so a
       // reshared "Add Yours" / "Ask a Question" story keeps the same prompt
