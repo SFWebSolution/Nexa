@@ -3597,3 +3597,53 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   has a case for each side (carousel blocked, vertical list still swipes).
 - When stubbing this in tests, `getComputedStyle` must be on the `window` object —
   the real code calls `window.getComputedStyle`.
+
+
+## Desktop (laptop) layout: idle home + wide tab panes
+- **The grey "Select a conversation" void is gone.** At >=1024px on the Chats tab
+  with nothing open, `body.nexa-desk-idle` (toggled by `syncDesktopIdle()` in
+  app-main.js) reveals `#nexaDeskIdle` — a WhatsApp/Messenger-style home screen
+  (brand mark, greeting, connection + pending-request counts, four shortcut
+  buttons, recent chats, privacy note). The conversation chrome
+  (`.chat-header`, `.input-area`, `.typing-bar`, `.stories-bar`,
+  `.scroll-down-btn`, banners, reply strip) is hidden while idle; there is
+  nothing to send to.
+- **The state class and the element class MUST stay different names.** The body
+  carries `.nexa-desk-idle`; the overlay carries `.nexa-idle-layer`. An earlier
+  version used `.nexa-desk-idle` for both, so the layer's base
+  `display: none` also matched `<body>` and blanked the entire app to 0x0.
+  Never write a bare `.nexa-desk-idle { ... }` selector.
+- **`syncDesktopIdle()` must run the moment the selection changes** — it is
+  called right after `selectedUser = user;` in `selectChat`, NOT only at the end
+  of the function. `selectChat` is long and bails early on the locked-chat gate,
+  so an end-of-function call left the home screen covering the conversation the
+  user just opened. Group/channel already sync immediately after their
+  assignments.
+- It also runs from `switchTab()`, the desktop `resize` handler, the boot
+  sequence (after `maybeReopenLastChannel()`), and chat delete/close.
+- The layer is an OVERLAY over `#messages`, not a replacement for it, so the
+  message renderer, pagination, scroll restoration and the self-chat/group/
+  channel paths are untouched.
+- `nexaDeskMe()` resolves the current user from the module-scope `currentUser`
+  first, then `window.nexaCurrentUser`, then `window.currentUser` — the greeting
+  and the pending-request count must not depend on one binding being populated.
+- **Connect / Community / Settings are wide panes too** (`body.nexa-wide-pane`,
+  `syncWidePaneMode()`). They kept the 380px sidebar beside the same 1060px empty
+  chat pane; now the active pane fills the width to the right of a 168px rail and
+  its content is constrained to a centred 760px column, with Connect rows and
+  Community cards laid out two-up. The Moments layout (`body.nexa-wide-videos`)
+  is separate and unchanged.
+- The wide panes repeat ALL THREE fixed-position fixes documented on the Moments
+  block, and each one silently breaks the layout alone: `.sidebar` must drop
+  `will-change` (`will-change: auto`), the fixed pane must override
+  `.tab-pane { width: 100% }` with `width: auto`, and `.tab-pane.active`'s
+  entrance animation must be `animation: none` (a finished fill-mode transform
+  still traps fixed children).
+- Everything is desktop-only. `html.nexa-native` keeps the layer hidden, and the
+  phone/tablet flow (which swaps panes, so an empty chat pane is never visible)
+  is untouched. Verified 390/768/1023 -> idle hidden, 1024/1440/1920 -> shown,
+  zero horizontal overflow from 1024 to 2560.
+- `tests/desktop-idle-home.test.js` (35 assertions) extracts the real
+  `nexaDeskIdleActive` / `syncWidePaneMode` functions and runs them in a `vm`
+  context across widths, so the breakpoint and the "any conversation open"
+  rules are enforced, not just the CSS.

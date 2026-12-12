@@ -17038,3 +17038,480 @@ html.nexa-native body.nexa-wide-videos #momentsVideosView {
   border-radius: 0;
   box-shadow: none;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DESKTOP IDLE HOME — the pane greets you instead of sitting blank
+   ───────────────────────────────────────────────────────────────────────────
+   Opening Nexa on a laptop with no conversation selected left a wide empty
+   pane with a small grey "Select a conversation" card floating in the middle
+   of it. Messenger and WhatsApp Web both use that space: a welcome header,
+   quick shortcuts, and the chats you were last in.
+
+   body.nexa-desk-idle (toggled by syncDesktopIdle() in app-main.js) is set
+   only at >=1024px, on the Chats tab, with no chat/group/channel selected.
+   The layer is an overlay inside .chat, so the message list, pagination and
+   scroll state underneath are never touched — opening a chat simply drops the
+   class and the real conversation is already there.
+
+   The header and composer are hidden while idle: with no conversation they
+   only offer dead controls (a "Select a user to chat" title, call buttons that
+   do nothing), which is exactly the clutter this screen replaces.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* The body carries .nexa-desk-idle (the state); the overlay carries
+   .nexa-idle-layer (the element). They must NOT share a class name — a base
+   `display:none` on the layer would then also hit <body> and blank the app. */
+.nexa-idle-layer { display: none; }
+
+@media (min-width: 1024px) {
+  body.nexa-desk-idle .nexa-idle-layer {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 45;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background:
+      radial-gradient(900px 480px at 22% -12%, rgba(22, 111, 229, 0.10), transparent 62%),
+      radial-gradient(760px 420px at 92% 108%, rgba(47, 134, 240, 0.09), transparent 58%),
+      var(--bg-1);
+  }
+
+  /* No conversation open: the chrome for one is meaningless. */
+  body.nexa-desk-idle .chat-header,
+  body.nexa-desk-idle .input-area,
+  body.nexa-desk-idle .typing-bar,
+  body.nexa-desk-idle .stories-bar,
+  body.nexa-desk-idle .scroll-down-btn,
+  body.nexa-desk-idle .disappearing-banner,
+  body.nexa-desk-idle .comm-pinned-banner,
+  body.nexa-desk-idle .blocked-chat-banner,
+  body.nexa-desk-idle #replyStripWrap { display: none !important; }
+}
+
+/* ── Layout ──────────────────────────────────────────────────────────────── */
+
+.ndi-wrap {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: clamp(28px, 5vh, 60px) clamp(24px, 4vw, 48px) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(20px, 3vh, 30px);
+  animation: ndiIn 0.42s var(--ease, cubic-bezier(0.22, 0.61, 0.36, 1)) both;
+}
+
+@keyframes ndiIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ── Hero ────────────────────────────────────────────────────────────────── */
+
+.ndi-hero { display: flex; flex-direction: column; align-items: flex-start; }
+
+.ndi-mark {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  margin-bottom: 18px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.ndi-mark-core {
+  width: 54px;
+  height: 54px;
+  border-radius: 17px;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #fff;
+  background: linear-gradient(145deg, var(--primary-lt, #4a94f0), var(--primary, #166fe5) 55%, var(--primary-dk, #0b5bd3));
+  box-shadow: 0 10px 24px -8px var(--primary-glow, rgba(22, 111, 229, 0.5)), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.ndi-mark-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 23px;
+  border: 1.5px solid var(--primary);
+  opacity: 0;
+  animation: ndiRing 3.4s ease-out infinite;
+}
+
+@keyframes ndiRing {
+  0%   { opacity: 0.5; transform: scale(0.92); }
+  70%  { opacity: 0;   transform: scale(1.16); }
+  100% { opacity: 0;   transform: scale(1.16); }
+}
+
+.ndi-title {
+  margin: 0 0 8px;
+  font-size: clamp(25px, 2.6vw, 33px);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: var(--text-0);
+  text-wrap: balance;
+}
+
+.ndi-sub {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  max-width: 46ch;
+  text-wrap: pretty;
+}
+
+.ndi-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.ndi-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--border-dk);
+}
+
+.ndi-stat strong { font-size: 13.5px; font-weight: 700; color: var(--text-0); }
+
+.ndi-stat-alert {
+  color: #8a5a00;
+  background: rgba(245, 165, 36, 0.14);
+  border-color: rgba(245, 165, 36, 0.34);
+}
+.ndi-stat-alert strong { color: #7a4f00; }
+
+/* ── Quick actions ───────────────────────────────────────────────────────── */
+
+.ndi-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ndi-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 8px;
+  border-radius: 15px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  background: var(--bg-2);
+  border: 1px solid var(--border-dk);
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ndi-action svg { width: 19px; height: 19px; color: var(--primary); }
+
+.ndi-action:hover {
+  transform: translateY(-2px);
+  background: var(--bg-1);
+  border-color: var(--primary-soft, rgba(22, 111, 229, 0.24));
+  box-shadow: 0 10px 22px -14px rgba(13, 24, 48, 0.5);
+}
+
+.ndi-action:active { transform: translateY(0); }
+
+/* ── Recent chats ────────────────────────────────────────────────────────── */
+
+.ndi-recent {
+  border-radius: 18px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-dk);
+  box-shadow: 0 1px 2px rgba(13, 24, 48, 0.04);
+  overflow: hidden;
+}
+
+.ndi-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.ndi-recent-all {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--primary);
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.ndi-recent-all:hover { background: var(--primary-soft, rgba(22, 111, 229, 0.1)); }
+
+.ndi-list { display: flex; flex-direction: column; padding: 0 8px 8px; }
+
+.ndi-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.ndi-row:hover { background: var(--bg-2); }
+
+.ndi-row-av { position: relative; flex: 0 0 auto; }
+
+.ndi-row-av img {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: var(--bg-3);
+}
+
+.ndi-row-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--online, #16b364);
+  border: 2px solid var(--bg-1);
+}
+
+.ndi-row-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+
+.ndi-row-name {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ndi-row-prev {
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ndi-row-when { flex: 0 0 auto; font-size: 11.5px; color: var(--text-3); }
+
+.ndi-empty {
+  padding: 20px 18px 24px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-3);
+  text-wrap: pretty;
+}
+
+/* ── Footer ──────────────────────────────────────────────────────────────── */
+
+.ndi-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+  opacity: 0.9;
+}
+
+.ndi-foot svg { width: 14px; height: 14px; flex: 0 0 auto; }
+
+/* ── Theme + platform + a11y ─────────────────────────────────────────────── */
+
+:root[data-theme="nexa"] .nexa-idle-layer {
+  background:
+    radial-gradient(900px 480px at 22% -12%, rgba(74, 148, 240, 0.13), transparent 62%),
+    radial-gradient(760px 420px at 92% 108%, rgba(47, 134, 240, 0.10), transparent 58%),
+    var(--bg-1);
+}
+
+:root[data-theme="nexa"] .ndi-stat-alert {
+  color: #f5c063;
+  background: rgba(245, 165, 36, 0.14);
+  border-color: rgba(245, 165, 36, 0.3);
+}
+:root[data-theme="nexa"] .ndi-stat-alert strong { color: #ffd489; }
+
+/* The APK is a phone shell: it never gets the wide idle home. */
+html.nexa-native .nexa-idle-layer { display: none !important; }
+
+/* Narrow desktops: two action columns read better than four cramped ones. */
+@media (min-width: 1024px) and (max-width: 1180px) {
+  .ndi-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ndi-wrap { animation: none; }
+  .ndi-mark-ring { animation: none; opacity: 0; }
+  .ndi-action { transition: none; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   WIDE (DESKTOP) TAB PANES — Connect / Community / Settings
+   ───────────────────────────────────────────────────────────────────────────
+   Moments/Videos already get the full screen on a laptop (body.nexa-wide-videos).
+   The other full-page tabs did not: they stayed a 380px list beside a 1060px
+   empty chat pane showing "Select a conversation" — a narrow strip of content
+   next to a page of nothing.
+
+   These tabs have no conversation to show, so the chat pane is dead space by
+   definition. body.nexa-wide-pane lifts the active pane out to fill everything
+   to the right of a compact rail, exactly like the Moments layout, and the
+   pane's own content is constrained to a readable column and centred.
+
+   The three traps documented on the Moments block apply here too:
+     1. `.sidebar` must drop `will-change: transform` (it would become a
+        containing block and trap the fixed pane in the rail).
+     2. `.tab-pane { width: 100% }` must be overridden with `width: auto` for a
+        fixed box, or the pane sizes against the viewport and overflows.
+     3. `.tab-pane.active`'s entrance animation (fill-mode `both`) leaves a
+        finished transform on the element, which also traps fixed children.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@media (min-width: 1024px) {
+  body.nexa-wide-pane { --nwp-side: 168px; }
+
+  body.nexa-wide-pane .sidebar { will-change: auto; }
+
+  /* Nothing to talk to on these tabs — the chat pane is pure dead space. */
+  body.nexa-wide-pane .chat { display: none; }
+
+  body.nexa-wide-pane .sidebar {
+    width: var(--nwp-side);
+    min-width: var(--nwp-side);
+    max-width: var(--nwp-side);
+    background: var(--bg-1);
+  }
+
+  body.nexa-wide-pane .sidebar-tab-switcher {
+    flex-direction: column;
+    width: 100%;
+    gap: 4px;
+    padding: 0 10px;
+  }
+  body.nexa-wide-pane .s-tab-btn {
+    width: 100%;
+    justify-content: flex-start;
+    border-radius: 12px;
+  }
+  body.nexa-wide-pane .top { padding-inline: 14px; }
+  body.nexa-wide-pane .nx-brand-tag { display: none; }
+
+  body.nexa-wide-pane #tabPaneConnect,
+  body.nexa-wide-pane #tabPaneCommunity,
+  body.nexa-wide-pane #tabPaneSettings {
+    position: fixed;
+    top: 0;
+    left: var(--nwp-side);
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: auto;
+    animation: none;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--bg-0);
+  }
+
+  /* A readable column instead of one 1272px-wide list: headers, segmented
+     controls, search and rows all share the same centred measure so the tab
+     reads as a page rather than a stretched sidebar. */
+  body.nexa-wide-pane #tabPaneConnect > *,
+  body.nexa-wide-pane #tabPaneCommunity > *,
+  body.nexa-wide-pane #tabPaneSettings > * {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+    flex: 0 0 auto;
+  }
+
+  body.nexa-wide-pane #tabPaneSettings > .settings-root {
+    max-width: 760px;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The Connect list is the scrolling region inside the centred column. */
+  body.nexa-wide-pane #tabPaneConnect .connect-view {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  body.nexa-wide-pane #tabPaneConnect .tab-pane-header,
+  body.nexa-wide-pane #tabPaneCommunity .tab-pane-header,
+  body.nexa-wide-pane #tabPaneSettings .tab-pane-header {
+    padding-inline: 4px;
+  }
+
+  /* Two-up cards on a wide column: the rows have room to sit side by side
+     instead of forming one very tall single column. */
+  body.nexa-wide-pane #tabPaneConnect .connect-list,
+  body.nexa-wide-pane #tabPaneCommunity .comm-list-scroll {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 10px;
+    align-content: start;
+    align-items: start;
+  }
+
+  /* Grid items must not stretch to the tallest sibling in their row. */
+  body.nexa-wide-pane #tabPaneConnect .connect-list > *,
+  body.nexa-wide-pane #tabPaneCommunity .comm-list-scroll > * {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Below the wide breakpoint nothing changes: the phone/tablet flow keeps its
+   single-column panes. */

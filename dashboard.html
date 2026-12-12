@@ -1567,6 +1567,11 @@
         </div>
       </div>
     </div>
+    <!-- DESKTOP IDLE HOME — shown at >=1024px on the Chats tab with nothing
+         open, so the pane greets you with your recent chats instead of a blank
+         page. Purely an overlay: the message renderer underneath is untouched.
+         Populated by renderDesktopIdle() (app-main.js). -->
+    <div class="nexa-idle-layer" id="nexaDeskIdle" aria-live="polite"></div>
   </div>
 </div>
 

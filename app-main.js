@@ -851,6 +851,9 @@ auth.onAuthStateChanged(async (user) => {
     listenMyChannels();
     listenDiscoverChannels();
     maybeReopenLastChannel(); // no-op if channels haven't arrived yet — retried in listenMyChannels
+    // Desktop home screen: with no chat auto-reopened there is nothing in the
+    // chat pane, so show the welcome/recents layer instead of a blank page.
+    syncDesktopIdle();
     checkGroupInviteUrlParam();
     checkChannelInviteUrlParam();
     checkVideoUrlParam();
@@ -1829,6 +1832,7 @@ function confirmDeleteChat() {
     if (window.innerWidth <= 768) {
       closeMobileChat();
     }
+    syncDesktopIdle();
   }
 
   renderUsers();
@@ -3034,6 +3038,8 @@ function switchTab(tabName) {
   updatePollButtonVisibility();
   updateNavIndicator(tabName);
   syncWideVideosMode(tabName);
+  syncWidePaneMode(tabName);
+  syncDesktopIdle();
 
   if (window.lucide) lucide.createIcons();
 }
@@ -3051,11 +3057,218 @@ function syncWideVideosMode(tabName) {
   } catch (e) {}
 }
 
+/* Connect / Community / Settings have no conversation to show, so on a laptop
+   the 1060px chat pane beside them is dead space. These tabs get the same
+   full-width treatment as Moments (see the WIDE TAB PANES block in
+   dashboard.css). Kept separate from syncWideVideosMode because the Moments
+   layout has its own feed-specific rules. */
+const NEXA_WIDE_PANE_TABS = ['connect', 'community', 'settings'];
+function syncWidePaneMode(tabName) {
+  try {
+    const wide = NEXA_WIDE_PANE_TABS.indexOf(tabName) !== -1 && window.innerWidth >= 1024;
+    document.body.classList.toggle('nexa-wide-pane', wide);
+  } catch (e) {}
+}
+
 if (typeof window !== 'undefined' && !window.__nexaWideVideosWired) {
   window.__nexaWideVideosWired = true;
   // Crossing the breakpoint (or rotating a tablet) must re-evaluate, otherwise
   // the class sticks from the last tab switch and the layout lies.
-  window.addEventListener('resize', () => syncWideVideosMode(currentTab));
+  window.addEventListener('resize', () => {
+    syncWideVideosMode(currentTab);
+    syncWidePaneMode(currentTab);
+    syncDesktopIdle();
+  });
+}
+
+
+/* ── DESKTOP IDLE HOME ──────────────────────────────────────────────────────
+   On a laptop, opening the app with nothing selected showed a blank chat pane
+   with a grey "Select a conversation" card floating in it — a big dead page.
+   WhatsApp Web and Messenger both greet you instead: a calm home screen with
+   your recent chats, so the empty pane becomes useful rather than empty.
+
+   This only ever applies at >=1024px on the Chats tab with no conversation
+   open. The phone flow is untouched (it swaps panes, so an "empty" chat pane
+   is never on screen there).
+
+   The screen is a separate overlay (#nexaDeskIdle) rather than replacing the
+   contents of #messages: that way the message renderer, pagination, scroll
+   restoration and the self-chat/group/channel paths all keep working exactly
+   as before and the idle layer simply covers them. */
+
+/* currentUser is a module-scope binding, but nexa-voice-room.js and the native
+   shell publish a copy on window. Read whichever is populated so the greeting
+   never falls back to a generic label. */
+function nexaDeskMe() {
+  try { if (currentUser) return currentUser; } catch (e) {}
+  try { if (window.nexaCurrentUser) return window.nexaCurrentUser; } catch (e) {}
+  try { if (window.currentUser) return window.currentUser; } catch (e) {}
+  return null;
+}
+
+function nexaDeskIdleActive() {
+  try {
+    if (window.innerWidth < 1024) return false;
+    if (currentTab !== 'chats') return false;
+    return !selectedUser && !selectedGroup && !selectedChannel;
+  } catch (e) { return false; }
+}
+
+function syncDesktopIdle() {
+  try {
+    const on = nexaDeskIdleActive();
+    const body = document.body;
+    if (!body) return;
+    const was = body.classList.contains('nexa-desk-idle');
+    body.classList.toggle('nexa-desk-idle', on);
+    if (on) renderDesktopIdle();
+    else if (was) {
+      const host = document.getElementById('nexaDeskIdle');
+      if (host) host.innerHTML = '';
+    }
+  } catch (e) {}
+}
+
+/* Most recent connections first — the same recency rule the chat list uses
+   (latestMsgTime descending), so the home screen agrees with the sidebar. */
+function nexaDeskRecentContacts(limit) {
+  const out = [];
+  try {
+    const list = (typeof allUsersData !== 'undefined' && Array.isArray(allUsersData)) ? allUsersData : [];
+    for (let i = 0; i < list.length; i++) {
+      const u = list[i];
+      if (!u || !u.uid) continue;
+      const meUid = nexaDeskMe() && nexaDeskMe().uid;
+      if (meUid && u.uid === meUid) continue;
+      if (typeof isConnectedTo === 'function' && !isConnectedTo(u.uid)) continue;
+      out.push(u);
+    }
+    out.sort((a, b) => (latestMsgTime[b.uid] || 0) - (latestMsgTime[a.uid] || 0));
+  } catch (e) {}
+  return out.slice(0, limit || 6);
+}
+
+function nexaDeskIdleRow(u) {
+  const name = escapeHtml(u.name || u.displayName || u.username || 'Nexa user');
+  const handle = u.username ? '@' + escapeHtml(u.username) : '';
+  const photo = safeMediaUrl(u.photo) || 'https://i.imgur.com/HeIi0wU.png';
+  const unread = (typeof unreadMessages !== 'undefined' && unreadMessages[u.uid]) || 0;
+  const when = latestMsgTime[u.uid] ? nexaDeskRelTime(latestMsgTime[u.uid]) : '';
+  let preview = '';
+  try { preview = latestMsgText[u.uid] || ''; } catch (e) {}
+  if (!preview) preview = handle || 'Say hello';
+  const uidArg = String(u.uid).replace(/[^A-Za-z0-9_-]/g, '');
+  return '<button class="ndi-row" onclick="nexaDeskOpen(\'' + uidArg + '\')" type="button">' +
+    '<span class="ndi-row-av"><img src="' + escapeHtml(photo) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' +
+      (unread ? '<span class="ndi-row-badge">' + (unread > 99 ? '99+' : unread) + '</span>' : '') +
+    '</span>' +
+    '<span class="ndi-row-txt">' +
+      '<span class="ndi-row-name">' + name + '</span>' +
+      '<span class="ndi-row-prev">' + escapeHtml(preview) + '</span>' +
+    '</span>' +
+    (when ? '<span class="ndi-row-when">' + escapeHtml(when) + '</span>' : '') +
+  '</button>';
+}
+
+function nexaDeskRelTime(ms) {
+  const d = Date.now() - (Number(ms) || 0);
+  if (!isFinite(d) || d < 0) return '';
+  const m = Math.floor(d / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return m + 'm';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + 'h';
+  const days = Math.floor(h / 24);
+  if (days < 7) return days + 'd';
+  return Math.floor(days / 7) + 'w';
+}
+
+function renderDesktopIdle() {
+  const host = document.getElementById('nexaDeskIdle');
+  if (!host) return;
+  if (!document.body.classList.contains('nexa-desk-idle')) return;
+
+  const me = (() => {
+    const u = nexaDeskMe();
+    return (u && (u.displayName || u.name || u.email)) || '';
+  })();
+  const firstName = escapeHtml(String(me).split(' ')[0].split('@')[0]) || 'there';
+  const recents = nexaDeskRecentContacts(6);
+  const connectedCount = (() => {
+    try { return Object.keys(myConnections || {}).filter(k => myConnections[k] && myConnections[k].status === 'accepted').length; }
+    catch (e) { return 0; }
+  })();
+  const pendingCount = (() => {
+    try {
+      return Object.keys(myConnections || {}).filter(k => {
+        const c = myConnections[k];
+        const uid = nexaDeskMe() && nexaDeskMe().uid;
+        return c && c.status === 'pending' && c.to === uid;
+      }).length;
+    } catch (e) { return 0; }
+  })();
+
+  const listHtml = recents.length
+    ? recents.map(nexaDeskIdleRow).join('')
+    : '<div class="ndi-empty">No conversations yet. Find someone in <strong>Connect</strong> and send a request — once they accept, your chats show up here.</div>';
+
+  host.innerHTML =
+    '<div class="ndi-wrap">' +
+      '<div class="ndi-hero">' +
+        '<div class="ndi-mark" aria-hidden="true"><span class="ndi-mark-ring"></span><span class="ndi-mark-core">N</span></div>' +
+        '<h1 class="ndi-title">Welcome back, ' + firstName + '</h1>' +
+        '<p class="ndi-sub">Pick up where you left off, or start something new.</p>' +
+        '<div class="ndi-stats">' +
+          '<span class="ndi-stat"><strong>' + connectedCount + '</strong> connection' + (connectedCount === 1 ? '' : 's') + '</span>' +
+          (pendingCount ? '<span class="ndi-stat ndi-stat-alert"><strong>' + pendingCount + '</strong> request' + (pendingCount === 1 ? '' : 's') + ' waiting</span>' : '') +
+        '</div>' +
+      '</div>' +
+
+      '<div class="ndi-actions">' +
+        '<button class="ndi-action" type="button" onclick="switchTab(\'connect\')">' +
+          '<i data-lucide="user-plus"></i><span>Find people</span></button>' +
+        '<button class="ndi-action" type="button" onclick="switchTab(\'stories\')">' +
+          '<i data-lucide="circle-dot"></i><span>Moments</span></button>' +
+        '<button class="ndi-action" type="button" onclick="switchTab(\'community\')">' +
+          '<i data-lucide="users"></i><span>Communities</span></button>' +
+        '<button class="ndi-action" type="button" onclick="switchTab(\'settings\')">' +
+          '<i data-lucide="settings"></i><span>Settings</span></button>' +
+      '</div>' +
+
+      '<div class="ndi-recent">' +
+        '<div class="ndi-recent-head"><span>Recent chats</span>' +
+          (recents.length ? '<button class="ndi-recent-all" type="button" onclick="nexaDeskFocusSearch()">Search</button>' : '') +
+        '</div>' +
+        '<div class="ndi-list">' + listHtml + '</div>' +
+      '</div>' +
+
+      '<div class="ndi-foot">' +
+        '<i data-lucide="lock"></i><span>Your messages stay between you and the people you talk to.</span>' +
+      '</div>' +
+    '</div>';
+
+  if (window.lucide) { try { window.lucide.createIcons(); } catch (e) {} }
+}
+
+/* The sidebar list is always visible next to the home screen, so a "View all"
+   link there would do nothing. Sending focus to the sidebar search is the
+   action a user actually wants at this point. */
+function nexaDeskFocusSearch() {
+  try {
+    const input = document.getElementById('userSearch');
+    if (input) { input.focus(); input.select(); }
+  } catch (e) {}
+}
+
+/* Open a conversation from the home screen. selectChat owns the selection, so
+   look the user up in the same list the sidebar renders from. */
+function nexaDeskOpen(uid) {
+  try {
+    const list = (typeof allUsersData !== 'undefined' && Array.isArray(allUsersData)) ? allUsersData : [];
+    const u = list.find(x => x && x.uid === uid);
+    if (u) selectChat(u);
+  } catch (e) {}
 }
 
 /* ── Swipe between tabs (phone) ──────────────────────────────────────────────
@@ -5680,6 +5893,10 @@ function selectChat(user, el) {
   // then remember the newly selected chat as the last-open one.
   if (selectedUser && selectedUser.uid !== user.uid) saveChatMsgCache(selectedUser.uid);
   selectedUser = user;
+  // Hide the desktop home screen NOW: the rest of this function is long and can
+  // bail (locked chat, missing elements), and the overlay would otherwise sit
+  // on top of the conversation the user just opened.
+  syncDesktopIdle();
   setLastOpenChat(user.uid);
   nexaChannelReopenChecked = true; // opening a chat settles the auto-reopen for this session
   applyCurrentWallpaper();
@@ -5730,6 +5947,7 @@ function selectChat(user, el) {
     const bNav = document.getElementById("mobileBottomNav");
     if (bNav) bNav.classList.add("hidden");
   }
+  syncDesktopIdle();
 }
 
 function markRead(fromUid) {
@@ -14978,6 +15196,7 @@ function selectGroupChat(group) {
   listenGroupTyping(group && group.id);
   selectedUser = null;
   selectedChannel = null;
+  syncDesktopIdle();
   pendingMentionUids = new Set();
 
   // Header configuration: strictly hide call buttons
@@ -16674,6 +16893,7 @@ function selectChannelFeed(channel) {
   selectedChannel = channel;
   selectedGroup = null;
   selectedUser = null;
+  syncDesktopIdle();
   // A pin belongs to the channel it came from; leaving must not carry it over.
   window._nexaPinnedPost = null;
   // Remember this channel so it auto-reopens on the next app open.
