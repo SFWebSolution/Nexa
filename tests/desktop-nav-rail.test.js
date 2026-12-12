@@ -118,11 +118,20 @@ t("the grid is excluded from the 168px rail modes", () => {
   ok(/display:\s*grid/.test(grid), "guard must apply to the grid rule itself");
 });
 
-t("labels are hidden outside the desktop rail", () => {
+t("labels are hidden only below the desktop breakpoint", () => {
   ok(/@media \(max-width: 1023px\) \{\s*\.s-tab-label \{ display: none; \}/.test(DASH_CSS),
      "labels must be hidden below the desktop breakpoint");
-  ok(DASH_CSS.includes("body.nexa-wide-pane .s-tab-label"), "labels must be hidden in wide-pane mode");
-  ok(DASH_CSS.includes("body.nexa-wide-videos .s-tab-label"), "labels must be hidden in Moments mode");
+  // The wide rails are COLUMN navs of full-width rows. Hiding the label there
+  // left five unlabelled icon strips and Connect/Settings looked like they had
+  // not rendered at all. They must stay labelled.
+  ok(!/body\.nexa-wide-pane \.s-tab-label \{ display: none; \}/.test(DASH_CSS),
+     "wide-pane rail must keep its labels");
+  ok(!/body\.nexa-wide-videos \.s-tab-label \{ display: none; \}/.test(DASH_CSS),
+     "Moments rail must keep its labels");
+  ok(/body\.nexa-wide-pane \.sidebar-tab-switcher \.s-tab-label[\s\S]{0,200}display: block/.test(DASH_CSS),
+     "the wide rail must explicitly show its labels");
+  ok(/body\.nexa-wide-videos \.sidebar-tab-switcher \.s-tab-label[\s\S]{0,200}display: block/.test(DASH_CSS),
+     "the Moments rail must explicitly show its labels");
 });
 
 t("phones hide the sidebar switcher entirely", () => {
@@ -130,9 +139,15 @@ t("phones hide the sidebar switcher entirely", () => {
      "the mobile bottom nav owns navigation; the sidebar switcher must be hidden");
 });
 
-t("tablets keep a horizontal icon row", () => {
+t("tablets get an even horizontal segmented row", () => {
   ok(/@media \(min-width: 769px\) and \(max-width: 1023px\)/.test(DASH_CSS),
      "tablet range rule missing");
+  // `space-between` + a 46px cap left ~180px of slack spread into four ragged
+  // gaps, so the row read as icons scattered across the sidebar. Equal flex
+  // segments fill it evenly instead.
+  ok(/justify-content: stretch/.test(DASH_CSS), "tablet row must fill evenly, not space-between");
+  ok(!/\.sidebar > \.sidebar-tab-switcher \.s-tab-btn \{ flex: 1 1 0; max-width: 46px; \}/.test(DASH_CSS),
+     "the 46px cap that caused the ragged gaps must be gone");
 });
 
 console.log("\n\u2500\u2500 Line endings \u2500\u2500");

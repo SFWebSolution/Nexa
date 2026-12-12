@@ -1218,6 +1218,44 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - `persistNotificationSettings()` writes `notificationSettings.all` alongside the
   per-type flags to localStorage (`notificationSettings`).
 
+## Nav rail: the labels are the nav (do NOT regress)
+- The five tabs (Chats / Moments / Connect / Community / Settings) are reachable
+  three ways, and each layout must show all five with a readable label:
+  - **Desktop Chats/Moments tabs** — 72px rail column, icon ABOVE label
+    (`.sidebar > .sidebar-tab-switcher`, `@media (min-width:1024px)`).
+  - **Desktop Connect/Community/Settings + Moments wide views** — the sidebar
+    collapses to a 168px rail (`body.nexa-wide-pane` / `body.nexa-wide-videos`)
+    and the switcher becomes a COLUMN of full-width rows, icon BESIDE label.
+  - **Tablet 769–1023px** — a horizontal segmented row, icon above label.
+  - **Phone ≤768px** — the sidebar switcher is hidden entirely; the bottom nav
+    (`.mobile-bottom-nav`) names the tabs.
+- **`body.nexa-wide-pane .s-tab-label { display:none }` /
+  `body.nexa-wide-videos .s-tab-label { display:none }` were REMOVED and must not
+  come back.** Those rails are columns of full-width rows, so hiding the label
+  left five unlabelled 145x34 icon strips. That is what made the user report
+  "connect no day show, same for settings" — the tabs were there and the panes
+  rendered fine, but nothing on screen named them. The wide rails now explicitly
+  set `display: block` on the label with the icon and text on one line
+  (`flex-direction: row; gap: 10px; min-height: 42px`), and the selected row is a
+  tinted background rather than a full-width blue bar.
+- Labels are hidden ONLY below the desktop breakpoint
+  (`@media (max-width:1023px) .s-tab-label { display:none }`) — keep exactly one
+  rule doing that, or the wide rails lose their labels again.
+- **The tablet row must stay an EVEN segmented control.** It used
+  `justify-content: space-between` with `max-width: 46px` buttons, so 379px of
+  row held five 46px icons and spread the remaining ~180px into four ragged
+  gaps — the "scattered" look. It is now `justify-content: stretch` with
+  `flex: 1 1 0` segments (no cap), so all five are the same 72px and the row
+  reads as one control. Do NOT reintroduce a max-width on those buttons.
+- A tab pane being "missing" is almost never the pane: `#tabPaneConnect`,
+  `#tabPaneCommunity` and `#tabPaneSettings` all exist in `dashboard.html` and
+  render (verified 28 Settings rows, Connect's 4 header/seg/search/list
+  children). Check the nav that reaches them first.
+- Verified with a Playwright matrix: 10 viewports (360/390/412 phone, 769/800/
+  1023 tablet, 1024/1280/1440/1920 desktop) × all 5 tabs = 50 combinations, each
+  asserting all five tabs present, labels visible and unclipped, equal widths,
+  no viewport overflow, and the pane actually laid out.
+
 ## Launch splash: the mark sits on the WINDOW CENTRE (do NOT regress)
 - **The launch mark is drawn FOUR times in a row and they must all agree on where
   it is:** (1) Android 12+ system splash (`windowSplashScreenAnimatedIcon`),

@@ -16138,16 +16138,47 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
 
 /* Tablets: horizontal icon row under the header, as before. */
 @media (min-width: 769px) and (max-width: 1023px) {
+  /* Five EVEN segments, icon over label. `space-between` plus a 46px cap left
+     180px of slack spread into four ragged gaps, so the row read as five icons
+     scattered across the sidebar rather than a nav. Equal flex segments with no
+     cap (and the label back, since a 379px row has room) make it a proper
+     segmented control that matches the desktop rail's language. */
   .sidebar > .sidebar-tab-switcher {
-    justify-content: space-between;
-    padding: 4px 8px;
+    justify-content: stretch;
+    gap: 2px;
+    padding: 4px 6px;
     border-radius: 0;
     border-left: none;
     border-right: none;
     background: transparent;
     border-bottom: 1px solid var(--border-dk);
   }
-  .sidebar > .sidebar-tab-switcher .s-tab-btn { flex: 1 1 0; max-width: 46px; }
+  .sidebar > .sidebar-tab-switcher .s-tab-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    min-height: 44px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 2px;
+  }
+  .sidebar > .sidebar-tab-switcher .s-tab-btn i,
+  .sidebar > .sidebar-tab-switcher .s-tab-btn svg {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+  }
+  .sidebar > .sidebar-tab-switcher .s-tab-label {
+    display: block;
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
 }
 
 /* Phones: the bottom nav owns navigation; the sidebar switcher is gone. */
@@ -16159,8 +16190,6 @@ html.nexa-native .nx-edit-overlay { -webkit-backdrop-filter: none; backdrop-filt
 @media (max-width: 1023px) {
   .s-tab-label { display: none; }
 }
-body.nexa-wide-pane .s-tab-label,
-body.nexa-wide-videos .s-tab-label { display: none; }
 
 /* ── ARCHIVED SECTION ───────────────────────────────────────────────────────
    One collapsible row at the bottom of the chat / group list. Deliberately
@@ -17091,7 +17120,8 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   }
 
   /* The tab switcher is a horizontal row by default; in a narrow rail it
-     stacks so all four tabs stay tappable and labelled. */
+     stacks into labelled rows (the shared labelled-row rules sit in the
+     wide-pane block above). */
   body.nexa-wide-videos .sidebar-tab-switcher {
     flex-direction: column;
     width: 100%;
@@ -17616,6 +17646,67 @@ html.nexa-native .nexa-idle-layer { display: none !important; }
   }
   body.nexa-wide-pane .top { padding-inline: 14px; }
   body.nexa-wide-pane .nx-brand-tag { display: none; }
+
+  /* Labelled rows, matching the rail on the Chats tab. The wide blocks above
+     already stack the switcher and left-align each button, which only reads
+     correctly once the label is back: without it the five tabs were unlabelled
+     145x34 strips and Connect/Settings looked like they had not rendered. */
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    height: auto;
+    min-height: 42px;
+    padding: 8px 10px;
+    opacity: .72;
+  }
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn i,
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn svg,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn i,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn svg {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+  }
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-label,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .1px;
+    line-height: 1;
+    color: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* A tinted selected row instead of a full-width blue bar. */
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn.active,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn.active {
+    opacity: 1;
+    background: color-mix(in srgb, var(--primary) 15%, transparent);
+    color: var(--primary);
+    box-shadow: none;
+  }
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn:not(.active):hover,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn:not(.active):hover {
+    opacity: 1;
+    background: var(--bg-2);
+  }
+  /* Badge dots sit on the row's trailing corner now that rows are full width. */
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn .comm-tab-dot,
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn .story-tab-dot,
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn .connect-tab-dot,
+  body.nexa-wide-pane .sidebar-tab-switcher .s-tab-btn .app-update-dot,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn .comm-tab-dot,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn .story-tab-dot,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn .connect-tab-dot,
+  body.nexa-wide-videos .sidebar-tab-switcher .s-tab-btn .app-update-dot {
+    top: 50%;
+    right: 10px;
+    margin-top: -4px;
+  }
 
   body.nexa-wide-pane #tabPaneConnect,
   body.nexa-wide-pane #tabPaneCommunity,
