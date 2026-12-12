@@ -1310,9 +1310,24 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   circle** — the full-bleed logo would have its corners clipped. `postSplashScreenTheme`
   is an androidx `core-splashscreen` attribute, not a platform one; it is
   deliberately absent.
-- Shipped as `android-native-splash.patch` (APK **1.6.0** / versionCode **10**).
+- **The equaliser is ANIMATED, not static.** All five bars are full height in the
+  layout — that is the web default too, and `nexaSplashEq` is what gives them
+  their shape. Without the animation the native row renders as one solid block
+  and the hand-off swaps a block for an equaliser. `startSplashEqualiser()`
+  reproduces the web motion: 1.15s period, 120ms stagger per bar,
+  `0.26 -> 1 -> 0.26` scaleY, pivoted at the bottom (`transform-origin: bottom
+  center`). It is started with `post()` because the bars have no height until
+  the first layout pass (reading `getHeight()` in `onCreate` gives 0, the pivot
+  lands at y=0 and the whole row collapses), and cancelled by
+  `stopSplashEqualiser()` in `hideNativeSplash()` so an infinite animation can
+  never outlive the splash.
+- Shipped as `android-native-splash.patch` (APK **1.6.1** / versionCode **11**).
   `NEXA_LATEST_APP_VERSION` in `app-main.js` must be bumped in the SAME commit
   that publishes the APK — `tests/invite-links.test.js` asserts the two match.
+  **Bump the version for every splash rebuild.** The download URL is a fixed
+  `latest` release tag, so re-uploading a changed build under an unchanged
+  version leaves devices unable to tell them apart (1.6.0 shipped the static
+  block, 1.6.1 the animated equaliser).
 
 ## Web splash: white flash + boot jolt (do NOT regress)
 - **`index.html` is the real entry point** (`manifest start_url` is `/`), and its
