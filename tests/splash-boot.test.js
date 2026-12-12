@@ -172,9 +172,25 @@ console.log("\n5) the orb loader is present and animated");
   ok("the orb shrinks on small phones",
     /@media \(max-width: 480px\)[\s\S]{0,200}nexa-splash-orb \{ width: 132px/.test(CSS));
 
-  // The exit lifts the orb instead of snapping it away.
-  ok("the exit animates the composition out",
-    /nexa-splash\.nexa-done \.nexa-splash-inner\s*\{\s*transform:\s*scale/.test(CSS));
+  // The exit must be a plain cross-fade. It used to scale the composition to
+  // 1.07 while the layer faded, but the node is removed at 380ms — before the
+  // 500ms transform could land — so the zoom was cut off mid-flight and read
+  // as a jolt on every app open. Assert BOTH halves: no scale, and the
+  // teardown still outlasts the fade.
+  ok("the exit does not scale the composition",
+    !/nexa-splash\.nexa-done \.nexa-splash-inner\s*\{[^}]*transform:/.test(CSS) &&
+    !/nexa-splash\.nexa-done \.nexa-splash-inner\s*\{[^}]*transform:/.test(HTML));
+  ok("the exit still fades the composition",
+    /nexa-splash\.nexa-done \.nexa-splash-inner\s*\{[^}]*opacity:\s*0/.test(CSS));
+  ok("the splash is torn down after the fade, not during it",
+    (() => {
+      const m = APP.match(/splash\.style\.display\s*=\s*['"]none['"][\s\S]{0,40}?\},\s*(\d+)\)/);
+      const t = m ? +m[1] : null;
+      // .nexa-done transition is 0.3s => teardown must be >= 300ms.
+      return t !== null && t >= 300;
+    })());
+  ok("the splash font is declared inline (no reflow when dashboard.css lands)",
+    /<style>[\s\S]{0,4000}?html, body \{[\s\S]{0,300}?font-family: 'Plus Jakarta Sans'/.test(HTML));
 }
 
 console.log("\n6) the boot does not block on non-critical work");

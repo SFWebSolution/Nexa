@@ -45,7 +45,21 @@
   <style>
     /* Branded splash, inline so it paints on the very first frame. Mirrored in
        dashboard.css — keep the two in sync. */
-    html, body { background: #eef3fb; }
+    /* Tells the UA which form-control palette to use before dashboard.css
+       arrives, so no native control paints with the wrong (dark) caret. */
+    html { color-scheme: light; }
+    html[data-theme="nexa"] { color-scheme: dark; }
+    /* Same font stack + tracking dashboard.css applies to html/body. Without
+       this the splash's wordmark and tagline first render in the UA default
+       font, then re-shape when dashboard.css lands — a visible jump in the
+       middle of boot. Declaring it here means frame 1 and frame N agree. */
+    html, body {
+      background: #eef3fb;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      letter-spacing: 0.2px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
     html[data-theme="nexa"], html[data-theme="nexa"] body { background: #06080d; }
     .nexa-splash {
       --sp-ink: #0d1830;
@@ -63,7 +77,10 @@
       overflow: hidden;
       background: radial-gradient(120% 120% at 50% 30%, #f2f6ff 0%, #e8eefb 45%, #dfe7f6 100%);
       color: var(--sp-ink);
-      transition: opacity .55s ease, visibility .55s ease;
+      /* Short and opacity-only. A long fade lets the app underneath settle
+         at a different scroll position while the splash is still translucent,
+         which reads as a shift. */
+      transition: opacity .3s ease, visibility .3s ease;
     }
     html[data-theme="nexa"] .nexa-splash {
       --sp-ink: #e6ebf2;
@@ -98,7 +115,7 @@
       display: flex; flex-direction: column; align-items: center; gap: 20px;
       text-align: center;
       animation: nexaSplashFadeIn .5s ease both;
-      transition: transform .5s cubic-bezier(.22,1,.36,1), opacity .5s ease;
+      transition: opacity .3s ease;
     }
     .nexa-splash-orb {
       position: relative; width: 156px; height: 156px;
@@ -199,8 +216,11 @@
       font-size: 11.5px; font-weight: 500; letter-spacing: .2px;
       color: var(--sp-faint); text-align: center;
     }
+    /* Exit is a straight cross-fade. It used to also scale the content to
+       1.07, but the node is removed mid-animation so the zoom never lands —
+       that half-finished transform is the jolt felt on app open. */
     .nexa-splash.nexa-done { opacity: 0; visibility: hidden; pointer-events: none; }
-    .nexa-splash.nexa-done .nexa-splash-inner { transform: scale(1.07); opacity: 0; }
+    .nexa-splash.nexa-done .nexa-splash-inner { opacity: 0; }
     @keyframes nexaSplashFadeIn {
       from { opacity: 0; transform: translateY(8px); }
       to { opacity: 1; transform: none; }
@@ -289,8 +309,15 @@
   });
 </script>
 <link rel="stylesheet" href="dashboard.css">
-<link rel="stylesheet" href="nexa-voice-room.css">
-<link rel="stylesheet" href="nexa-videos.css">
+<!-- Deferred: neither surface is visible at boot (Live rooms and the Moments
+     video feed both open on demand), and together they are 65KB of
+     render-blocking CSS in front of the first paint. -->
+<link rel="stylesheet" href="nexa-voice-room.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="nexa-videos.css" media="print" onload="this.media='all'">
+<noscript>
+  <link rel="stylesheet" href="nexa-voice-room.css">
+  <link rel="stylesheet" href="nexa-videos.css">
+</noscript>
 <script>
   // Pre-paint theme: apply the SAVED theme before the first frame so the
   // splash/background is already the right color. Without this, a light-theme
@@ -1816,6 +1843,12 @@
         <button class="status-tab" id="tabVideo" onclick="switchStatusTab('video')"><i data-lucide="video" style="width:15px;height:15px;"></i> Video</button>
         <button class="status-tab" id="tabText" onclick="switchStatusTab('text')"><i data-lucide="type" style="width:15px;height:15px;"></i> Text</button>
         <button class="status-tab" id="tabMusic" onclick="switchStatusTab('music')"><i data-lucide="music" style="width:15px;height:15px;"></i> Music</button>
+      </div>
+
+      <!-- Backgrounds for TEXT stories (WhatsApp model). Only meaningful when
+           there is no photo, so the row is shown/hidden by switchStatusTab(). -->
+      <div class="story-bg-row" id="storyBgRow" style="display:none;">
+        <div class="story-bg-swatches" id="storyBgSwatches"></div>
       </div>
 
       <!-- Removable chip summary of the attached sticker -->

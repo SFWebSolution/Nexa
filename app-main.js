@@ -49,6 +49,113 @@ let storyAudioElement = null;
 // author put them. Defaults match the historical layout (caption low-centre,
 // sticker bottom-centre) for older stories that carry no position.
 let statusCaptionPos = { x: 0.5, y: 0.62 };
+/* TEXT story background. WhatsApp model: one gradient/vivid colour fills the
+   whole 9:16 canvas and the words sit centred on top. Stored as a KEY so the
+   value is whitelisted at render time (a tampered doc can't inject CSS), and an
+   unknown/missing key falls back to the original blue so old stories render
+   exactly as they always did. */
+const STORY_BG_PRESETS = [
+  { id: 'classic',  css: 'linear-gradient(135deg, #166fe5, #4f8fff)', ink: 'light' },
+  { id: 'sunset',   css: 'linear-gradient(135deg, #ff7a3d, #e8397b)', ink: 'light' },
+  { id: 'violet',   css: 'linear-gradient(135deg, #7a5cf0, #b15cff)', ink: 'light' },
+  { id: 'mint',     css: 'linear-gradient(135deg, #17b978, #0f9b8e)', ink: 'light' },
+  { id: 'ocean',    css: 'linear-gradient(135deg, #0f766e, #0ea5e9)', ink: 'light' },
+  { id: 'rose',     css: 'linear-gradient(135deg, #f43f5e, #a21caf)', ink: 'light' },
+  { id: 'midnight', css: 'linear-gradient(135deg, #1e293b, #0f172a)', ink: 'light' },
+  { id: 'sand',     css: 'linear-gradient(135deg, #fde68a, #fbbf24)', ink: 'dark'  },
+  { id: 'lime',     css: 'linear-gradient(135deg, #d9f99d, #86efac)', ink: 'dark'  },
+  { id: 'sky',      css: 'linear-gradient(135deg, #bae6fd, #7dd3fc)', ink: 'dark'  },
+  { id: 'blush',    css: 'linear-gradient(135deg, #fecdd3, #fda4af)', ink: 'dark'  },
+  { id: 'paper',    css: 'linear-gradient(135deg, #f8fafc, #e2e8f0)', ink: 'dark'  },
+  { id: 'ink',      css: 'linear-gradient(135deg, #111827, #374151)', ink: 'light' },
+  { id: 'cocoa',    css: 'linear-gradient(135deg, #78350f, #451a03)', ink: 'light' },
+  { id: 'lagos',    css: 'linear-gradient(135deg, #0ea5e9, #22c55e)', ink: 'light' },
+];
+let statusBgId = 'classic';
+
+function storyBgPreset(id) {
+  for (let i = 0; i < STORY_BG_PRESETS.length; i++) {
+    if (STORY_BG_PRESETS[i].id === id) return STORY_BG_PRESETS[i];
+  }
+  return STORY_BG_PRESETS[0];
+}
+
+// True when the canvas is a text-only story (a background makes no sense on a
+// photo/video — the picture is the background).
+function storyBgActive() {
+  return statusTab === 'text';
+}
+
+function selectStoryBg(id) {
+  statusBgId = storyBgPreset(id).id;
+  syncStoryBgActive();
+  renderStoryTextPreview();
+}
+
+// Reflect statusBgId onto the swatches. Separate from renderStoryBgSwatches()
+// (which builds the row once) so reopening the composer after picking a colour
+// doesn't leave the OLD swatch highlighted.
+function syncStoryBgActive() {
+  document.querySelectorAll('#storyBgSwatches .story-bg-swatch').forEach(function (b) {
+    b.classList.toggle('active', b.getAttribute('data-bg') === statusBgId);
+  });
+}
+
+function renderStoryBgSwatches() {
+  const host = document.getElementById('storyBgSwatches');
+  if (!host || host.dataset.built === '1') return;
+  host.dataset.built = '1';
+  host.innerHTML = '';
+  STORY_BG_PRESETS.forEach(function (p) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'story-bg-swatch' + (p.id === statusBgId ? ' active' : '');
+    b.setAttribute('data-bg', p.id);
+    b.setAttribute('aria-label', 'Background ' + p.id);
+    b.style.background = p.css;
+    // Listener, not an inline onclick: the swatch markup is built from data and
+    // an inline handler would need quote-escaping inside the string.
+    b.addEventListener('click', function () { selectStoryBg(p.id); });
+    host.appendChild(b);
+  });
+}
+
+/* Paint the live 9:16 preview for a text story. This is the SAME frame the
+   viewer renders into, so the colour and text placement you see here is what
+   gets posted. Runs on every keystroke and on every background change. */
+function renderStoryTextPreview() {
+  const frame = document.getElementById('statusStoryFrame');
+  const host = document.getElementById('statusPreview');
+  const ta = document.getElementById('statusTextInput');
+  if (!frame || !host) return;
+  const show = storyBgActive();
+  frame.classList.toggle('is-text-story', show);
+  if (!show) {
+    frame.style.background = '';
+    const existing = host.querySelector('.story-text-live');
+    if (existing) existing.remove();
+    return;
+  }
+  const p = storyBgPreset(statusBgId);
+  frame.style.background = p.css;
+  let live = host.querySelector('.story-text-live');
+  if (!live) {
+    live = document.createElement('div');
+    live.className = 'story-text-live';
+    host.appendChild(live);
+  }
+  live.className = 'story-text-live ink-' + p.ink;
+  live.innerHTML = linkify((ta && ta.value) || '') ||
+    '<span class="story-text-live-hint">Type your text…</span>';
+}
+
+// Show/hide the swatch row for the current tab.
+function refreshStoryBgRow() {
+  const row = document.getElementById('storyBgRow');
+  if (row) row.style.display = storyBgActive() ? 'flex' : 'none';
+  if (storyBgActive()) { renderStoryBgSwatches(); syncStoryBgActive(); }
+}
+
 let statusStickerPos = { x: 0.5, y: 0.8 };
 
 /// Story pause/resume handling
@@ -869,9 +976,11 @@ function revealNexaApp() {
   requestAnimationFrame(() => {
     splash.classList.add('nexa-done');
     try { updateNavIndicator(currentTab); } catch (e) {}
+    // Must outlast the .nexa-done transition (.3s) or the node disappears
+    // while it is still fading and the reveal looks like a cut.
     setTimeout(() => {
       splash.style.display = 'none';
-    }, 650);
+    }, 380);
     // Reveal is committing — the dashboard is settled; show the welcome then.
     setTimeout(flushWelcomeToast, 250);
   });
@@ -12337,6 +12446,13 @@ function renderStorySlide(idx) {
     hideLoading();
     const div = document.createElement("div");
     div.className = "story-text-slide";
+    // Saved canvas colour. Stories posted before this existed carry no `bg`,
+    // so they keep the original blue gradient from CSS.
+    if (story.bg) {
+      const _bg = storyBgPreset(story.bg);
+      div.style.background = _bg.css;
+      div.classList.add("ink-" + _bg.ink);
+    }
     div.innerHTML = linkify(story.text || "");
     storyFrame.appendChild(div);
 
@@ -12869,6 +12985,8 @@ function updateStoryStickerPreview() {
   if (statusTab !== "text") {
     renderStickerOnImage();
     renderStatusCaption();
+  } else {
+    renderStoryTextPreview();
   }
 }
 
@@ -13392,6 +13510,7 @@ function openStatusModal() {
   statusStickerPos.x = 0.5; statusStickerPos.y = 0.8;
 
   pendingStorySticker = null;
+  statusBgId = 'classic';
   renderStoryStickerPreview();
   renderStickerOnImage();
   renderStatusCaption();
@@ -13463,6 +13582,8 @@ function switchStatusTab(tab) {
   refreshStickerToolButton();
   renderStickerOnImage();
   renderStatusCaption();
+  refreshStoryBgRow();
+  renderStoryTextPreview();
 }
 
 // Paint media into the editor canvas, replacing the empty state.
@@ -13726,6 +13847,8 @@ async function shareStatus() {
         return;
       }
       statusData.text = textVal;
+      // Text-only story: remember the canvas colour (a key, not raw CSS).
+      statusData.bg = storyBgPreset(statusBgId).id;
       if (selectedMusicData) {
         statusData.musicData = {
           title: selectedMusicData.title,

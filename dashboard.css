@@ -8585,7 +8585,6 @@ a:focus-visible, [tabindex]:focus-visible {
   pointer-events: none;
 }
 .nexa-splash.nexa-done .nexa-splash-inner {
-  transform: scale(1.07);
   opacity: 0;
 }
 
@@ -9343,12 +9342,11 @@ input:user-valid {
   .welcome-back-btn {
 	font-size:	var(--font-sm);
   }
-  .nexa-splash-name {
-	font-size:	var(--font-2xl);
-  }
-  .nexa-splash-tag {
-	font-size:	var(--font-2xs);
-  }
+  /* The splash sizes its own wordmark/tagline in the inline first-paint block
+     and in its own responsive rules. Re-sizing them from clamp() tokens here
+     made the splash visibly reflow the moment this file landed — the tagline
+     jumped 11px -> 10.245px and the wordmark 27px -> 27.8px mid-boot. The
+     splash is not a content surface; leave its type alone. */
 }
 
 /* ── 11. NAV ACTIVE UNDERGLOW (subtle brand bug; dark-friendly).) ── */
@@ -16750,4 +16748,86 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .moments-ring, .moments-action-btn, .moments-feed-more { transition: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   TEXT STORY BACKGROUNDS (WhatsApp model)
+   The colour fills the whole 9:16 canvas and the words sit centred on top, so
+   the composer frame and the viewer slide share these rules — what you see in
+   the editor is what gets posted.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Swatch row. Only shown in the Text tab (JS toggles #storyBgRow). */
+.story-bg-row {
+  display: flex;
+  align-items: center;
+  padding: 2px 0 10px;
+}
+.story-bg-swatches {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  width: 100%;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.story-bg-swatches::-webkit-scrollbar { display: none; }
+
+.story-bg-swatch {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.22);
+  cursor: pointer;
+  padding: 0;
+  touch-action: manipulation;
+  transition: transform .14s ease, border-color .14s ease;
+}
+.story-bg-swatch:active { transform: scale(.9); }
+.story-bg-swatch.active {
+  border-color: var(--primary, #166fe5);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 2px rgba(22,111,229,.28);
+}
+
+/* The live preview text sitting on the coloured canvas. */
+.story-text-live {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: break-word;
+  color: #fff;
+  z-index: 3;
+  pointer-events: none;
+}
+.story-text-live.ink-dark { color: #0d1830; }
+.story-text-live-hint {
+  font-size: 15px;
+  font-weight: 600;
+  opacity: .62;
+}
+
+/* The frame itself becomes the canvas for a text story (no letterbox showing). */
+.status-story-frame.is-text-story { background: #166fe5; }
+
+/* Viewer slide. The base rule keeps the original blue gradient, so stories
+   posted before backgrounds existed look exactly as they always did. An inline
+   background from story.bg overrides it; ink-dark flips the text for the light
+   presets (sand/lime/sky/blush/paper) which would be unreadable in white. */
+.story-text-slide.ink-dark {
+  color: #0d1830;
+  text-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-bg-swatch { transition: none; }
 }

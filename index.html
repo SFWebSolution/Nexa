@@ -2,6 +2,29 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <!-- Returning-user handoff, FIRST in <head> on purpose. It used to run after
+       three render-blocking Firebase CDN scripts, so on mobile data the white
+       landing page painted and sat there for seconds before the redirect — the
+       white flash on every app open. manifest start_url is "/", so this page is
+       the real entry point. Painting the destination colour here also means the
+       handoff is seamless instead of white-then-dark. -->
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('nexa_signed_in') !== '1') return;
+        var bg = '#eef3fb';
+        try {
+          var p = JSON.parse(localStorage.getItem('nexaPrefs') || '{}');
+          bg = (p && p.theme === 'nexa') ? '#06080d' : '#eef3fb';
+        } catch (e) {}
+        var de = document.documentElement;
+        de.style.background = bg;
+        var mc = document.querySelector('meta[name="theme-color"]');
+        if (mc) mc.setAttribute('content', bg);
+        window.location.replace('dashboard.html');
+      } catch (e) {}
+    })();
+  </script>
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https: wss:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -66,11 +89,6 @@
     // straight to the dashboard BEFORE the landing page renders. This is a
     // fast-path only — the dashboard's own onAuthStateChanged is the real
     // auth gate and will redirect to login.html if the session expired.
-    try {
-      if (localStorage.getItem('nexa_signed_in') === '1') {
-        window.location.replace('dashboard.html');
-      }
-    } catch (e) {}
 
     // Referral persistence: stash ?ref=<username> in localStorage so the
     // inviter still gets credit even if the visitor browses around before
