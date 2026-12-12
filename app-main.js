@@ -125,15 +125,28 @@ function renderStoryBgSwatches() {
    gets posted. Runs on every keystroke and on every background change. */
 function renderStoryTextPreview() {
   const frame = document.getElementById('statusStoryFrame');
+  const stage = document.getElementById('statusPreviewWrapHost');
   const host = document.getElementById('statusPreview');
   const ta = document.getElementById('statusTextInput');
   if (!frame || !host) return;
   const show = storyBgActive();
+
+  // The colour fills the WHOLE canvas, not a letterboxed card, so the class
+  // goes on the stage as well as the frame and the frame is stretched to the
+  // stage below.
   frame.classList.toggle('is-text-story', show);
+  if (stage) stage.classList.toggle('is-text-story', show);
+
+  // The "tap a tab to add a photo" placeholder must not sit on top of the
+  // colour, or the preview looks like an empty box with the words buried.
+  const empty = document.getElementById('statusEmptyState');
+  if (empty) empty.style.display = show ? 'none' : '';
+
   if (!show) {
     frame.style.background = '';
     const existing = host.querySelector('.story-text-live');
     if (existing) existing.remove();
+    if (typeof sizeStoryFrame === 'function') sizeStoryFrame();
     return;
   }
   const p = storyBgPreset(statusBgId);
@@ -147,6 +160,7 @@ function renderStoryTextPreview() {
   live.className = 'story-text-live ink-' + p.ink;
   live.innerHTML = linkify((ta && ta.value) || '') ||
     '<span class="story-text-live-hint">Type your text…</span>';
+  if (typeof sizeStoryFrame === 'function') sizeStoryFrame();
 }
 
 // Show/hide the swatch row for the current tab.
@@ -12999,6 +13013,13 @@ function sizeStoryFrame() {
   if (!stage || !frame) return;
   const w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
+  // A text story is a coloured canvas, not a photo: it fills the whole stage
+  // edge to edge (WhatsApp model) instead of being letterboxed into 9:16.
+  if (storyBgActive()) {
+    frame.style.width = w + "px";
+    frame.style.height = h + "px";
+    return;
+  }
   const availH = Math.max(120, h - 24);
   const availW = Math.max(90, w - 24);
   const byH = { w: availH * 9 / 16, h: availH };

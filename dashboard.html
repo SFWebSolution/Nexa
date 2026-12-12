@@ -114,6 +114,11 @@
       position: relative; z-index: 1;
       display: flex; flex-direction: column; align-items: center; gap: 20px;
       text-align: center;
+      /* Fixed width: the column is otherwise sized by its widest child, and
+         the tagline is narrower in Plus Jakarta Sans than in the fallback, so
+         the whole composition re-centred ~12px sideways when the webfont
+         landed. Pinning the width keeps every child where it started. */
+      width: min(320px, 88vw);
       animation: nexaSplashFadeIn .5s ease both;
       transition: opacity .3s ease;
     }
@@ -180,7 +185,10 @@
       transform: rotate(12deg);
       animation: nexaSplashSweep 3.2s ease-in-out infinite;
     }
-    .nexa-splash-name { font-size: 31px; font-weight: 800; letter-spacing: .5px; }
+    /* line-height is pinned: `normal` resolves differently in the fallback
+       stack than in Plus Jakarta Sans, so the wordmark grew 31px -> 34px tall
+       when the webfont landed and nudged everything below it. */
+    .nexa-splash-name { font-size: 31px; font-weight: 800; letter-spacing: .5px; line-height: 1.1; }
     @supports ((-webkit-background-clip: text) or (background-clip: text)) {
       .nexa-splash-name {
         background-image: linear-gradient(100deg,
@@ -195,6 +203,7 @@
     .nexa-splash-tag {
       font-size: 12.5px; font-weight: 600; letter-spacing: 3.4px;
       text-transform: uppercase; color: var(--sp-mid);
+      line-height: 1.1;
     }
     .nexa-splash-eq {
       display: flex; align-items: flex-end; justify-content: center;
@@ -221,9 +230,14 @@
        that half-finished transform is the jolt felt on app open. */
     .nexa-splash.nexa-done { opacity: 0; visibility: hidden; pointer-events: none; }
     .nexa-splash.nexa-done .nexa-splash-inner { opacity: 0; }
+    /* Fade ONLY — no translateY. The splash is the very first thing a user
+       sees, so a slide here reads as the whole app jumping right after it
+       appeared (the "shaking on open" complaint). It also made the geometry
+       depend on WHEN the animation started, which is not until the stylesheet
+       is parsed, so the composition slid after it was already on screen. */
     @keyframes nexaSplashFadeIn {
-      from { opacity: 0; transform: translateY(8px); }
-      to { opacity: 1; transform: none; }
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
     @keyframes nexaSplashDriftA {
       0%, 100% { transform: translate3d(0,0,0) scale(1); }
@@ -275,8 +289,8 @@
       .nexa-splash-ring--inner { inset: 23px; }
       .nexa-splash-sat--2 { inset: 23px; }
       .nexa-splash-logo { width: 72px; height: 72px; border-radius: 22px; font-size: 39px; }
-      .nexa-splash-name { font-size: 27px; }
-      .nexa-splash-tag { font-size: 11px; letter-spacing: 2.8px; }
+      .nexa-splash-name { font-size: 27px; line-height: 1.1; }
+      .nexa-splash-tag { font-size: 11px; letter-spacing: 2.8px; line-height: 1.1; }
     }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">

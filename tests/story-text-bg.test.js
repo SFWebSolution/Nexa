@@ -284,7 +284,17 @@ function makeSandbox(opts) {
   ok('live preview fills the frame', /\.story-text-live\s*\{[^}]*inset:\s*0/s.test(flat));
   ok('swatch row scrolls horizontally', /\.story-bg-swatches\s*\{[^}]*overflow-x:\s*auto/s.test(flat));
   ok('swatch row hides its scrollbar', /\.story-bg-swatches::-webkit-scrollbar\s*\{[^}]*display:\s*none/s.test(flat));
-  ok('text-story frame gets a canvas colour', /\.status-story-frame\.is-text-story\s*\{/.test(flat));
+  // The colour must fill the WHOLE canvas: the stage and the frame both take
+  // the is-text-story class, the 9:16 letterbox is dropped and the frame is
+  // stretched to the stage. Pinning just `.status-story-frame.is-text-story`
+  // let the colour render as a small card floating in black bars.
+  ok('text-story colours the stage AND the frame',
+    /#statusModalBox\s+\.status-preview-wrap\.is-text-story/.test(flat) &&
+    /\.status-preview-wrap\.is-text-story\s+\.status-story-frame/.test(flat));
+  ok('text-story canvas drops the card chrome (radius/shadow/margin)',
+    /#statusModalBox\s+\.status-preview-wrap\.is-text-story[^{]*\{[^}]*border-radius:\s*0/.test(flat));
+  ok('text-story frame is stretched to the stage (no 9:16 letterbox)',
+    /storyBgActive\(\)\)\s*\{\s*frame\.style\.width\s*=\s*w\s*\+\s*"px"/s.test(src));
   ok('swatch transitions respect reduced motion',
     /prefers-reduced-motion[^}]*\.story-bg-swatch\s*\{\s*transition:\s*none/s.test(flat));
   ok('no backdrop-filter added (Android jank rule)',

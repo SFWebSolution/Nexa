@@ -2220,14 +2220,19 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28px;
+  /* Same clamp + weight as the composer's .story-text-live, so the words are
+     the same size in the editor and in the posted story. */
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: clamp(22px, 7.4vw, 40px);
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: white;
   text-align: center;
-  padding: 40px;
+  padding: 26px 24px;
   background: linear-gradient(135deg, var(--primary), var(--primary-lt));
   word-break: break-word;
-  line-height: 1.4;
+  white-space: pre-wrap;
+  line-height: 1.3;
 }
 
 .music-badge {
@@ -8649,8 +8654,13 @@ a:focus-visible, [tabindex]:focus-visible {
   align-items: center;
   gap: 20px;
   text-align: center;
-  animation: nexaSplashFadeIn 0.5s ease both;
-  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease;
+  /* NO `animation` here. The intro fade-in is declared in the inline
+     first-paint block in dashboard.html and is already running by the time
+     this file parses. Re-declaring the animation made Chromium RESTART it the
+     moment this sheet landed (~430ms into boot), so the whole composition
+     slid 8px again mid-splash — the "shaking on open" bug. Same reason there
+     is no transform transition: the exit is an opacity cross-fade now. */
+  transition: opacity 0.5s ease;
 }
 
 /* ── The orb: rings, satellites, core ────────────────────────────────────── */
@@ -8771,6 +8781,10 @@ a:focus-visible, [tabindex]:focus-visible {
   font-size: 31px;
   font-weight: 800;
   letter-spacing: 0.5px;
+  /* Pinned: `normal` resolves differently in the fallback stack than in Plus
+     Jakarta Sans, so the wordmark grew 31px -> 34px tall when the webfont
+     landed. A fixed ratio makes the box identical before and after. */
+  line-height: 1.1;
 }
 /* A light rolls through the letters. Guarded: without background-clip:text the
    wordmark keeps solid, readable text rather than vanishing. */
@@ -8792,6 +8806,7 @@ a:focus-visible, [tabindex]:focus-visible {
   letter-spacing: 3.4px;
   text-transform: uppercase;
   color: var(--sp-mid);
+  line-height: 1.1;
 }
 
 /* ── Equaliser: the "rolling" wait indicator ─────────────────────────────── */
@@ -8828,10 +8843,6 @@ a:focus-visible, [tabindex]:focus-visible {
 }
 
 /* ── Keyframes ───────────────────────────────────────────────────────────── */
-@keyframes nexaSplashFadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
 @keyframes nexaSplashDriftA {
   0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
   50% { transform: translate3d(6vmax, 4vmax, 0) scale(1.12); }
@@ -13872,6 +13883,22 @@ html, body, .app, .sidebar, .chat-header, .input-area, .messages, .bubble, .user
   padding: 0;
   gap: 0;
   overflow: hidden;
+  /* A full-screen surface must NOT scale in. It inherited `scaleIn` from
+     .status-modal, whose --spring overshoots to 1.4x — scaling something the
+     size of the viewport drives it past every edge and snaps back, which is
+     the jolt you feel when the composer opens. WhatsApp slides the sheet up,
+     so translate instead, with a plain ease-out and no overshoot. */
+  animation: statusComposerIn 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes statusComposerIn {
+  from { transform: translate3d(0, 4%, 0); opacity: 0; }
+  to   { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #statusModalBox { animation: none; }
 }
 
 /* Stage: fills the space between the floating header and the bottom sheet. */
@@ -16799,12 +16826,15 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 32px;
+  padding: 26px 24px;
   text-align: center;
-  font-size: 26px;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: clamp(22px, 7.4vw, 40px);
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   word-break: break-word;
+  white-space: pre-wrap;
   color: #fff;
   z-index: 3;
   pointer-events: none;
@@ -16814,10 +16844,23 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   font-size: 15px;
   font-weight: 600;
   opacity: .62;
+  letter-spacing: 0;
 }
 
-/* The frame itself becomes the canvas for a text story (no letterbox showing). */
-.status-story-frame.is-text-story { background: #166fe5; }
+/* TEXT STORY CANVAS. WhatsApp model: the colour IS the canvas. The stage and
+   the frame both go edge-to-edge and the 9:16 letterbox is dropped, so the
+   whole preview area is the colour the user picked — not a small card floating
+   in black bars. */
+#statusModalBox .status-preview-wrap.is-text-story,
+#statusModalBox .status-preview-wrap.is-text-story .status-story-frame {
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+  overflow: hidden;
+}
+#statusModalBox .status-preview-wrap.is-text-story .status-preview {
+  background: transparent;
+}
 
 /* Viewer slide. The base rule keeps the original blue gradient, so stories
    posted before backgrounds existed look exactly as they always did. An inline

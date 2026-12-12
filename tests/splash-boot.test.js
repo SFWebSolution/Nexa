@@ -191,6 +191,44 @@ console.log("\n5) the orb loader is present and animated");
     })());
   ok("the splash font is declared inline (no reflow when dashboard.css lands)",
     /<style>[\s\S]{0,4000}?html, body \{[\s\S]{0,300}?font-family: 'Plus Jakarta Sans'/.test(HTML));
+
+  // ── "the splash shakes when the app opens" ───────────────────────────────
+  // Three separate causes, all measured in a real browser, all locked here.
+
+  // (a) The intro fade-in carried translateY(8px). It does not START until the
+  // stylesheet is parsed, which is AFTER the splash is already on screen, so
+  // the whole composition slid 8px while the user was looking at it. A splash
+  // must never translate — fade only.
+  ok("the intro fade-in does not translate the composition",
+    !/@keyframes nexaSplashFadeIn \{[^}]*translateY/.test(HTML) &&
+    !/@keyframes nexaSplashFadeIn \{[^}]*translateY/.test(CSS));
+
+  // (b) dashboard.css used to RE-declare `animation: nexaSplashFadeIn` on
+  // .nexa-splash-inner. Because the inline block already started it, the
+  // re-declaration RESTARTED the animation mid-boot (measured: currentTime
+  // jumped back to ~166ms at t=515ms), replaying the slide. The animation
+  // must be declared in exactly one place — the inline first-paint block.
+  ok("the intro animation is declared only in the inline block",
+    /animation:\s*nexaSplashFadeIn/.test(HTML) &&
+    !/animation:\s*nexaSplashFadeIn/.test(CSS));
+  ok("dashboard.css adds no transform transition to the splash inner",
+    !/\.nexa-splash-inner\s*\{[^}]*transition:[^}]*transform/.test(CSS));
+
+  // (c) The composition was sized by its widest child, so the Plus Jakarta
+  // Sans webfont swap re-centred it ~12px sideways (278px -> 253px). A fixed
+  // width makes the layout identical before and after the font lands.
+  ok("the splash column has a pinned width (font swap cannot re-centre it)",
+    /\.nexa-splash-inner\s*\{[^}]*width:\s*min\(320px,\s*88vw\)/s.test(HTML));
+
+  // (d) `line-height: normal` resolves differently in the fallback stack than
+  // in Plus Jakarta Sans, so the wordmark box grew 31px -> 34px tall on font
+  // load and nudged everything below it. Both axes are pinned.
+  ok("the wordmark has a pinned line-height",
+    /\.nexa-splash-name\s*\{[^}]*line-height:\s*1\.1/s.test(HTML) &&
+    /\.nexa-splash-name\s*\{[^}]*line-height:\s*1\.1/s.test(CSS));
+  ok("the tagline has a pinned line-height",
+    /\.nexa-splash-tag\s*\{[^}]*line-height:\s*1\.1/s.test(HTML) &&
+    /\.nexa-splash-tag\s*\{[^}]*line-height:\s*1\.1/s.test(CSS));
 }
 
 console.log("\n6) the boot does not block on non-critical work");
