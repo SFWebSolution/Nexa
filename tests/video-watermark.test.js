@@ -309,6 +309,30 @@ console.log("\n11) the encoder targets a file phones can actually open");
   ok("it cleans up the object URL", /URL\.revokeObjectURL\(objUrl\)/.test(render));
 }
 
+console.log("\n12) the paint loop survives a backgrounded tab");
+{
+  /* requestAnimationFrame STOPS firing when the tab is backgrounded (switching
+     apps mid-download). captureStream keeps recording regardless, so the clip
+     came out as one frozen frame with a moving badge. Measured: rAF throttled
+     to 20 frames produced a 173KB file instead of 1.37MB. A timer keeps
+     painting because timers only get rate-limited, not suspended. */
+  const render = fn("renderWatermarkedBlob") || "";
+  ok("the frame loop is a timer, not rAF", /ticker = setInterval\(paint/.test(render));
+  ok("it no longer calls requestAnimationFrame", !/requestAnimationFrame\s*\(/.test(render));
+  ok("the timer is cleared when the clip ends", /clearInterval\(ticker\)/.test(render));
+  ok("the timer is also cleared on the error path", /if \(ticker\) clearInterval\(ticker\)/.test(render));
+
+  /* If the timer is starved anyway (hidden tab on a throttled device), most of
+     the clip is unpainted - worse than no animation. Decline and let the caller
+     fall back to the static mark. */
+  ok("it counts the frames it actually painted", /painted\+\+/.test(render));
+  ok("a mostly-unpainted render is declined",
+    /painted < dur \* WM_FPS \* 0\.5\) return null/.test(render));
+  ok("the guard reads the real duration", /const dur = Number\(video\.duration\)/.test(render));
+  ok("an unknown duration does not trip the guard",
+    /isFinite\(dur\) && dur > 0 &&/.test(render));
+}
+
 console.log("");
 if (fail) { console.log("\u2717 FAILED \u2014 " + pass + " passed, " + fail + " failed"); process.exit(1); }
 console.log("\u2713 PASSED \u2014 " + pass + " passed, 0 failed");

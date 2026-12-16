@@ -453,7 +453,7 @@
     const mime = wmMime();
     if (!mime) return null;
 
-    let video = null, objUrl = null, rec = null, raf = 0;
+    let video = null, objUrl = null, rec = null, ticker = 0;
     try {
       const res = await fetch(srcUrl, { mode: 'cors', credentials: 'omit' });
       if (!res.ok) return null;
@@ -502,17 +502,24 @@
       const handle = nexaHandleOf(v);
       const started = performance.now();
       let running = true;
+      let painted = 0;
       const paint = () => {
         if (!running) return;
         try {
           ctx.drawImage(video, 0, 0, W, H);
           drawWmFrame(ctx, W, H, handle, performance.now() - started);
+          painted++;
         } catch (e) {}
-        raf = requestAnimationFrame(paint);
       };
 
       await video.play();
       paint();
+      /* A timer, NOT requestAnimationFrame: rAF stops firing while the tab
+         is backgrounded (switching apps mid-download), and captureStream
+         then records the one frozen frame for the rest of the clip. Measured
+         with rAF throttled to 20 frames: the render "succeeded" with a
+         173KB file instead of 1.37MB - a still image with a moving badge. */
+      ticker = setInterval(paint, Math.round(1000 / WM_FPS));
 
       await new Promise(resolve => {
         const done = () => resolve();
@@ -526,7 +533,14 @@
       });
 
       running = false;
-      if (raf) cancelAnimationFrame(raf);
+      if (ticker) { clearInterval(ticker); ticker = 0; }
+
+      /* A starved timer (hidden tab, throttled device) leaves most of the
+         clip unpainted, which is worse than no animation at all - fall back
+         to the server-side still mark rather than save a frozen video. */
+      const dur = Number(video.duration);
+      if (isFinite(dur) && dur > 0 && painted < dur * WM_FPS * 0.5) return null;
+
       if (typeof onProgress === 'function') onProgress(1);
       rec.stop();
       await stopped;
@@ -537,6 +551,7 @@
     } catch (e) {
       return null;
     } finally {
+      try { if (ticker) clearInterval(ticker); } catch (e) {}
       try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
       try { if (video) { video.pause(); video.removeAttribute('src'); video.load(); } } catch (e) {}
       try { if (objUrl) URL.revokeObjectURL(objUrl); } catch (e) {}
