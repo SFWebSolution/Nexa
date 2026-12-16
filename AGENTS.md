@@ -4116,13 +4116,27 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `html.nexa-native` and under `prefers-reduced-motion`.
 
 ## Video watermark + runtime badge (do NOT regress)
-- **The burned-in download watermark is TRANSPARENT — no `b_rgb`.** `watermarkedVideoUrl()`
-  (`nexa-videos.js`) used `l_text:…,co_rgb:FFFFFF,b_rgb:7C5CFF`, and `b_rgb` paints a
-  SOLID rectangle behind the words. Decoded from a real Cloudinary render: **18,455 flat
-  violet pixels**, which is the "just text with a background colour, blocking the video"
-  complaint. It is now the SAME text emitted twice — `co_rgb:00000060` (60% black) at
-  `x_47,y_47` under `co_rgb:FFFFFF` at `x_44,y_44` — a drop shadow built from two layers.
-  Same frame, same counter: **0 violet pixels**. Do NOT put `b_rgb` back on that layer.
+- **The burned-in download watermark is TRANSPARENT — no `b_rgb` — and it sits in the
+  TOP-LEFT (`g_north_west,x_44,y_44`), the same corner as the on-screen badge.**
+  `watermarkedVideoUrl()` (`nexa-videos.js`) used `l_text:…,co_rgb:FFFFFF,b_rgb:7C5CFF`,
+  and `b_rgb` paints a SOLID rectangle behind the words. Decoded from a real Cloudinary
+  render: **18,455 flat violet pixels**, which is the "just text with a background
+  colour, blocking the video" complaint. It is now the SAME text emitted twice —
+  `co_rgb:00000060` (60% black) at `x_47,y_47` under `co_rgb:FFFFFF` at `x_44,y_44` — a
+  drop shadow built from two layers. Same frame, same counter: **0 violet pixels**.
+  Do NOT put `b_rgb` back on that layer.
+- **The download mark must match the ON-SCREEN corner.** It used `g_south_east`
+  (bottom-right) while the on-screen `.nv-watermark` badge is top-left, so a saved clip
+  looked like a different watermark from the clip being watched. `x44/y44` ≈ 4.6% of a
+  720p frame. `tests/video-download.test.js` + `tests/video-watermark.test.js` assert
+  `g_north_west` and explicitly REJECT `g_south_east` — update both if this ever moves.
+- **A moving/marquee mark is NOT possible with the current setup.** Cloudinary text
+  layers are static; the only motion primitive is `l_video:` (overlay a VIDEO layer),
+  which **400s** without a pre-rendered transparent asset already uploaded to the
+  account. `e_zoompan` also 400s. TikTok-style motion (and the gradient "N" DISC badge,
+  since `r_40`/`r_max` do NOT round a text layer's background — corners stay hard) would
+  need a generated asset uploaded to Cloudinary and referenced by public id. Don't
+  promise a marquee as a code-only change.
 - **Two layers are fine HERE; they must be the same string at the same size.** The old
   "two layers cannot be aligned" rule existed because a big `N` and a separate handle
   used different font sizes and baselined differently. Two same-size copies of one
