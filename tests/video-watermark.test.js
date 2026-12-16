@@ -76,7 +76,11 @@ console.log("\n2) the burned-in transform uses valid Cloudinary syntax");
   ok("the text layer does not carry an opacity arg",
     !/l_text:[^/]*,o_\d/.test(out), out);
 
-  ok("the layer is positioned south-east", /fl_layer_apply,g_south_east/.test(out));
+  /* Top-left, matching where the on-screen badge sits. A bottom-right mark made
+     a download look like a different watermark from the clip being watched. */
+  ok("the layer is positioned top-left, like the on-screen badge",
+    /fl_layer_apply,g_north_west/.test(out), out);
+  ok("it is not bottom-right any more", !/g_south_east/.test(out), out);
   ok("the transform sits before the version segment",
     out.indexOf("/video/upload/q_auto:best/") !== -1 &&
     out.indexOf("/video/upload/q_auto:best/") < out.indexOf("/v1234/"), out);

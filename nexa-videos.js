@@ -222,38 +222,48 @@
     if (src.indexOf('/video/upload/') === -1) return null;
     if (src.indexOf('l_text:') !== -1) return src; // already marked
 
-    /* Transparent text, not a filled chip.
+    /* Transparent text, top-left, matching what plays on screen.
 
-       This used to render as one l_text layer with `b_rgb:7C5CFF` — a solid
-       violet rectangle behind the words. On a downloaded clip that reads as a
-       coloured sticker pasted over the footage, and it is the single biggest
-       thing the mark hides: measured against a real frame it painted 34% of
-       the bottom-right region, versus 12% for shadowed text.
+       Two separate things were wrong with the old burned-in mark.
 
-       The mark is now the SAME text drawn twice: a 60%-alpha black copy offset
-       by 3px underneath, then the white copy on top. That is a drop shadow
-       built from two layers, so the words stay readable over bright or busy
-       footage without any plate covering the picture — the same reason
-       TikTok's download mark is transparent.
+       1. It was a filled chip. One l_text layer with `b_rgb:7C5CFF` paints a
+          SOLID rectangle behind the words - decoded a real render and counted
+          18,455 flat violet pixels. It read as a sticker pasted over the
+          footage. It is now the same text drawn twice (a 60%-alpha black copy
+          offset 3px under the white copy), i.e. a drop shadow, so the words
+          stay readable over bright footage with no plate at all.
+
+       2. It was bottom-right. On screen the mark is a badge in the TOP-LEFT
+          corner, so a download looked like a different watermark from the
+          thing the viewer was watching. It now sits top-left too, at x44/y44
+          which is ~4.6% of a 720p frame in from each edge - the same corner,
+          just inset enough to clear the platform's own chrome when a clip is
+          reposted.
+
+       A moving marquee like TikTok's is not possible here: Cloudinary's text
+       overlays are static, and the only motion primitive (l_video:, an overlay
+       VIDEO layer) 400s without a pre-rendered transparent asset uploaded to
+       the account. Same for e_zoompan. So the mark is static by necessity, not
+       by choice.
 
        Component order is not cosmetic: text and its styling must live INSIDE
        the l_text component as comma-separated arguments
          l_text:<font>_<size>_<style>:<text>,co_rgb:<hex>
        Writing co_rgb as a separate path segment returns HTTP 200 with the
-       text silently missing — the exact "the download has no watermark" bug.
+       text silently missing - the exact "the download has no watermark" bug.
        Verified by decoding real frames: broken form = 0 white px in the
        corner, this form = ~6.7k.
 
-       `o_` is avoided — adding it made the glyph vanish (measured the same
+       `o_` is avoided - adding it made the glyph vanish (measured the same
        way). Both layers use the same size and origin, so they align by
        construction; only the offset differs. */
     const handle = nexaHandleOf(v);
     const label = handle ? ('Nexa · @' + handle) : 'Nexa';
     const text = cldTextEncode(label);
     const shadow = 'l_text:Arial_52_bold:' + text + ',co_rgb:00000060' +
-                   '/fl_layer_apply,g_south_east,x_47,y_47';
+                   '/fl_layer_apply,g_north_west,x_47,y_47';
     const face = 'l_text:Arial_52_bold:' + text + ',co_rgb:FFFFFF' +
-                 '/fl_layer_apply,g_south_east,x_44,y_44';
+                 '/fl_layer_apply,g_north_west,x_44,y_44';
     return src.replace('/video/upload/',
       '/video/upload/q_auto:best/' + shadow + '/' + face + '/');
   }

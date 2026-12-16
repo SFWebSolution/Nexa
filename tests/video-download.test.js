@@ -59,7 +59,7 @@ t("a Cloudinary video URL gets the text layer", () => {
   ok(out && out.indexOf("l_text:") !== -1, "text layer must be present");
   ok(out.indexOf("/video/upload/q_auto:best/") !== -1, "quality must be pinned");
   ok(out.indexOf("fl_layer_apply") !== -1, "overlay must be applied");
-  ok(out.indexOf("g_south_east") !== -1, "must sit bottom-right");
+  ok(out.indexOf("g_north_west") !== -1, "must sit top-left, like the on-screen badge");
   ok(out.indexOf("clip.mp4") !== -1, "must keep the asset path");
 });
 
