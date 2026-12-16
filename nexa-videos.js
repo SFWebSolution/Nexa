@@ -1100,8 +1100,21 @@
     try {
       const v = findVideo(id);
       const target = v && v.uid;
-      if (!target || target === myUid() || !window.sendPushNotification) return;
-      window.sendPushNotification(myName(), what, target, Object.assign({ isVideo: true, chatUid: myUid(), videoId: id }, flags || {}));
+      if (!target || target === myUid()) return;
+      // nexaNotifyEvent pushes AND files the activity-feed row. Going through it
+      // is what makes a like/comment/reply show up in Notification History and
+      // deep-link back to this video when tapped.
+      if (typeof window.nexaNotifyEvent === 'function') {
+        window.nexaNotifyEvent(
+          myName(), what, { type: 'video', id: String(id) },
+          Object.assign({ isVideo: true, chatUid: myUid(), videoId: id }, flags || {}),
+          target
+        );
+        return;
+      }
+      if (window.sendPushNotification) {
+        window.sendPushNotification(myName(), what, target, Object.assign({ isVideo: true, chatUid: myUid(), videoId: id }, flags || {}));
+      }
     } catch (e) { /* non-fatal */ }
   }
 
@@ -1505,8 +1518,14 @@
       // comment). Best-effort; the sender-side push costs no Firestore writes.
       const v = findVideo(id);
       const target = (reply && reply.uid) ? reply.uid : (v && v.uid);
-      if (target && target !== myUid() && window.sendPushNotification) {
-        window.sendPushNotification(myName(), (reply ? 'replied to your comment' : 'commented on your video'), target, { isVideo: true, isVideoComment: true, chatUid: myUid(), videoId: id });
+      if (target && target !== myUid()) {
+        const what = reply ? 'replied to your comment' : 'commented on your video';
+        const flags = { isVideo: true, isVideoComment: true, chatUid: myUid(), videoId: id };
+        if (typeof window.nexaNotifyEvent === 'function') {
+          window.nexaNotifyEvent(myName(), what, { type: 'video', id: String(id) }, flags, target);
+        } else if (window.sendPushNotification) {
+          window.sendPushNotification(myName(), what, target, flags);
+        }
       }
     }).catch(err => { toast('Could not post comment', 'error'); console.warn(err); });
   }

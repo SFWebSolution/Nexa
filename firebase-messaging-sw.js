@@ -89,6 +89,13 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, options)
   );
 
+  // A push that lands while the app is closed used to exist ONLY as an OS
+  // notification — it never reached the in-app Notification History, so
+  // activity that happened overnight was simply absent from the feed. Park a
+  // compact copy here; the page drains it on next boot (nexa-notif-flush).
+  // IndexedDB, not Cache: this is per-event data, not a response body.
+  event.waitUntil(nexaLogPush(data, title, body));
+
   // Auto-dismiss after 10 seconds so the user doesn't have to clear it
   // manually (WhatsApp-style). Calls keep requireInteraction and are NOT
   // auto-dismissed (they need a deliberate answer/decline).
@@ -103,6 +110,117 @@ self.addEventListener("push", (event) => {
 
 // NOTE: onBackgroundMessage is intentionally NOT registered. It wraps the same
 // push event as the handler above and would create duplicate notifications.
+
+// ─── Push log (drained by the page on next boot) ───
+// Small IndexedDB queue of pushes that arrived while no page was open. The app
+// reads it via nexa-notif-flush, files the rows into Notification History, then
+// clears them. Capped so a long-offline device cannot grow it without bound.
+const NEXA_PUSH_DB = "nexa-pushlog";
+const NEXA_PUSH_STORE = "pushes";
+const NEXA_PUSH_MAX = 200;
+
+function nexaOpenPushDb() {
+  return new Promise((resolve, reject) => {
+    if (!self.indexedDB) return reject(new Error("no indexedDB"));
+    const req = indexedDB.open(NEXA_PUSH_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(NEXA_PUSH_STORE)) {
+        db.createObjectStore(NEXA_PUSH_STORE, { keyPath: "id", autoIncrement: true });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function nexaLogPush(data, title, body) {
+  try {
+    // Calls are not history: they are transient by nature and the app rings
+    // for them live. Nothing to remember.
+    const isCall = title.includes("Call") || data.isCall === "true";
+    if (isCall) return;
+
+    const db = await nexaOpenPushDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(NEXA_PUSH_STORE, "readwrite");
+      const store = tx.objectStore(NEXA_PUSH_STORE);
+      store.add({
+        title: String(title || "").slice(0, 120),
+        body: String(body || "").slice(0, 240),
+        data: data || {},
+        at: Number(data.timestamp) || Date.now()
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    // Trim to the newest NEXA_PUSH_MAX rows.
+    await new Promise((resolve) => {
+      const tx = db.transaction(NEXA_PUSH_STORE, "readwrite");
+      const store = tx.objectStore(NEXA_PUSH_STORE);
+      const countReq = store.count();
+      countReq.onsuccess = () => {
+        const excess = countReq.result - NEXA_PUSH_MAX;
+        if (excess <= 0) return resolve();
+        let removed = 0;
+        const cur = store.openCursor();
+        cur.onsuccess = () => {
+          const c = cur.result;
+          if (!c || removed >= excess) return resolve();
+          c.delete();
+          removed++;
+          c.continue();
+        };
+        cur.onerror = () => resolve();
+      };
+      countReq.onerror = () => resolve();
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+  } catch (e) {
+    /* the OS notification already landed; losing a log row is acceptable */
+  }
+}
+
+// The page asks for everything logged while it was closed, then asks us to clear.
+async function nexaReadPushes() {
+  const db = await nexaOpenPushDb();
+  const rows = await new Promise((resolve, reject) => {
+    const tx = db.transaction(NEXA_PUSH_STORE, "readonly");
+    const req = tx.objectStore(NEXA_PUSH_STORE).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+  db.close();
+  return rows;
+}
+
+async function nexaClearPushes() {
+  const db = await nexaOpenPushDb();
+  await new Promise((resolve) => {
+    const tx = db.transaction(NEXA_PUSH_STORE, "readwrite");
+    tx.objectStore(NEXA_PUSH_STORE).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+  db.close();
+}
+
+self.addEventListener("message", (event) => {
+  const msg = event.data || {};
+  if (msg.type !== "nexa-notif-flush") return;
+  const port = event.ports && event.ports[0];
+  const reply = (payload) => { try { if (port) port.postMessage(payload); } catch (e) {} };
+
+  event.waitUntil(
+    nexaReadPushes()
+      .then((rows) => {
+        reply({ ok: true, rows: rows });
+        return nexaClearPushes();
+      })
+      .catch((e) => reply({ ok: false, error: String(e && e.message || e), rows: [] }))
+  );
+});
 
 // ─── Handle Notification Clicks ───
 self.addEventListener("notificationclick", (event) => {

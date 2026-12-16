@@ -17878,3 +17878,40 @@ body.nexa-wide-pane #tabPaneConnect.active,
 
 /* Below the wide breakpoint nothing changes: the phone/tablet flow keeps its
    single-column panes. */
+
+
+/* ── Activity feed filter chips (Notification History) ────────────────
+   The sheet used to be a flat list of everything. Chips let a user jump
+   straight to "what happened on my videos" without scrolling past chats. */
+.nh-filters {
+  display: flex;
+  gap: 8px;
+  padding: 4px 16px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.nh-filters::-webkit-scrollbar { display: none; }
+.nh-filter {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-dk);
+  background: var(--bg-3);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.nh-filter:hover { border-color: var(--primary-lt); color: var(--text-1); }
+.nh-filter.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}

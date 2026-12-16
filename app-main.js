@@ -882,6 +882,9 @@ auth.onAuthStateChanged(async (user) => {
     checkReturningUserWelcome();
     // One-time (per version) "new update available" prompt + menu dot.
     checkAppUpdate();
+    // Pull in notifications that arrived while the app was closed so the
+    // activity feed is complete, not just "since you last opened it".
+    flushPendingPushHistory();
   } else {
     // First-run profile setup: there's no dashboard to wait for, so reveal the
     // setup overlay at the current progress. We deliberately do NOT push the
@@ -1167,7 +1170,109 @@ function notifClickAction(data) {
   return '/dashboard.html';
 }
 
-function recordNotificationHistory({ icon, title, body, at, target }) {
+/* Which "kind" a history entry belongs to, for the filter chips. Derived from
+   the push flags first (a video-like title is just a name, which no title
+   heuristic can classify), then the target type. */
+function nhKindFor(icon, title, target) {
+  const t = target && target.type;
+  if (t === 'video') return 'video';
+  if (t === 'chat') return 'chat';
+  if (t === 'group') return 'group';
+  if (t === 'profile' || t === 'connect') return 'social';
+  const i = String(icon || '');
+  if (i === '\u2764\ufe0f' || i === '\ud83c\udfac' || i === '\ud83d\udd17') return 'video';
+  if (i === '\ud83d\udcac') return 'video';
+  if (i === '\ud83d\udcf8') return 'story';
+  if (i === '\ud83d\udc65') return 'group';
+  if (i === '\u2795' || i === '\ud83e\udd1d') return 'social';
+  return 'other';
+}
+
+/* Drain the pushes the service worker logged while this app was closed.
+
+   Without this, anything that happened overnight (a video like, a comment, a
+   reply) existed only as a dismissed OS notification and never appeared in the
+   feed. The SW parks each push in IndexedDB; we file the rows here on boot and
+   let the SW clear them. Best-effort — a browser without a SW just no-ops. */
+async function flushPendingPushHistory() {
+  try {
+    if (!('serviceWorker' in navigator) || !currentUser) return 0;
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg || !reg.active) return 0;
+
+    const rows = await new Promise((resolve) => {
+      const ch = new MessageChannel();
+      const timer = setTimeout(() => resolve([]), 4000);
+      ch.port1.onmessage = (ev) => {
+        clearTimeout(timer);
+        const payload = ev.data || {};
+        resolve(Array.isArray(payload.rows) ? payload.rows : []);
+      };
+      try {
+        reg.active.postMessage({ type: 'nexa-notif-flush' }, [ch.port2]);
+      } catch (e) {
+        clearTimeout(timer);
+        resolve([]);
+      }
+    });
+
+    let filed = 0;
+    rows.forEach((row) => {
+      const data = row.data || {};
+      const target = notifTargetForData(data);
+      if (!target) return; // nothing to deep-link to; skip rather than dead-end
+      recordNotificationHistory({
+        icon: notifIconForData(row.title, data),
+        title: row.title,
+        body: row.body,
+        at: Number(row.at) || Date.now(),
+        target: target,
+        key: data.messageId || data.msgId ||
+             (String(row.title) + '|' + (target.type + ':' + (target.id || target.uid || '')))
+      });
+      filed++;
+    });
+    if (filed && window.updateNotificationHistoryBadge) window.updateNotificationHistoryBadge();
+    return filed;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/* Record one notification into the activity feed.
+
+   `key` is the dedupe identity: the SAME event delivered twice (e.g. the FCM
+   foreground push and the in-app listener both firing for one message) must
+   collapse to one row. It deliberately includes the target id, so two people
+   commenting "nice" on different videos stay two rows — the old title+body
+   comparison merged them. */
+/* One call for "this happened to me": pushes the OS notification AND files the
+   activity-feed row. Keeping them together is what stops the two drifting —
+   video likes used to push without ever reaching the feed because only the
+   push half was wired. */
+function nexaNotifyEvent(title, body, target, extraData, targetUid) {
+  const data = Object.assign({}, extraData || {});
+  try {
+    if (target && target.type) {
+      recordNotificationHistory({
+        icon: notifIconForData(title, data),
+        title: title,
+        body: body,
+        at: Date.now(),
+        target: target,
+        key: data.messageId || data.msgId ||
+             (String(title) + '|' + (target.type + ':' + (target.id || target.uid || '')))
+      });
+    }
+  } catch (e) { /* history is best-effort */ }
+  try {
+    if (typeof sendPushNotification === 'function') {
+      sendPushNotification(title, body, targetUid || null, data);
+    }
+  } catch (e) { /* push is best-effort */ }
+}
+
+function recordNotificationHistory({ icon, title, body, at, target, key }) {
   try {
     if (!currentUser) return;
     const store = _nhLoad();
@@ -1179,14 +1284,28 @@ function recordNotificationHistory({ icon, title, body, at, target }) {
       at: at || Date.now(),
       target: (target && target.type) ? target : null
     };
-    const last = store.items[0];
-    if (last && last.title === entry.title && last.body === entry.body) {
-      last.at = entry.at;
-      // Keep the newest target so a re-sent notification still deep-links.
-      if (entry.target) last.target = entry.target;
+    entry.kind = nhKindFor(entry.icon, entry.title, entry.target);
+    // Fallback key for legacy callers that pass no explicit one.
+    entry.key = String(key || (
+      entry.title + '|' + entry.body + '|' +
+      (entry.target ? (entry.target.type + ':' + (entry.target.id || entry.target.uid || '')) : '')
+    ));
+
+    const items = store.items || (store.items = []);
+    const existing = items.find((x) => x && x.key === entry.key);
+    if (existing) {
+      // Same event again: keep ONE row, but refresh it and float it to the top.
+      existing.at = entry.at;
+      existing.icon = entry.icon;
+      existing.title = entry.title;
+      existing.body = entry.body;
+      if (entry.target) existing.target = entry.target;
+      existing.kind = entry.kind;
+      const idx = items.indexOf(existing);
+      if (idx > 0) { items.splice(idx, 1); items.unshift(existing); }
     } else {
-      store.items.unshift(entry);
-      store.items = store.items.slice(0, NEXA_NOTIF_HISTORY_MAX);
+      items.unshift(entry);
+      store.items = items.slice(0, NEXA_NOTIF_HISTORY_MAX);
     }
     store.updatedAt = Date.now();
     _nhSave(store);
@@ -1206,28 +1325,41 @@ function nhEmptyStateHtml() {
     </div>`;
 }
 
-window.openNotificationHistory = function () {
-  const modal = document.getElementById('notifHistoryModal');
-  if (!modal) return;
-  modal.classList.add('active');
-  if (window.lucide) lucide.createIcons();
+/* Which chip is selected in the activity feed. */
+let notifHistoryFilter = 'all';
 
+window.setNotifHistoryFilter = function (kind) {
+  notifHistoryFilter = kind || 'all';
+  document.querySelectorAll('#nhFilters .nh-filter').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.nhFilter === notifHistoryFilter);
+  });
+  // Repaint ONLY the list. Re-running openNotificationHistory here would
+  // re-stamp lastViewedAt and mark unseen items as read just for switching tab.
+  renderNotificationHistoryList();
+};
+
+/* Paint the feed for the current filter. */
+function renderNotificationHistoryList() {
   const list = document.getElementById('notifHistoryList');
   if (!list) return;
-  if (!currentUser) return;
+  const items = (_nhLoad().items || []);
+  const filtered = notifHistoryFilter === 'all'
+    ? items
+    : items.filter((it) => (it.kind || nhKindFor(it.icon, it.title, it.target)) === notifHistoryFilter);
 
-  const store = _nhLoad();
-  const items = store.items || [];
-  if (!items.length) {
-    list.innerHTML = nhEmptyStateHtml();
-  } else {
-    list.innerHTML = items.map((it, i) => {
-      // A history entry is tappable when it knows where to go — tapping opens
-      // the exact content (video / chat / group / profile / connect).
-      const canGo = !!(it.target && it.target.type);
-      const eid = escapeHtml(String(it.id || ''));
-      return `
-      <div class="nh-item${canGo ? ' nh-item-tappable' : ''}"${canGo ? ` onclick="nexaOpenNotifItem('${eid}', ${i})"` : ''}>
+  if (!filtered.length) {
+    list.innerHTML = items.length
+      ? `<div style="text-align:center; padding:40px 20px; color:var(--text-3); font-size:13px;">Nothing here yet.</div>`
+      : nhEmptyStateHtml();
+    return;
+  }
+  list.innerHTML = filtered.map((it) => {
+    // A history entry is tappable when it knows where to go — tapping opens
+    // the exact content (video / chat / group / profile / connect).
+    const canGo = !!(it.target && it.target.type);
+    const eid = escapeHtml(String(it.id || ''));
+    return `
+      <div class="nh-item${canGo ? ' nh-item-tappable' : ''}"${canGo ? ` onclick="nexaOpenNotifItem('${eid}')"` : ''}>
         <div class="nh-item-icon">${escapeHtml(it.icon || '🔔')}</div>
         <div class="nh-item-main">
           <div class="nh-item-title">${escapeHtml(it.title || '')}</div>
@@ -1235,9 +1367,24 @@ window.openNotificationHistory = function () {
         </div>
         <div class="nh-item-time">${relTime(it.at)}</div>
       </div>`;
-    }).join('');
-  }
-  // Viewer has seen everything up to now — clear the unread badge.
+  }).join('');
+}
+
+window.openNotificationHistory = function () {
+  const modal = document.getElementById('notifHistoryModal');
+  if (!modal) return;
+  modal.classList.add('active');
+  if (window.lucide) lucide.createIcons();
+  if (!currentUser) return;
+
+  notifHistoryFilter = 'all';
+  document.querySelectorAll('#nhFilters .nh-filter').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.nhFilter === 'all');
+  });
+  renderNotificationHistoryList();
+
+  // Opening the sheet means the user has seen everything up to now.
+  const store = _nhLoad();
   store.lastViewedAt = Date.now();
   _nhSave(store);
   updateNotificationHistoryBadge();
@@ -1263,8 +1410,11 @@ window.clearNotificationHistory = function (btn) {
   btn.textContent = 'Cleared';
   setTimeout(() => { if (btn) btn.textContent = 'Clear'; }, 2000);
   _nhSave({ items: [], updatedAt: Date.now(), lastViewedAt: Date.now() });
-  const list = document.getElementById('notifHistoryList');
-  if (list) list.innerHTML = nhEmptyStateHtml();
+  notifHistoryFilter = 'all';
+  document.querySelectorAll('#nhFilters .nh-filter').forEach((b) => {
+    b.classList.toggle('active', b.dataset.nhFilter === 'all');
+  });
+  renderNotificationHistoryList();
   updateNotificationHistoryBadge();
 };
 
@@ -1323,8 +1473,11 @@ window.nexaOpenNotifTarget = function (t) {
 // the target), falling back to the render-time index for legacy entries.
 window.nexaOpenNotifItem = function (id, index) {
   const items = (_nhLoad().items || []);
+  // Prefer the stable id so a notification arriving while the sheet is open
+  // cannot shift the row underneath the user's finger. The index is only a
+  // fallback for entries written before ids were stable.
   let it = id ? items.find(x => x && x.id === id) : null;
-  if (!it) it = items[index];
+  if (!it && typeof index === 'number') it = items[index];
   if (it && it.target) window.nexaOpenNotifTarget(it.target);
 };
 
@@ -11869,8 +12022,12 @@ async function nexaToggleFollow(otherUid) {
       // Tell the person they gained a follower. Gated by the `connections`
       // notification category (social/connection events).
       try {
-        if (typeof sendPushNotification === 'function') {
-          sendPushNotification(nexaMyPushName(), 'started following you', otherUid, { isFollow: true, chatUid: myUid });
+        const flags = { isFollow: true, chatUid: myUid };
+        if (typeof nexaNotifyEvent === 'function') {
+          nexaNotifyEvent(nexaMyPushName(), 'started following you',
+            { type: 'profile', uid: String(myUid) }, flags, otherUid);
+        } else if (typeof sendPushNotification === 'function') {
+          sendPushNotification(nexaMyPushName(), 'started following you', otherUid, flags);
         }
       } catch (e) { /* non-fatal */ }
       if (typeof showNotifToast === 'function') showNotifToast('Following', 'success');

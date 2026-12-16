@@ -2224,6 +2224,14 @@
       <button class="nh-clear-btn" id="clearNotifHistoryBtn" onclick="clearNotificationHistory(this)">Clear</button>
       <button class="notif-close" onclick="closeNotificationHistory()"><i data-lucide="x" style="width:14px;height:14px;"></i></button>
     </div>
+    <div class="nh-filters" id="nhFilters">
+      <button class="nh-filter active" data-nh-filter="all" onclick="setNotifHistoryFilter('all')">All</button>
+      <button class="nh-filter" data-nh-filter="video" onclick="setNotifHistoryFilter('video')">🎬 Videos</button>
+      <button class="nh-filter" data-nh-filter="chat" onclick="setNotifHistoryFilter('chat')">💬 Chats</button>
+      <button class="nh-filter" data-nh-filter="group" onclick="setNotifHistoryFilter('group')">👥 Groups</button>
+      <button class="nh-filter" data-nh-filter="story" onclick="setNotifHistoryFilter('story')">📸 Stories</button>
+      <button class="nh-filter" data-nh-filter="social" onclick="setNotifHistoryFilter('social')">🤝 Social</button>
+    </div>
     <div class="nh-list-scroll" id="notifHistoryList">
       <div style="text-align:center; padding:40px 0; color:var(--text-3); font-size:13px;">Loading notifications…</div>
     </div>

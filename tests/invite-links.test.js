@@ -900,7 +900,10 @@ console.log("\n8) group/channel instant-open message cache");
   ok("unfollow moves both counts back",
     /await _nexaBumpFollowCounts\(otherUid, myUid, -1, -1\);/.test(app));
   ok("a new follow notifies the target",
-    /'started following you', otherUid, \{ isFollow: true, chatUid: myUid \}/.test(app));
+    /'started following you'/.test(app) &&
+    /isFollow: true, chatUid: myUid/.test(app) &&
+    /type: 'profile', uid: String\(myUid\)/.test(app) &&
+    /flags, otherUid\)/.test(app));
   ok("the follow category is gated by the connections toggle",
     /if \(isFollow && !notificationSettings\.connections\) return;/.test(app));
   ok("follow/like/share have distinct notification icons",
@@ -916,7 +919,7 @@ console.log("\n8) group/channel instant-open message cache");
   ok("commenting still notifies the author / parent",
     /'commented on your video'/.test(vids) && /isVideoComment: true/.test(vids));
   ok("an interaction never notifies yourself",
-    /if \(!target \|\| target === myUid\(\) \|\| !window\.sendPushNotification\) return;/.test(vids));
+    /if \(!target \|\| target === myUid\(\)\) return;/.test(vids));
   ok("Settings copy describes interactions, not 'someone posted'",
     /Likes, comments and shares on your videos/.test(dash) && /new followers/.test(dash));
 }
@@ -958,17 +961,16 @@ console.log("\n8) group/channel instant-open message cache");
     /isVideoComment \|\| data\.isVideoLike \|\| data\.isVideoShare/.test(app) &&
     /return id \? \{ type: 'video', id: String\(id\) \} : \{ type: 'moments' \}/.test(app));
   ok("a video interaction carries videoId so it can deep-link",
-    /videoId: id \}\)/.test(read("nexa-videos.js")) &&
-    /videoId: id \}/.test(read("nexa-videos.js")));
+    (read("nexa-videos.js").match(/videoId: id \}/g) || []).length >= 2);
   ok("FCM + in-app message records pass a target",
     /target: notifTargetForData\(data\)/.test(app) &&
     /target: \{ type: 'chat', uid: uid \}/.test(app));
   ok("history render marks tappable entries (keyed by stable id)",
-    /nh-item-tappable/.test(app) && /onclick="nexaOpenNotifItem\('\$\{eid\}', \$\{i\}\)"/.test(app));
+    /nh-item-tappable/.test(app) && /onclick="nexaOpenNotifItem\('\$\{eid\}'\)"/.test(app));
   ok("history tap resolves by id first, index fallback",
     /window\.nexaOpenNotifItem = function \(id, index\)/.test(app) &&
     /items\.find\(x => x && x\.id === id\)/.test(app) &&
-    /if \(!it\) it = items\[index\]/.test(app));
+    /if \(!it && typeof index === 'number'\) it = items\[index\]/.test(app));
   ok("tap router opens the content",
     /window\.nexaOpenNotifItem = function \(id, index\)/.test(app) &&
     /openFocus\(t\.id\)/.test(app) &&
@@ -992,7 +994,7 @@ console.log("\n8) group/channel instant-open message cache");
     })());
   ok("router is shared (nexaOpenNotifTarget) + history tap delegates to it",
     /window\.nexaOpenNotifTarget = function \(t\)/.test(app) &&
-    /window\.nexaOpenNotifItem = function \(id, index\) \{[\s\S]{0,200}nexaOpenNotifTarget\(it\.target\)/.test(app));
+    /window\.nexaOpenNotifItem = function \(id, index\) \{[\s\S]{0,600}nexaOpenNotifTarget\(it\.target\)/.test(app));
   ok("SW posts the tap to the focused app so it can route",
     /client\.postMessage\(\{ type: "nexa-open-notif", data: notifData \}\)/.test(read("firebase-messaging-sw.js")) &&
     /nexa-open-notif/.test(app));
