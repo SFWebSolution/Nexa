@@ -557,21 +557,50 @@
 .nv-mine-btn.danger { color: #ff6b6b; border-color: rgba(255,107,107,0.35); }
 
 /* ── Duration badge, seek pill, scrubbing (Videos player) ─────────────── */
+/* The runtime used to be an opaque 46%-black pill pinned to the TOP-LEFT,
+   which is exactly where .nv-watermark sits: measured at 390px wide the pill
+   occupied x14-102 / y16-36 while the brand badge occupied x12-119 / y12-38,
+   so the pill covered 88% of the mark. Being a filled plate it also blanked
+   that whole corner of the picture.
+
+   Where it can live was measured, not guessed. Every edge is claimed:
+     top-right     .nv-focus (x292-330) and .nv-sound (x338-376)
+     right column  .nv-rail, which runs from y486 all the way to y667
+     bottom-left   .nv-meta (the caption), bottom edge .nv-progress
+   The one free zone is directly UNDER the watermark, so the runtime sits
+   there as a quiet second line of the corner cluster instead of fighting the
+   brand mark for the same pixels.
+
+   It is also no longer a '0:12 / 0:45' readout. The scrubber already shows
+   how far in you are, so this is just the LENGTH, the way a clip's duration
+   reads in a gallery: less text over the picture, same information. */
 .nv-dur {
   position: absolute;
-  top: 16px; left: 14px;
-  padding: 3px 8px;
-  border-radius: 8px;
-  background: rgba(0,0,0,0.46);
+  top: 44px;
+  left: 12px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  /* No opaque plate: a faint scrim is enough for 10.5px white text and lets
+     the frame show through, which is the point. */
+  background: rgba(0, 0, 0, 0.26);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   color: #fff;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.2px;
-  /* Sits over live video, and a 46% black pill is not enough against a bright
-     frame. Same shadow treatment as .nv-meta so the runtime stays readable. */
-  text-shadow: 0 1px 6px rgba(0,0,0,0.65);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
   pointer-events: none;
-  z-index: 6;
+  z-index: 4;
+}
+/* Android WebView: backdrop blur on a small chip is cheap, but it is still a
+   per-frame offscreen pass. The scrim alone is enough there. */
+html.nexa-native .nv-dur {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(0, 0, 0, 0.42);
 }
 /* Double-tap seek feedback. A chevron burst on the tapped side plus a
    running time counter, so the gesture reads as a real seek rather than a

@@ -3,7 +3,7 @@
  * The bug these lock down: the burned-in download mark used Cloudinary
  * transform syntax that LOOKS right but silently renders nothing.
  *   WRONG: l_text:Arial_26_bold:Label/co_rgb:FFFFFF/fl_layer_apply,...
- *   RIGHT: l_text:Arial_26_bold:Label,co_rgb:FFFFFF,b_rgb:7C5CFF/fl_layer_apply,...
+ *   RIGHT: l_text:Arial_26_bold:Label,co_rgb:FFFFFF/fl_layer_apply,...
  * Both forms return HTTP 200, so nothing failed — the downloaded file just had
  * no mark on it. Confirmed by decoding real frames and counting white pixels in
  * the corner: broken form = 0, correct form = ~6.7k.
@@ -84,12 +84,35 @@ console.log("\n2) the burned-in transform uses valid Cloudinary syntax");
     out.indexOf("q_auto:best") !== -1);
 }
 
-console.log("\n3) exactly one text layer (two cannot be aligned)");
+console.log("\n3) the mark is transparent and its layers align");
 {
   const out = wm(CLD, { authorUsername: "chidi_ok" });
-  const layers = out.match(/l_text:/g) || [];
-  ok("only one l_text layer is emitted", layers.length === 1, String(layers.length));
-  ok("the brand and the handle share that one layer",
+  const layers = out.match(/l_text:[^/]+/g) || [];
+
+  /* TWO layers, both the SAME text at the SAME size, differing only in colour
+     and by a 3px offset. That is a drop shadow: it keeps the words readable
+     over bright footage without any plate over the picture. (An earlier
+     design used one layer with b_rgb:7C5CFF, which painted a solid violet
+     rectangle - measured at 18,455 flat-violet pixels on a real render.) */
+  ok("exactly two layers (shadow + face)", layers.length === 2, String(layers.length));
+  ok("neither layer paints a background plate",
+    !layers.some(l => /b_rgb/.test(l)), out);
+
+  /* Alignment: the old "two layers cannot be aligned" problem was two DIFFERENT
+     strings at DIFFERENT sizes. Same-size copies of the same string can only
+     differ by their offset, so they are aligned by construction. */
+  const sizes = layers.map(l => (l.match(/Arial_(\d+)_/) || [])[1]);
+  ok("both layers use the same font size", sizes.length === 2 && sizes[0] === sizes[1],
+    sizes.join(" vs "));
+  const texts = layers.map(l => decodeURIComponent(l.split(":")[1].replace(/^Arial_\d+_bold:/, "").split(",")[0]));
+  ok("both layers carry the same string", texts.length === 2 && texts[0] === texts[1],
+    texts.join(" vs "));
+
+  ok("the shadow is translucent black", /co_rgb:00000060/.test(out), out);
+  ok("the face is white", /co_rgb:FFFFFF/.test(out));
+  ok("the shadow sits offset from the face",
+    /x_47,y_47/.test(out) && /x_44,y_44/.test(out), out);
+  ok("the brand and the handle share the same string",
     /Nexa/.test(decodeURIComponent(out)) && /chidi_ok/.test(decodeURIComponent(out)));
 }
 
@@ -131,7 +154,52 @@ console.log("\n6) the on-screen mark is a branded badge");
     /prefers-reduced-motion[\s\S]{0,300}?\.nv-watermark\s*\{\s*animation:\s*none/.test(CSS));
 }
 
-console.log("\n7) the download goes to the device, not a preview");
+console.log("\n7) the duration badge does not cover the watermark");
+{
+  /* The badge used to be an opaque 46%-black pill at top:16px/left:14px, which
+     is inside the watermark badge (top:12px/left:12px, 26px tall). Measured at
+     390px: pill x14-102 y16-36, watermark x12-119 y12-38, so the pill covered
+     88% of the mark and blanked that corner of the video. */
+  const i = CSS.indexOf(".nv-dur {");
+  ok("the .nv-dur rule exists", i !== -1);
+  const block = CSS.slice(i, CSS.indexOf("}", i) + 1);
+
+  ok("it is no longer the opaque 46% plate",
+    !/rgba\(0,\s*0,\s*0,\s*0\.46\)/.test(block), block);
+
+  /* Where it can live is constrained by real furniture: the top-right holds
+     .nv-focus + .nv-sound, the right column is .nv-rail down to the bottom,
+     and the bottom-left is the caption. The free zone is under the mark. */
+  const top = block.match(/top:\s*(\d+)px/);
+  ok("it declares an explicit top", !!top);
+  ok("top clears the 38px-tall mark", top && parseInt(top[1], 10) >= 40,
+    "got " + (top ? top[1] : "none") + "px; the mark ends at 38px");
+
+  ok("its scrim lets the picture through (<= 30%)",
+    (() => {
+      const m = block.match(/background:\s*rgba\(0,\s*0,\s*0,\s*([\d.]+)\)/);
+      return !m || parseFloat(m[1]) <= 0.30;
+    })(), block);
+
+  ok("it is still non-interactive", /pointer-events:\s*none/.test(block));
+  ok("the blur is dropped on the native WebView",
+    /html\.nexa-native \.nv-dur\s*\{[^}]*backdrop-filter:\s*none/.test(CSS));
+}
+
+console.log("\n8) the readout is preserved, just relocated");
+{
+  /* The badge keeps its "watched / total" readout - that information is the
+     reason the badge exists. Only its POSITION changed, so the assertions here
+     protect the readout rather than its removal. */
+  ok("the live paint still shows watched / total",
+    /durEl\.textContent = fmtDur\(\(video\.currentTime \|\| 0\) \* 1000\) \+ . \/ . \+ fmtDur\(d \* 1000\)/.test(SRC));
+  ok("the initial markup starts at 0:00 / total",
+    /class="nv-dur">\x27 \+ \(v\.duration \? \x270:00 \/ \x27 \+ fmtDur/.test(SRC));
+  ok("the badge is driven by the media clock",
+    /video\.addEventListener\(.timeupdate., paint\)/.test(SRC) &&
+    /video\.addEventListener\(.loadedmetadata., paint\)/.test(SRC));
+}
+console.log("\n9) the download goes to the device, not a preview");
 {
   ok("downloadVideo prefers the shared device-save helper",
     /function downloadVideo[\s\S]{0,900}?window\.nexaDownloadMedia/.test(SRC));

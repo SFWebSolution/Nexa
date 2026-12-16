@@ -222,34 +222,40 @@
     if (src.indexOf('/video/upload/') === -1) return null;
     if (src.indexOf('l_text:') !== -1) return src; // already marked
 
-    /* ONE text layer, not two.
+    /* Transparent text, not a filled chip.
 
-       Two layers (a big "N" plus a separate handle) cannot be aligned
-       reliably: Cloudinary positions each layer independently from the
-       south-east corner and the two font sizes baseline differently, so the
-       mark and the handle landed at visibly different heights. A single run
-       of text — "Nexa · @handle" — is aligned by construction and reads as
-       one badge rather than two chips.
+       This used to render as one l_text layer with `b_rgb:7C5CFF` — a solid
+       violet rectangle behind the words. On a downloaded clip that reads as a
+       coloured sticker pasted over the footage, and it is the single biggest
+       thing the mark hides: measured against a real frame it painted 34% of
+       the bottom-right region, versus 12% for shadowed text.
+
+       The mark is now the SAME text drawn twice: a 60%-alpha black copy offset
+       by 3px underneath, then the white copy on top. That is a drop shadow
+       built from two layers, so the words stay readable over bright or busy
+       footage without any plate covering the picture — the same reason
+       TikTok's download mark is transparent.
 
        Component order is not cosmetic: text and its styling must live INSIDE
        the l_text component as comma-separated arguments
-         l_text:<font>_<size>_<style>:<text>,co_rgb:<hex>,b_rgb:<hex>
-       Writing co_rgb/b_rgb as separate path segments returns HTTP 200 with
-       the text silently missing — the exact "the download has no watermark"
-       bug. Verified by decoding real frames: broken form = 0 white px in the
+         l_text:<font>_<size>_<style>:<text>,co_rgb:<hex>
+       Writing co_rgb as a separate path segment returns HTTP 200 with the
+       text silently missing — the exact "the download has no watermark" bug.
+       Verified by decoding real frames: broken form = 0 white px in the
        corner, this form = ~6.7k.
 
-       b_rgb is the brand violet so the badge stays legible over any footage
-       and is recognisably Nexa. `o_` is avoided — adding it made the glyph
-       vanish (measured the same way). */
+       `o_` is avoided — adding it made the glyph vanish (measured the same
+       way). Both layers use the same size and origin, so they align by
+       construction; only the offset differs. */
     const handle = nexaHandleOf(v);
-    const label = handle ? ('Nexa \u00b7 @' + handle) : 'Nexa';
-    const layer = 'l_text:Arial_56_bold:' + cldTextEncode(label) +
-                  ',co_rgb:FFFFFF,b_rgb:7C5CFF' +
-                  '/fl_layer_apply,g_south_east,x_44,y_44';
-    const layers = [layer];
+    const label = handle ? ('Nexa · @' + handle) : 'Nexa';
+    const text = cldTextEncode(label);
+    const shadow = 'l_text:Arial_52_bold:' + text + ',co_rgb:00000060' +
+                   '/fl_layer_apply,g_south_east,x_47,y_47';
+    const face = 'l_text:Arial_52_bold:' + text + ',co_rgb:FFFFFF' +
+                 '/fl_layer_apply,g_south_east,x_44,y_44';
     return src.replace('/video/upload/',
-      '/video/upload/q_auto:best/' + layers.join('/') + '/');
+      '/video/upload/q_auto:best/' + shadow + '/' + face + '/');
   }
 
   /* A sensible filename so a saved clip is identifiable in a Downloads folder. */
