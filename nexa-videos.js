@@ -152,6 +152,96 @@
 
   // Cloudinary can render a still frame from a video by injecting a transform.
   // Best-effort: a non-Cloudinary URL just gets no poster.
+  /* ── Watermark ────────────────────────────────────────────────────────────
+     Two different jobs, deliberately handled differently:
+
+     1. What you SEE gets a watermark in CSS (`.nv-watermark`). It costs no
+        network, no transcode, and cannot be stripped from a screenshot.
+     2. What you DOWNLOAD gets the mark burned in by Cloudinary's URL
+        transform. Cloudinary already serves the video, so the marking is a
+        CDN-side render — no ffmpeg, no server of ours, no upload of the file
+        back to us.
+
+     The mark is the uploader's @handle, which is what makes a re-upload
+     traceable without plastering a big logo over someone's video. */
+
+  function nexaHandleOf(v) {
+    const h = (v && (v.authorUsername || v.username || v.handle)) || '';
+    return String(h).replace(/^@+/, '').trim();
+  }
+
+  /* Escape a string for the text layer of a Cloudinary transformation. Commas,
+     slashes and spaces all have meaning in a transform path, so they are
+     percent-encoded rather than substituted. */
+  function cldTextEncode(s) {
+    return encodeURIComponent(String(s))
+      .replace(/%2C/g, '%252C')   // a literal comma must survive as a comma
+      .replace(/%2F/g, '%252F');
+  }
+
+  /* Burn the watermark into a Cloudinary-hosted video.
+
+     Returns null when the URL is not Cloudinary, so callers fall back to the
+     clean original rather than handing the user a broken link. `q_auto:best`
+     is pinned because adding an overlay forces a re-encode — without it
+     Cloudinary picks a lower default and the download is visibly worse than
+     the stream. */
+  function watermarkedVideoUrl(url, v) {
+    const src = String(url || '');
+    if (src.indexOf('res.cloudinary.com') === -1) return null;
+    if (src.indexOf('/video/upload/') === -1) return null;
+    if (src.indexOf('l_text:') !== -1) return src; // already marked
+
+    const handle = nexaHandleOf(v);
+    const label = handle ? ('Nexa \u00b7 @' + handle) : 'Nexa';
+    const layer = 'l_text:Arial_26_bold:' + cldTextEncode(label) +
+                  '/fl_layer_apply,g_south_east,x_28,y_28';
+    return src.replace('/video/upload/', '/video/upload/q_auto:best/' + layer + '/');
+  }
+
+  /* A sensible filename so a saved clip is identifiable in a Downloads folder. */
+  function downloadNameFor(v) {
+    const handle = nexaHandleOf(v) || 'video';
+    const base = String((v && v.caption) || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    const stamp = new Date(Number((v && v.createdAt) || Date.now()))
+      .toISOString().slice(0, 10);
+    return 'nexa-' + handle + '-' + (base ? base + '-' : '') + stamp + '.mp4';
+  }
+
+  /* The on-screen mark. CSS, not a burned-in render, so it costs nothing and
+     can't be cropped out of a screenshot the way an edge overlay can. */
+  function watermarkHtml(v) {
+    const handle = nexaHandleOf(v);
+    if (!handle) return '';
+    return '<div class="nv-watermark" aria-hidden="true">@' + esc(handle) + '</div>';
+  }
+
+  /* Save the video. Watermarked when Cloudinary can render it; otherwise the
+     original, because a working download beats a broken promise. */
+  function downloadVideo(id, btn) {
+    const v = findVideo(id);
+    if (!v || !v.videoUrl) { toast('This video is no longer available', 'error'); return; }
+    const marked = watermarkedVideoUrl(v.videoUrl, v);
+    const url = marked || v.videoUrl;
+    const name = downloadNameFor(v);
+
+    if (typeof window.nexaDownloadMedia === 'function') {
+      window.nexaDownloadMedia(url, name, btn);
+    } else if (window.nexaNativeDownload && window.nexaNativeDownload(url, name)) {
+      /* native shell took it */
+    } else {
+      const a = document.createElement('a');
+      a.href = url; a.download = name; a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+    toast(marked ? '\u2b07 Downloading with watermark' : '\u2b07 Downloading', 'success');
+  }
+
   function cloudThumb(url) {
     if (!url || String(url).indexOf('res.cloudinary.com') === -1) return '';
     return String(url)
@@ -439,8 +529,9 @@
     const liked = !!state.likedMine[v.id];
     return '' +
       '<div class="nv-card" data-id="' + esc(v.id) + '" data-uid="' + esc(v.uid || '') + '">' +
-        '<video class="nv-video" src="' + esc(safeUrl(v.videoUrl)) + '"' + poster +
+        '<video class="nv-video" src="' + esc(safeUrl(v.videoUrl)) + '"' + poster +
           ' playsinline webkit-playsinline loop preload="metadata"></video>' +
+        watermarkHtml(v) +
         '<div class="nv-shade"></div>' +
         '<div class="nv-heart" id="nvHeart-' + esc(v.id) + '">' +
           '<i data-lucide="heart" style="width:84px;height:84px;"></i></div>' +
@@ -464,6 +555,8 @@
           '<button class="nv-rail-btn nv-rail-share" data-act="share" data-id="' + esc(v.id) + '" aria-label="Share">' +
             '<i data-lucide="share-2" style="width:25px;height:25px;"></i>' +
             '<span class="nv-rail-count" id="nvShareCount-' + esc(v.id) + '">' + fmtCount(v.shares) + '</span></button>' +
+          '<button class="nv-rail-btn nv-rail-download" data-act="download" data-id="' + esc(v.id) + '" aria-label="Download">' +
+            '<i data-lucide="download" style="width:25px;height:25px;"></i></button>' +
           '<button class="nv-rail-btn nv-rail-save" data-act="save" data-id="' + esc(v.id) + '" aria-label="Save">' +
             '<i data-lucide="bookmark" style="width:25px;height:25px;"></i></button>' +
         '</div>' +
@@ -808,6 +901,7 @@
       if (act === 'like') toggleLike(id, btn);
       else if (act === 'comment') openComments(id);
       else if (act === 'share') shareVideo(id);
+      else if (act === 'download') downloadVideo(id, btn);
       else if (act === 'save') toggleSave(id, btn);
       else if (act === 'edit') openEditVideo(id);
       else if (act === 'delete') deleteVideo(id);
@@ -1954,6 +2048,8 @@
           '</div>' +
         '</div>' +
         '<div class="nv-mine-actions">' +
+          '<button class="nv-mine-btn" onclick="nexaVideosDownload(\'' + id + '\', this)" title="Download">' +
+            '<i data-lucide="download" style="width:16px;height:16px;"></i></button>' +
           '<button class="nv-mine-btn" onclick="nexaVideosEdit(\'' + id + '\')" title="Edit">' +
             '<i data-lucide="pencil" style="width:16px;height:16px;"></i></button>' +
           '<button class="nv-mine-btn danger" onclick="nexaVideosDelete(\'' + id + '\')" title="Delete">' +
@@ -1981,6 +2077,7 @@
 
   // ── public API ───────────────────────────────────────────────────────────
   window.nexaVideosToggleFocus = toggleFocus;
+  window.nexaVideosDownload = downloadVideo;
 
   window.NexaVideos = {
     open: open,

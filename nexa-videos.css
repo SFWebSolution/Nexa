@@ -765,3 +765,36 @@
 @media (prefers-reduced-motion: reduce) {
   .nv-focus { transition: none; }
 }
+
+/* ── Watermark + download ────────────────────────────────────────────────
+   The on-screen mark is a quiet corner tag, not a logo: it identifies the
+   uploader when someone screenshots or screen-records the feed, and it stays
+   out of the way of the rail and the caption. */
+.nv-watermark {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 3;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .42);
+  color: rgba(255, 255, 255, .92);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  line-height: 1;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+}
+
+/* The download control is a rail action, so it inherits the rail's sizing and
+   only needs its own busy state. */
+.nv-rail-btn.nv-rail-download.is-busy { opacity: .6; }
+.nv-rail-btn.nv-rail-download.is-busy i { animation: nvDlSpin 900ms linear infinite; }
+@keyframes nvDlSpin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-rail-btn.nv-rail-download.is-busy i { animation: none; }
+}
