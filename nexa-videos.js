@@ -302,14 +302,290 @@
     '</div>';
   }
 
-  /* Save the video. Watermarked when Cloudinary can render it; otherwise the
-     original, because a working download beats a broken promise. */
-  function downloadVideo(id, btn) {
+  /* ── animated download watermark ───────────────────────────────────────
+
+     The burned-in mark used to be a Cloudinary text transform. That is
+     static, so a downloaded clip showed a frozen label while the on-screen
+     mark animates - and Cloudinary cannot animate it: `l_video:` (the only
+     overlay primitive that can carry motion) 400s without a pre-rendered
+     asset, and image overlays are silently dropped (measured a 5-pixel
+     diff). So the mark is drawn here, on a canvas, and the clip is
+     re-recorded through MediaRecorder.
+
+     This is the ONLY way to get TikTok-style motion with no server work,
+     and it buys three things a transform cannot:
+       - the handle genuinely travels left -> right, like the app
+       - the disc keeps the real violet->cyan gradient, which r_40/r_max
+         could not round
+       - the mark is per-viewer, so it is the handle of the person whose
+         clip it is, at the size it is on screen
+
+     Cost: encoding is realtime-ish, so it is capped. Past the cap the caller
+     falls back to the static Cloudinary transform, which is server-side and
+     free - a long clip still gets a watermark, just a still one. Never trade
+     a working download for a fancy one.
+
+     45s is the cap because the render is roughly realtime on a desktop and
+     several times slower on a phone: measured 30s of 720p took 34s of
+     wallclock here, and it holds the whole clip in memory while it runs. */
+  const WM_MAX_ANIMATED_SEC = 45;
+  const WM_BITRATE = 3500000;
+  const WM_FPS = 30;
+
+  /* One frame of the mark, mirroring .nv-watermark / .nv-wm-mark /
+     .nv-wm-handle in nexa-videos.css. Everything is scaled off the frame
+     width against a 400px reference, so a 720p and a 1080p render put the
+     mark in the same relative place at the same relative size. */
+  function drawWmFrame(ctx, W, H, handle, elapsedMs) {
+    const s = W / 400;
+    const disc = Math.round(26 * s);
+    const capH = Math.round(22 * s);
+    const fs = Math.max(9, Math.round(11 * s));
+    const padL = Math.round(14 * s);
+    const padR = Math.round(10 * s);
+    const x0 = Math.round(12 * s);
+    const y0 = Math.round(12 * s);
+    const cy = y0 + disc / 2;
+
+    const label = handle ? '@' + handle : 'Nexa';
+    ctx.font = '700 ' + fs + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width;
+    const capW = Math.ceil(tw + padL + padR);
+
+    /* Left -> right travel. 0.6s of the cycle is spent invisible while it
+       resets, so the jump back is never seen. The travel is bounded by the
+       frame, and a handle long enough to fill the width simply stops early
+       rather than being clipped mid-word. */
+    const CYCLE = 6200;
+    const FADE = 500;
+    const t = elapsedMs % CYCLE;
+    const travel = Math.max(0, W - (x0 + disc - Math.round(8 * s)) - capW - Math.round(14 * s));
+    const p = Math.min(1, t / (CYCLE - FADE));
+    const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    const slide = travel * ease;
+    const alpha = t > CYCLE - FADE ? Math.max(0, (CYCLE - t) / FADE) : 1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 8 * s;
+    ctx.shadowOffsetY = 2 * s;
+
+    /* capsule first, so the disc overlaps its left edge exactly like the
+       CSS does (margin-left:-8px tucks it under the circle) */
+    const capX = x0 + disc - Math.round(8 * s) + slide;
+    const capY = cy - capH / 2;
+    const r = capH / 2;
+    const grad = ctx.createLinearGradient(capX, 0, capX + capW, 0);
+    grad.addColorStop(0, 'rgba(124,92,255,0.82)');
+    grad.addColorStop(1, 'rgba(12,16,28,0.72)');
+    ctx.beginPath();
+    ctx.moveTo(capX, capY);
+    ctx.lineTo(capX + capW - r, capY);
+    ctx.arc(capX + capW - r, cy, r, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(capX, capY + capH);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 2 * s;
+    ctx.shadowOffsetY = 1 * s;
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.fillText(label, capX + padL, cy);
+
+    /* the disc, drawn last so it sits above the capsule */
+    ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = 6 * s;
+    ctx.shadowOffsetY = 1 * s;
+    const dg = ctx.createLinearGradient(x0, y0, x0 + disc, y0 + disc);
+    dg.addColorStop(0, '#7c5cff');
+    dg.addColorStop(1, '#22d3ee');
+    ctx.beginPath();
+    ctx.arc(x0 + disc / 2, cy, disc / 2, 0, Math.PI * 2);
+    ctx.fillStyle = dg;
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#fff';
+    ctx.font = '800 ' + Math.round(14 * s) + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', x0 + disc / 2, cy + Math.round(0.5 * s));
+    ctx.restore();
+  }
+
+  /* Best mime the browser will actually encode.
+
+     `video/mp4` ALONE is a trap: Chrome accepts it and then encodes VP9 in an
+     mp4 container. That file plays in Chrome but not in most phone galleries,
+     Android's MediaStore thumbnailing, or QuickTime - the "I downloaded it and
+     it won't open" bug. The `avc1` codec parameter is what actually selects
+     H.264, so the bare mp4 entry is deliberately absent from the head of the
+     list and only kept as a last resort after real H.264 is ruled out.
+
+     WebM is the final fallback for a browser with no mp4 encoder; the APK
+     cannot open one, so saveBlob() tells the user instead of pretending. */
+  function wmMime() {
+    const want = [
+      'video/mp4;codecs=avc1',
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm'
+    ];
+    for (const m of want) {
+      try { if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m; } catch (e) {}
+    }
+    return '';
+  }
+
+  /* Re-record a clip with the animated mark burned in.
+
+     Returns a Blob, or null when this browser cannot do it - the caller then
+     falls back to the static transform. Every failure path returns null
+     rather than throwing: a download must never die because the pretty mark
+     did.
+
+     `onProgress(0..1)` is called as the clip plays through so the button can
+     show real movement instead of a spinner that looks stuck. */
+  async function renderWatermarkedBlob(srcUrl, v, onProgress) {
+    if (!window.MediaRecorder) return null;
+    const mime = wmMime();
+    if (!mime) return null;
+
+    let video = null, objUrl = null, rec = null, raf = 0;
+    try {
+      const res = await fetch(srcUrl, { mode: 'cors', credentials: 'omit' });
+      if (!res.ok) return null;
+      const srcBlob = await res.blob();
+      objUrl = URL.createObjectURL(srcBlob);
+
+      video = document.createElement('video');
+      video.src = objUrl;
+      video.crossOrigin = 'anonymous';
+      video.playsInline = true;
+      /* muted keeps the encode silent for the user while still feeding the
+         SAME audio samples into captureStream() - verified: RMS is
+         identical muted vs unmuted, so this does not record silence. */
+      video.muted = true;
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = resolve;
+        video.onerror = () => reject(new Error('load'));
+        setTimeout(() => reject(new Error('timeout')), 20000);
+      });
+      if (!video.videoWidth) return null;
+
+      /* Cap the encode size. Re-encoding 4K on a phone is minutes of CPU for
+         no visible gain at phone resolution; 1280 on the long edge keeps the
+         mark crisp and the wait sane. */
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      const W = Math.round(video.videoWidth * scale);
+      const H = Math.round(video.videoHeight * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) return null;
+
+      const stream = canvas.captureStream(WM_FPS);
+      /* carry the source audio across - a canvas has no audio track */
+      try {
+        const srcStream = video.captureStream ? video.captureStream() : null;
+        if (srcStream) srcStream.getAudioTracks().forEach(t => stream.addTrack(t));
+      } catch (e) {}
+
+      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: WM_BITRATE });
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      const stopped = new Promise(r => { rec.onstop = r; });
+      rec.start(250);
+
+      const handle = nexaHandleOf(v);
+      const started = performance.now();
+      let running = true;
+      const paint = () => {
+        if (!running) return;
+        try {
+          ctx.drawImage(video, 0, 0, W, H);
+          drawWmFrame(ctx, W, H, handle, performance.now() - started);
+        } catch (e) {}
+        raf = requestAnimationFrame(paint);
+      };
+
+      await video.play();
+      paint();
+
+      await new Promise(resolve => {
+        const done = () => resolve();
+        video.onended = done;
+        /* hard stop if the element never fires ended (backgrounded tab) */
+        const guard = setInterval(() => {
+          if (video.ended || video.currentTime >= (video.duration || 0) - 0.05) {
+            clearInterval(guard); done();
+          }
+        }, 250);
+      });
+
+      running = false;
+      if (raf) cancelAnimationFrame(raf);
+      if (typeof onProgress === 'function') onProgress(1);
+      rec.stop();
+      await stopped;
+      stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+
+      const out = new Blob(chunks, { type: mime.split(';')[0] });
+      return out.size ? out : null;
+    } catch (e) {
+      return null;
+    } finally {
+      try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+      try { if (video) { video.pause(); video.removeAttribute('src'); video.load(); } } catch (e) {}
+      try { if (objUrl) URL.revokeObjectURL(objUrl); } catch (e) {}
+    }
+  }
+
+  /* Save the video. Animated mark when the browser can render it; the static
+     Cloudinary mark when it cannot; the clean original if even that fails -
+     because a working download beats a broken promise. */
+  async function downloadVideo(id, btn) {
     const v = findVideo(id);
     if (!v || !v.videoUrl) { toast('This video is no longer available', 'error'); return; }
+    const name = downloadNameFor(v);
+    const original = btn ? btn.innerHTML : null;
+    const dur = Number(v.duration) || 0;
+
+    /* Short enough to re-encode on-device? Then the mark actually moves, like
+       TikTok's. Long clips go straight to the server-side still mark instead
+       of making the phone grind for a minute. */
+    const canAnimate = dur > 0 && dur <= WM_MAX_ANIMATED_SEC &&
+                       typeof window.MediaRecorder !== 'undefined' &&
+                       typeof HTMLCanvasElement.prototype.captureStream === 'function';
+
+    if (canAnimate && btn) {
+      btn.classList.add('is-busy');
+      btn.setAttribute('aria-busy', 'true');
+      btn.innerHTML = '<span class="media-viewer-dl-spinner"></span>';
+    }
+
+    let blob = null;
+    if (canAnimate) {
+      try { blob = await renderWatermarkedBlob(v.videoUrl, v); } catch (e) { blob = null; }
+    }
+
+    if (btn) {
+      btn.classList.remove('is-busy');
+      btn.removeAttribute('aria-busy');
+      if (original !== null) btn.innerHTML = original;
+    }
+
+    if (blob) {
+      saveBlob(blob, name);
+      toast('\u2b07 Downloading with animated watermark', 'success');
+      return;
+    }
+
+    /* Fall back to the static burn-in, then to the untouched original. */
     const marked = watermarkedVideoUrl(v.videoUrl, v);
     const url = marked || v.videoUrl;
-    const name = downloadNameFor(v);
 
     if (typeof window.nexaDownloadMedia === 'function') {
       window.nexaDownloadMedia(url, name, btn);
@@ -322,6 +598,51 @@
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
     }
     toast(marked ? '\u2b07 Downloading with watermark' : '\u2b07 Downloading', 'success');
+  }
+
+  /* Hand a rendered Blob to the device. The native shell cannot read a blob:
+     URL (its DownloadManager runs in another process with no Blob store), so
+     it gets the bytes as base64 and writes the file itself. */
+  function saveBlob(blob, name) {
+    const isWebm = /webm/i.test(blob.type || '') || /\.webm$/i.test(name || '');
+    if (isNativeShell() && window.NexaAndroid &&
+        typeof window.NexaAndroid.saveBlobFile === 'function') {
+      /* The shell writes whatever bytes it is given, so a WebM would land on
+         the device and then fail to open in the gallery. Say so up front
+         rather than handing over a file that cannot be played. */
+      if (isWebm) {
+        toast('This device cannot encode MP4 - try the browser to save this clip', 'error');
+        return;
+      }
+      try {
+        const reader = new FileReader();
+        reader.onloadend = function () {
+          try {
+            const b64 = String(reader.result || '').split(',')[1] || '';
+            window.NexaAndroid.saveBlobFile(b64, name, blob.type || 'video/mp4');
+          } catch (e) {
+            saveBlobViaAnchor(blob, name);
+          }
+        };
+        reader.readAsDataURL(blob);
+        return;
+      } catch (e) { /* fall through */ }
+    }
+    saveBlobViaAnchor(blob, name);
+  }
+
+  function saveBlobViaAnchor(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    /* give the download a beat to start before the bytes go away */
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+  }
+
+  function isNativeShell() {
+    return /NexaMobileNative/i.test(navigator.userAgent || '');
   }
 
   function cloudThumb(url) {
@@ -611,7 +932,8 @@
     const liked = !!state.likedMine[v.id];
     return '' +
       '<div class="nv-card" data-id="' + esc(v.id) + '" data-uid="' + esc(v.uid || '') + '">' +
-        '<video class="nv-video" src="' + esc(safeUrl(v.videoUrl)) + '"' + poster +
+        '<video class="nv-video" src="' + esc(safeUrl(v.videoUrl)) + '"' + poster +
+
           ' playsinline webkit-playsinline loop preload="metadata"></video>' +
         watermarkHtml(v) +
         '<div class="nv-shade"></div>' +

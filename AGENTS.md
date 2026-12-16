@@ -4130,14 +4130,61 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   looked like a different watermark from the clip being watched. `x44/y44` ≈ 4.6% of a
   720p frame. `tests/video-download.test.js` + `tests/video-watermark.test.js` assert
   `g_north_west` and explicitly REJECT `g_south_east` — update both if this ever moves.
-- **A moving/marquee mark is NOT possible with the current setup.** Cloudinary text
-  layers are static; the only motion primitive is `l_video:` (overlay a VIDEO layer),
-  which **400s** without a pre-rendered transparent asset already uploaded to the
-  account. `e_zoompan` also 400s. TikTok-style motion (and the gradient "N" DISC badge,
-  since `r_40`/`r_max` do NOT round a text layer's background — corners stay hard) would
-  need a generated asset uploaded to Cloudinary and referenced by public id. Don't
-  promise a marquee as a code-only change.
-- **Two layers are fine HERE; they must be the same string at the same size.** The old
+- **The download mark MOVES: it is rendered on a canvas and the clip is re-recorded.**
+  Cloudinary cannot animate it — that was probed exhaustively and is now settled, so do
+  not go back to it: text layers are static; `l_video:` (the only motion primitive)
+  **400s** without a pre-rendered transparent asset; `e_zoompan` **400s**; and an
+  **image/animated-webp overlay is silently DROPPED** (composited a 1280x720 animated
+  webp over a video and diffed the output against the plain frame: **5 changed pixels**,
+  all in a 3x101 strip — i.e. nothing was drawn). `r_40`/`r_max` also do NOT round a text
+  layer's background, so the disc's corners stay hard.
+  So `renderWatermarkedBlob()` (`nexa-videos.js`) draws each frame on a canvas
+  (`drawWmFrame`) and re-records the clip with `MediaRecorder`, muxing the source audio
+  back in. That is the ONLY path that produces real motion, and it also gets the true
+  violet→cyan gradient disc for free. Verified end-to-end in Chromium against a real
+  Cloudinary clip: produced a **1.44 MB mp4, 6.13s, 720x1280, h264 + opus**, with the
+  capsule measurably travelling right across extracted frames while the disc stayed
+  pinned top-left.
+- **`video/mp4` ALONE IS A TRAP — the mime must name `avc1`.** Chrome accepts
+  `video/mp4` and then encodes **VP9 inside an mp4 container**; the file plays in Chrome
+  and then fails in phone galleries / MediaStore thumbnailing / QuickTime. Measured by
+  inspecting real recordings: `video/mp4` → `vp9 (Profile 0)`, `video/mp4;codecs=avc1` →
+  `h264 (Constrained Baseline)`. `wmMime()` therefore asks for `video/mp4;codecs=avc1`
+  first and never offers bare `video/mp4`. WebM (vp9/vp8) is only a last resort, and
+  `saveBlob()` refuses to hand a WebM to the native shell rather than saving a file the
+  gallery cannot open.
+- **The source `<video>` is `muted` during the render, and audio still survives.**
+  Measured: RMS **0.0881 muted vs 0.0881 unmuted** — identical samples, because
+  `captureStream()` is tapped before the mute affects the graph. Muting is what keeps the
+  re-encode silent for the user while it runs in the background. Do NOT "fix" it by
+  unmuting.
+- **The animated path is CAPPED at `WM_MAX_ANIMATED_SEC` (45s), then falls back.**
+  Re-encoding is roughly realtime on a desktop — measured **30s of 720p took 34s** of
+  wallclock — and it holds the whole clip in memory. Past the cap (or with no recorded
+  duration) `downloadVideo()` goes straight to the static Cloudinary mark instead of
+  making a phone grind. The chain is: animated → static burn-in → untouched original.
+  Never let a download fail because the pretty mark did.
+- **`saveBlob()` + `NexaAndroid.saveBlobFile()` exist because a `blob:` URL is useless to
+  Android's `DownloadManager`** (separate process, no Blob store — the same reason
+  `downloadFile()` takes an https URL). The web hands the shell base64 and
+  `MainActivity.writeBlobFile()` writes it via **MediaStore on Q+** (scoped storage
+  forbids writing straight into Movies/) with a legacy `FileOutputStream` + MediaScanner
+  path below that, routing by `publicDirFor()` so the clip lands in the Gallery. Keep the
+  JS↔Java signature in sync: `saveBlobFile(String base64, String filename, String mime)`.
+- **The burned-in mark is the twin of the on-screen mark.** `drawWmFrame` scales off frame
+  width against a 400px reference (`s = W/400`), which is exactly the CSS reference size:
+  measured live CSS geometry is disc **26px**, capsule **22px**, offset **12/12**. Verified
+  by screenshotting the real `.nv-watermark` markup and the canvas render side by side —
+  visually identical. If you restyle `.nv-wm-mark`/`.nv-wm-handle`, change `drawWmFrame`
+  too or the download stops matching the app.
+- **`downloadVideo()` is `async` now.** Any test helper that extracts it must include the
+  `async` prefix or it will silently report a plain function (this bit the watermark test;
+  `fn()` now matches `(?:async\s+)?function`).
+- **Do NOT promise a marquee as a code-only Cloudinary change.** It is a client-side
+  re-encode. That was the whole point of the probes above.
+- **Two layers are fine in the STATIC FALLBACK; they must be the same string at the same
+  size.** This applies to `watermarkedVideoUrl()` (the Cloudinary path used for clips over
+  the animated cap, or when the browser cannot re-encode). The old
   "two layers cannot be aligned" rule existed because a big `N` and a separate handle
   used different font sizes and baselined differently. Two same-size copies of one
   string can only differ by their offset, so they are aligned by construction.

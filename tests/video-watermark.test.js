@@ -25,9 +25,10 @@ const ok = (n, c, e) => {
 };
 
 /* Extract a function body by brace matching so the checks run against the real
-   shipped code, not a copy of it. */
+   shipped code, not a copy of it. The `async` prefix is included when present,
+   otherwise an `async function` is silently reported as a plain one. */
 function fn(name) {
-  const m = SRC.match(new RegExp("function\\s+" + name + "\\s*\\("));
+  const m = SRC.match(new RegExp("(?:async\\s+)?function\\s+" + name + "\\s*\\("));
   if (!m) return null;
   let i = SRC.indexOf("(", m.index), d = 0;
   do { if (SRC[i] === "(") d++; else if (SRC[i] === ")") d--; i++; } while (d > 0);
@@ -205,11 +206,107 @@ console.log("\n8) the readout is preserved, just relocated");
 }
 console.log("\n9) the download goes to the device, not a preview");
 {
-  ok("downloadVideo prefers the shared device-save helper",
-    /function downloadVideo[\s\S]{0,900}?window\.nexaDownloadMedia/.test(SRC));
-  ok("the native shell is a fallback", /nexaNativeDownload/.test(SRC));
-  ok("the watermarked URL is what gets saved",
-    /const marked = watermarkedVideoUrl\(v\.videoUrl, v\);[\s\S]{0,200}?const url = marked \|\| v\.videoUrl/.test(SRC));
+  /* The download is a three-step fallback chain, and each step exists for a
+     reason. Animated render first (the mark actually moves), static Cloudinary
+     burn-in second (works when the browser cannot re-encode), untouched
+     original last (a download must never fail). Locking the ORDER matters: if
+     the static path ever moves ahead of the animated one, the mark silently
+     goes back to being a frozen label. */
+  const dl = fn("downloadVideo") || "";
+  ok("downloadVideo is async so it can render before saving", /^async\s+function/.test(dl));
+  ok("the animated render is attempted first",
+    dl.indexOf("renderWatermarkedBlob(") !== -1 &&
+    dl.indexOf("renderWatermarkedBlob(") < dl.indexOf("watermarkedVideoUrl("));
+  ok("a successful render is saved as a Blob, not a URL",
+    /if \(blob\) \{\s*saveBlob\(blob, name\)/.test(dl));
+  ok("the static transform is the fallback", /const marked = watermarkedVideoUrl\(v\.videoUrl, v\)/.test(dl));
+  ok("the clean original is the last resort",
+    /const url = marked \|\| v\.videoUrl/.test(dl));
+  ok("the device-save helper is still used for the URL paths",
+    dl.indexOf("window.nexaDownloadMedia") !== -1);
+  ok("the native shell is a fallback", /nexaNativeDownload/.test(dl));
+
+  /* Long clips must not make a phone grind: the animated path is capped and
+     anything over it goes straight to the server-side still mark. */
+  ok("the animated path is capped by clip length",
+    /dur <= WM_MAX_ANIMATED_SEC/.test(dl));
+  ok("a clip with no duration recorded skips the render",
+    /dur > 0/.test(dl));
+}
+
+console.log("\n10) the animated mark matches the on-screen mark");
+{
+  /* drawWmFrame is the burned-in twin of .nv-watermark. If these drift, the
+     downloaded clip stops looking like the app. */
+  const draw = fn("drawWmFrame") || "";
+  ok("the frame painter exists", draw.length > 0);
+  ok("it uses the real violet end of the gradient", /#7c5cff/.test(draw));
+  ok("it uses the real cyan end of the gradient", /#22d3ee/.test(draw));
+  ok("the capsule keeps the violet->dark wash",
+    /rgba\(124,92,255,0\.82\)/.test(draw) && /rgba\(12,16,28,0\.72\)/.test(draw));
+  ok("it draws the brand N", /fillText\('N'/.test(draw));
+  ok("the handle is prefixed with @", /'@' \+ handle/.test(draw));
+  ok("it scales off frame width so 720p and 1080p match",
+    /const s = W \/ 400/.test(draw));
+  ok("it is positioned top-left like the CSS",
+    /const x0 = Math\.round\(12 \* s\)/.test(draw) &&
+    /const y0 = Math\.round\(12 \* s\)/.test(draw));
+
+  /* The motion itself: the capsule must be displaced by a time-driven amount,
+     otherwise this is just the static mark drawn in a new way. */
+  ok("the capsule position is time-driven", /const t = elapsedMs % CYCLE/.test(draw));
+  ok("it travels the width of the frame", /const travel = Math\.max\(0, W -/.test(draw));
+  ok("it eases rather than sliding linearly", /Math\.pow\(-2 \* p \+ 2, 2\)/.test(draw));
+  ok("it fades before looping back", /const alpha = t > CYCLE - FADE/.test(draw));
+
+  /* Sample the real function across a cycle and prove the x position moves. */
+  const sandbox2 = {};
+  new Function("exports", draw + "\nexports.draw = drawWmFrame;")(sandbox2);
+  const xs = [];
+  const ctx = {
+    save(){}, restore(){}, beginPath(){}, moveTo(x){ xs.push(x); }, lineTo(){},
+    arc(){}, closePath(){}, fill(){}, fillText(){},
+    measureText(){ return { width: 60 }; },
+    createLinearGradient(){ return { addColorStop(){} }; },
+    set font(v){}, get font(){ return ""; },
+    set textBaseline(v){}, set textAlign(v){}, set fillStyle(v){},
+    set shadowColor(v){}, set shadowBlur(v){}, set shadowOffsetY(v){},
+    set globalAlpha(v){}
+  };
+  [0, 1500, 3000, 4500].forEach(ms => sandbox2.draw(ctx, 720, 1280, "chidi_ok", ms));
+  const first = xs[0];
+  const last = xs[xs.length - 1];
+  ok("the capsule genuinely moves across the frame", last > first + 50,
+    "first=" + first + " last=" + last);
+}
+
+console.log("\n11) the encoder targets a file phones can actually open");
+{
+  /* `video/mp4` alone makes Chrome encode VP9 inside an mp4 - it plays in the
+     browser and then fails in the gallery. Only the avc1 codec parameter
+     selects real H.264. This was caught by inspecting the produced file:
+     bare mp4 gave "vp9 (Profile 0)", avc1 gave "h264 (Constrained Baseline)". */
+  const mime = fn("wmMime") || "";
+  ok("the encoder exists", mime.length > 0);
+  ok("it asks for H.264 by codec name, not just the container",
+    /'video\/mp4;codecs=avc1'/.test(mime));
+  ok("bare video/mp4 is not offered (it silently yields VP9)",
+    !/^\s*'video\/mp4',\s*$/m.test(mime));
+  ok("the bare avc1 entry is tried before any webm",
+    mime.indexOf("codecs=avc1") < mime.indexOf("video/webm"));
+  ok("webm is only a last resort",
+    mime.lastIndexOf("'video/webm'") > mime.indexOf("codecs=vp9"));
+
+  /* Audio must survive the re-encode. The source element is muted so the user
+     hears nothing while it renders, and captureStream() still yields the real
+     samples - measured RMS 0.0881 muted vs unmuted, identical. */
+  const render = fn("renderWatermarkedBlob") || "";
+  ok("the render mutes the source so it is silent on screen", /video\.muted = true/.test(render));
+  ok("the source audio track is carried onto the canvas stream",
+    /getAudioTracks\(\)\.forEach\(t => stream\.addTrack\(t\)\)/.test(render));
+  ok("a failed render returns null instead of throwing",
+    /catch \(e\) \{\s*return null;/.test(render));
+  ok("it cleans up the object URL", /URL\.revokeObjectURL\(objUrl\)/.test(render));
 }
 
 console.log("");
