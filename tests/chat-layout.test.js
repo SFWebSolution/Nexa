@@ -84,9 +84,25 @@ t("the voice-note player is appended, not inserted before the caption", () => {
 
 console.log("\n\u2500\u2500 grouping: one caption per run \u2500\u2500");
 
-t("same-sender messages are pulled together", () => {
-  ok(/\.msg\.same-sender\s*\{[^}]*margin-top:\s*-/.test(CSS),
-    "a run should have a tighter gap");
+t("same-sender messages are pulled together, but never overlap", () => {
+  // The visible gap between two bubbles is (.messages gap) + (.msg margin-top).
+  // A run must be TIGHTER than the default rhythm yet still positive: a
+  // negative margin here used to combine with the flex gap into a measured
+  // -1px, so consecutive bubbles physically overlapped and read as one slab.
+  // Only the 1:1 chat showed it, because groups never get `same-sender`.
+  const px = (re) => { const m = CSS.match(re); return m ? parseFloat(m[1]) : null; };
+  const containerGap = px(/\.messages\s*\{[^}]*?\bgap:\s*(-?[\d.]+)px/);
+  const baseMargin   = px(/\.msg\s*\{\s*margin-top:\s*(-?[\d.]+)px/);
+  const runMargin    = px(/\.msg\.same-sender\s*\{\s*margin-top:\s*(-?[\d.]+)px/);
+  ok(containerGap !== null, "the message list should declare a gap");
+  ok(baseMargin !== null, "the base .msg should declare a margin-top");
+  ok(runMargin !== null, "a run should declare its own margin-top");
+  ok(runMargin < baseMargin,
+    "a run should be tighter than the default rhythm (" + runMargin + " < " + baseMargin + ")");
+  const runGap  = containerGap + runMargin;
+  const baseGap = containerGap + baseMargin;
+  ok(runGap > 0, "consecutive bubbles must not overlap (run gap " + runGap + "px)");
+  ok(baseGap > runGap, "separate senders must stay further apart than a run");
 });
 
 t("the caption is hidden on messages FOLLOWED by the same sender", () => {

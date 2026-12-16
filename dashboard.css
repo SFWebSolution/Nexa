@@ -3330,7 +3330,13 @@ input[type="range"] {
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-lg);
   min-width: 170px;
-  overflow: hidden;
+  /* The menu can hold an emoji bar + up to 7 rows; on a short screen that
+     is taller than the viewport, so let it scroll rather than clip the
+     last rows (Delete used to fall off the bottom edge). */
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: none;
   flex-direction: column;
   animation: ctxPop var(--duration-sm) var(--spring);
@@ -17993,7 +17999,12 @@ body.nexa-wide-pane #tabPaneConnect.active,
 
    Without :has() support every caption shows, which is the old behaviour and
    a safe degradation. */
-.msg.same-sender { margin-top: -4px; }
+/* A run is pulled CLOSER than the default rhythm but never to zero and never
+   negative. This used to be margin-top: -4px, which combined with the
+   .messages flex gap of 3px produced a measured -1px: consecutive bubbles
+   actually overlapped and read as one solid slab. Groups never get
+   `same-sender`, so only the 1:1 chat looked wrong. */
+.msg.same-sender { margin-top: 1px; }
 .msg:has(+ .msg.same-sender) .msg-meta { display: none; }
 
 /* Tail radius: only the final bubble of a run keeps the pointed corner. */
@@ -18086,7 +18097,7 @@ body.nexa-wide-pane #tabPaneConnect.active,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .msg.same-sender { margin-top: -4px; }
+  .msg.same-sender { margin-top: 1px; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -18447,3 +18458,316 @@ html.nexa-native .nx-id-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .nx-id-blob, .nx-id-avatar-ring, .nx-id-dot { animation: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   PROFILE PAGE — nxProfilePage (the one opened from the header avatar)
+
+   This is a different surface from Settings -> Personal Info (.nx-profile-v2):
+   that one is your editable identity card, this one is the public profile
+   with Following / Followers / Videos / Likes and the media grid. They are
+   styled as siblings so the app reads consistently.
+
+   Before this block the page was a flat 132px gradient bar, a plain round
+   avatar and four grey boxes, which made the counts (the whole point of the
+   screen) look like placeholder chrome. Everything below is additive: every
+   element id is untouched, so the JS that fills these nodes is unaffected.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Banner ────────────────────────────────────────────────────────────── */
+.nx-profile-cover {
+  position: relative;
+  height: 156px;
+  overflow: hidden;
+  background: linear-gradient(120deg, #4c2fb8, #1b3fa8 52%, #0e7c9c);
+  background-size: cover;
+  background-position: center;
+}
+
+.nx-profile-cover-fx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity .25s ease;
+}
+/* With a real cover photo the wash steps back so the photo stays the subject. */
+.nx-profile-cover.has-photo .nx-profile-cover-fx { opacity: .3; }
+
+.nx-pc-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(20px);
+  opacity: .6;
+  animation: nxPcDrift 15s ease-in-out infinite;
+}
+.nx-pc-blob--a {
+  width: 170px; height: 170px;
+  left: -40px; top: -70px;
+  background: rgba(255, 255, 255, .5);
+}
+.nx-pc-blob--b {
+  width: 140px; height: 140px;
+  right: -30px; top: -44px;
+  background: rgba(34, 211, 238, .9);
+  animation-delay: -5s;
+}
+.nx-pc-blob--c {
+  width: 200px; height: 200px;
+  left: 40%; bottom: -150px;
+  background: rgba(167, 139, 250, .85);
+  animation-delay: -9s;
+}
+@keyframes nxPcDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(12px, 9px, 0) scale(1.09); }
+}
+
+.nx-pc-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .11) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .11) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .9), transparent 82%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, .9), transparent 82%);
+}
+
+/* Soft floor under the banner so the portrait's seam reads as a deliberate
+   join rather than a hard crop. */
+.nx-profile-cover::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 64px;
+  background: linear-gradient(180deg, transparent, rgba(6, 10, 20, .38));
+  pointer-events: none;
+}
+
+/* ── Portrait ──────────────────────────────────────────────────────────── */
+.nx-profile-head { padding: 0 18px 6px; text-align: center; }
+
+.nx-profile-avatar-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  /* Straddle the banner seam. */
+  margin: -52px auto 10px;
+  padding: 0;
+  background: none;
+  border-radius: 50%;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.nx-profile-avatar-wrap img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: var(--bg-2);
+  box-shadow: 0 0 0 4px var(--bg-0), 0 10px 24px rgba(6, 12, 28, .34);
+}
+/* Slow conic sweep behind the ring — the single "alive" flourish. */
+.nx-profile-avatar-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #7c5cff, #22d3ee, #a78bfa, #7c5cff);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  opacity: .9;
+  animation: nxPcSpin 9s linear infinite;
+  pointer-events: none;
+}
+@keyframes nxPcSpin { to { transform: rotate(360deg); } }
+
+.nx-profile-name {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -.35px;
+  color: var(--text-0);
+  text-wrap: balance;
+}
+.nx-profile-handle {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
+  margin-top: 3px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(79, 143, 255, .1);
+}
+.nx-profile-handle:empty { display: none; }
+.nx-profile-status { font-size: 12px; font-weight: 600; color: var(--text-3); margin-top: 6px; }
+.nx-profile-status:empty { display: none; }
+
+/* ── Stat tiles ────────────────────────────────────────────────────────── */
+/* Four counts, each with its own accent so they are told apart at a glance
+   instead of reading as four identical grey boxes. */
+.nx-profile-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0 6px;
+}
+.nx-stat {
+  --nx-accent: var(--primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 4px 9px;
+  border-radius: 14px;
+  border: 1px solid var(--border-md);
+  background:
+    radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--nx-accent) 16%, transparent), transparent 70%),
+    var(--bg-1);
+  cursor: pointer;
+  color: inherit;
+  transition: transform .16s ease, border-color .16s ease, background .16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-stat--following { --nx-accent: #7c5cff; }
+.nx-stat--followers { --nx-accent: #22d3ee; }
+.nx-stat--videos    { --nx-accent: #f59e0b; }
+.nx-stat--likes     { --nx-accent: #f43f5e; }
+
+.nx-stat-ico {
+  width: 15px;
+  height: 15px;
+  color: var(--nx-accent);
+  opacity: .95;
+}
+.nx-stat-n {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text-0);
+  font-variant-numeric: tabular-nums;
+}
+.nx-stat-l {
+  /* "FOLLOWERS" is nine characters in a ~82px tile at 390px wide, which
+     ellipsised to "FOLLOW…". Tighter tracking plus a hair less size fits
+     every label from 320px up without wrapping. */
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: .2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+@media (hover: hover) {
+  .nx-stat:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--nx-accent) 55%, var(--border-md));
+    background:
+      radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--nx-accent) 26%, transparent), transparent 72%),
+      var(--bg-1);
+  }
+}
+.nx-stat:active { transform: scale(.97); }
+.nx-stat:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+.nx-profile-bio {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-1);
+  margin: 12px auto 0;
+  max-width: 460px;
+  white-space: pre-wrap;
+  text-wrap: pretty;
+}
+.nx-profile-bio:empty { display: none; }
+
+/* ── Actions ───────────────────────────────────────────────────────────── */
+.nx-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 16px 0 4px; }
+
+/* ── Tabs ──────────────────────────────────────────────────────────────── */
+.nx-profile-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 18px 18px 0;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-md);
+}
+.nx-ptab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-3);
+  background: none;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  padding: 9px 6px;
+  transition: background .16s ease, color .16s ease;
+}
+.nx-ptab.active {
+  color: var(--primary);
+  background: rgba(79, 143, 255, .14);
+  box-shadow: inset 0 0 0 1px rgba(79, 143, 255, .3);
+}
+
+/* ── Media grid ────────────────────────────────────────────────────────── */
+.nx-profile-grid { gap: 4px; padding: 12px 14px 44px; }
+.nx-pv-tile {
+  border-radius: 12px;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+@media (hover: hover) {
+  .nx-pv-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px rgba(6, 12, 28, .28);
+  }
+}
+
+/* ── Light theme legibility ────────────────────────────────────────────── */
+/* The shared --text-3 (109,124,148) is 4.23:1 on the light page and 3.73:1
+   against --bg-0, below AA for 10-12px labels. Rather than move a global
+   token that dozens of other surfaces rely on, darken just the small text
+   on THIS page. Values measured: #4A5568 = 6.64:1 on #EDF1F7, 7.53:1 on
+   white; #0F57BD = 5.94:1 / 6.73:1. */
+:root:not([data-theme="nexa"]) .nx-profile-handle { color: #0F57BD; }
+:root:not([data-theme="nexa"]) .nx-profile-status,
+:root:not([data-theme="nexa"]) .nx-stat-l,
+:root:not([data-theme="nexa"]) .nx-ptab { color: #4A5568; }
+:root:not([data-theme="nexa"]) .nx-ptab.active { color: #0F57BD; }
+
+/* ── Small screens ─────────────────────────────────────────────────────── */
+@media (max-width: 360px) {
+  .nx-profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nx-profile-cover { height: 136px; }
+}
+
+/* ── Motion / native guards ────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .nx-pc-blob,
+  .nx-profile-avatar-ring { animation: none; }
+  .nx-stat,
+  .nx-pv-tile { transition: none; }
+}
+
+/* Android WebView: no blur, no infinite animation. The blobs are already soft
+   gradients; dropping the blur keeps them readable while removing the per-frame
+   GPU cost that makes taps feel shaky in the APK. */
+html.nexa-native .nx-pc-blob { filter: none; animation: none; opacity: .4; }
+html.nexa-native .nx-profile-avatar-ring { animation: none; }
+html.nexa-native .nx-profile-cover-fx { opacity: .5; }

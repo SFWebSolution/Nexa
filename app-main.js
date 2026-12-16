@@ -8275,10 +8275,48 @@ function showCtxMenu(e, id, msg) {
     ${fromMe ? `<div class="ctx-item danger" onclick="${isGroup ? `deleteGroupMsg('${id}')` : `deleteMsg('${id}')`}"><i data-lucide="trash-2" style="width: 15px; height: 15px;"></i> Delete</div>` : ''}
   `;
   menu.classList.add("active");
-  menu.style.top = Math.min(e.clientY, window.innerHeight - 240) + "px";
-  menu.style.left = Math.min(e.clientX, window.innerWidth - 220) + "px";
   if (window.lucide) lucide.createIcons();
+  positionCtxMenu(menu, e);
   setTimeout(() => document.addEventListener("click", closeCtxMenu, { once: true }), 0);
+}
+
+/* Place the long-press menu so it is fully on screen.
+   The old code clamped with two hardcoded guesses (innerWidth - 220,
+   innerHeight - 240/280) while the real menu is ~240x287 in a group chat with
+   every item present. Those numbers were smaller than the menu, so at the
+   right/bottom edge the menu ran off the screen and the last rows (Delete,
+   Edit) were unreachable. Measure the real box AFTER it is displayed, then
+   clamp both axes; when there is no room below the finger, open upwards.
+   visualViewport is used when present so a raised mobile keyboard shrinks the
+   usable area instead of the menu hiding behind it. */
+function positionCtxMenu(menu, e) {
+  if (!menu) return;
+  const vv = window.visualViewport;
+  const vw = vv ? vv.width : window.innerWidth;
+  const vh = vv ? vv.height : window.innerHeight;
+  const ox = vv ? vv.offsetLeft : 0;
+  const oy = vv ? vv.offsetTop : 0;
+  const M = 8;
+  const w = menu.offsetWidth;
+  const h = menu.offsetHeight;
+  const px = e.clientX, py = e.clientY;
+
+  // Horizontal: keep the whole box inside the visible area.
+  let left = px;
+  if (left + w > ox + vw - M) left = ox + vw - M - w;
+  if (left < ox + M) left = ox + M;
+
+  // Vertical: below the finger if it fits, otherwise above it, otherwise the
+  // tallest position that still fits (the menu scrolls if it cannot).
+  let top = py;
+  if (top + h > oy + vh - M) {
+    const above = py - h;
+    top = above >= oy + M ? above : Math.max(oy + M, oy + vh - M - h);
+  }
+  if (top < oy + M) top = oy + M;
+
+  menu.style.left = Math.round(left) + "px";
+  menu.style.top = Math.round(top) + "px";
 }
 
 function closeCtxMenu() {
@@ -11686,6 +11724,8 @@ function nexaProfileShow(user) {
   if (coverEl) {
     const cover = safeMediaUrl(user.coverUrl || '');
     coverEl.style.backgroundImage = cover ? 'url("' + cover + '")' : '';
+    // With a real photo the decorative wash steps back (see .has-photo).
+    coverEl.classList.toggle('has-photo', !!cover);
   }
   const avEl = document.getElementById('nxProfileAvatar');
   if (avEl) avEl.src = photo;
@@ -19682,9 +19722,8 @@ showCtxMenu = function(e, id, msg) {
     ${canDeleteGroupMsg ? `<div class="ctx-item danger" onclick="${isGroup ? `deleteGroupMsg('${id}')` : `deleteMsg('${id}')`}"><i data-lucide="trash-2" style="width: 15px; height: 15px;"></i> Delete</div>` : ''}
   `;
   menu.classList.add("active");
-  menu.style.top = Math.min(e.clientY, window.innerHeight - 280) + "px";
-  menu.style.left = Math.min(e.clientX, window.innerWidth - 220) + "px";
   if (window.lucide) lucide.createIcons();
+  positionCtxMenu(menu, e);
   setTimeout(() => document.addEventListener("click", closeCtxMenu, { once: true }), 0);
 };
 
