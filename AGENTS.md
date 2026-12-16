@@ -4069,3 +4069,48 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `nexaDeskIdleActive` / `syncWidePaneMode` functions and runs them in a `vm`
   context across widths, so the breakpoint and the "any conversation open"
   rules are enforced, not just the CSS.
+
+## Message spacing, long-press menu, public profile page (2026-12)
+- **Consecutive 1:1 bubbles must never overlap.** The visible gap is
+  `.messages { gap }` + `.msg { margin-top }`. `.msg.same-sender` was
+  `margin-top: -4px`, which against a 3px flex gap measured **-1px** — a run of
+  your own messages physically overlapped into one slab. It is now `+1px`
+  (4px within a run, 5px across senders). **Groups never get the
+  `same-sender` class**, which is why only the 1:1 chat looked wrong — don't
+  "fix" groups. `tests/chat-layout.test.js` asserts the real invariant now
+  (a run is tighter than the default AND the resulting gap is > 0); the old
+  version asserted `margin-top: -` and therefore *encoded the bug*.
+- **`positionCtxMenu(menu, e)` is the only way to place the long-press menu.**
+  It used to be two hardcoded guesses (`innerWidth - 220`, `innerHeight - 240`
+  / `- 280`) while the real menu measures **240x287** with every item present,
+  so at the right/bottom edge Edit and Delete ran off screen and were
+  unreachable. The helper measures the box AFTER `.active` is applied, clamps
+  both axes with an 8px margin, flips the menu ABOVE the finger when there is
+  no room below, reads `visualViewport` (so a raised keyboard shrinks the usable
+  area instead of hiding the menu), and `.ctx-menu` is now
+  `max-height: calc(100dvh - 16px)` + `overflow-y: auto` so an over-tall menu
+  scrolls instead of clipping. Both `showCtxMenu` definitions (base ~8.2k and
+  the enhanced override ~19.7k) call it. `tests/ctx-menu-position.test.js`
+  pins the geometry across 4 viewports and asserts the old clamps stay gone.
+- **Two different profile screens — do not conflate them.**
+  - `#nxProfilePage` (`.nx-profile-overlay`, opened by the header avatar via
+    `openMyProfile()` → `nexaProfileOpen`) is the PUBLIC profile: Following /
+    Followers / Videos / Likes, follow button, media grid. Its styles live in
+    the appended "PROFILE PAGE — nxProfilePage" block at the end of
+    `dashboard.css` (`.nx-pc-*`, `.nx-stat--*`, `.nx-profile-avatar-ring`).
+  - `.nx-profile-v2` in Settings → Personal Info is the EDITABLE identity card
+    (different block, different classes). Keep both scoped; rules from one must
+    not leak onto the other.
+  Every id the JS writes (`nxProfileCover`, `nxProfileAvatar`, `nxStatFollowing`
+  /`Followers`/`Videos`/`Likes`, `nxProfileGrid`, …) must stay — a dropped id is
+  a silently blank profile. `tests/profile-page.test.js` checks all 25.
+- **The public profile's light-theme text is overridden per page, not globally.**
+  The shared `--text-3` (#6D7C94) is 4.23:1 on the light page and 3.73:1 on
+  `--bg-0`, below AA for the 10-12px labels. The fix is scoped with
+  `:root:not([data-theme="nexa"])` (#4A5568 for grey, #0F57BD for the handle and
+  active tab) so the global token — used by dozens of other surfaces — does not
+  move. Measured worst case: 5.94:1 light, 5.36:1 dark.
+- **The cover wash steps back for a real photo**: `nexaProfileShow` toggles
+  `.has-photo` on `#nxProfileCover`, which drops `.nx-profile-cover-fx` to 30%
+  opacity. Decorative blobs/ring are `animation: none` + `filter: none` under
+  `html.nexa-native` and under `prefers-reduced-motion`.
