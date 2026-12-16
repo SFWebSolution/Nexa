@@ -4182,6 +4182,13 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `fn()` now matches `(?:async\s+)?function`).
 - **Do NOT promise a marquee as a code-only Cloudinary change.** It is a client-side
   re-encode. That was the whole point of the probes above.
+- **Verifying motion needs the VIOLET signature, not a luminance centroid.** Averaging
+  bright pixels across the mark band gives a centroid that barely moves (measured a
+  **15px spread**) because ordinary bright video content dominates the average — it
+  reads as "motion not detected" on a file that is animating fine. Track the mark's
+  **right edge via the violet test** (`b>140 && b-g>35 && (r>60||g>120)`) instead: on the
+  same file `minX` stays pinned at **22** (disc anchored) while `maxX` sweeps
+  **599 → 700**, a **101px** travel. Assert on `maxX` spread, never on a centroid.
 - **Two layers are fine in the STATIC FALLBACK; they must be the same string at the same
   size.** This applies to `watermarkedVideoUrl()` (the Cloudinary path used for clips over
   the animated cap, or when the browser cannot re-encode). The old
