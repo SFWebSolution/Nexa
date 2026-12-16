@@ -2643,13 +2643,20 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   is above what `latest` serves, every native device is permanently "behind" and
   the prompt never clears after updating. If it is below, the dot/modal never fire.
   `tests/invite-links.test.js` section 9 asserts the two stay equal. As of
-  2026-11-07 the 1.4.0 APK (App Link / deep-link incl. the shared-video
-  `watch.html` link, from `android-deeplink.patch`) IS published — pushed to
-  `SFWebSolution/nexa-andriod` main, `Build Android APK` succeeded, `latest`
-  re-uploaded — so `NEXA_LATEST_APP_VERSION` is `1.4.0` on both sides. For the
-  NEXT release: raise the constant in the SAME commit that publishes the new APK
-  (push the patch to `SFWebSolution/nexa-andriod` main; the workflow rebuilds and
-  re-uploads `latest` automatically).
+  2026-12-16 the 1.9.0 APK (versionCode 14) IS published and verified inside the
+  shipped binary (`pyaxmlparser`: versionName 1.9.0 / versionCode 14; the dex
+  contains `publicDirFor` + DIRECTORY_MOVIES/PICTURES/MUSIC) — so
+  `NEXA_LATEST_APP_VERSION` is `1.9.0` on both sides.
+  **A native-only fix ships NOWHERE unless the version moves.** 1.8.0 was
+  published twice, so a device that installed the first one reported
+  deviceVersion == latest and was never prompted again. When a fix is in
+  `nexa-andriod`, bump `versionCode`+`versionName` AND the web constant in the
+  same release, and record the native diff as `android-<topic>.patch` in this
+  repo (add it to `patchOrder` in `tests/invite-links.test.js` section 9 — the
+  newest patch's `+ versionName` IS the asserted source of truth).
+  `tests/update-gate.test.js` pins the gate itself: a device on latest is not
+  prompted, a device one minor behind is, and `_cmpVersion` is numeric so
+  `1.10 > 1.9` (a lexical compare would strand everyone on 1.9 forever).
 
 ## Sign-in first-load, notification history, calls, in-app update (2026-10)
 - **First load after sign-in must NOT block on FCM.** `auth.onAuthStateChanged`
