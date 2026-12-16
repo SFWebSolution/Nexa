@@ -7508,10 +7508,11 @@ function renderMessageList() {
     } else {
       // In-place tick update without DOM re-attachment or shaking
       const tick = fromMe && msg.read ? "✓✓" : fromMe ? "✓" : "";
-      const editLabel = msg.edited ? ' <span style="font-size: 9.5px; opacity: 0.55; font-style: italic;">(edited)</span>' : '';
+      const editLabel = msg.edited ? ' <span class="msg-edited">(edited)</span>' : '';
       const metaEl = msgEl.querySelector(".msg-meta");
       if (metaEl) {
-        metaEl.innerHTML = `<span>${formatTime(msg.createdAt)}</span>${tick ? `<span>${tick}</span>` : ""} ${editLabel}`;
+        metaEl.innerHTML = `<span>${formatClock(msg.createdAt)}</span>` +
+          (tick ? `<span>${tick}</span>` : "") + editLabel;
       }
 
       // In-place TEXT update — an edit (or a poll/vote change) must repaint the
@@ -7830,16 +7831,29 @@ function updateMsgReactionsInPlace(msgEl, id, reactions) {
     }
   } else if (newHTML) {
     const bubble = msgEl.querySelector(".bubble");
-    const metaEl = msgEl.querySelector(".msg-meta");
     if (bubble) {
       const newEl = getFirstEl(newHTML);
-      if (metaEl) {
-        bubble.insertBefore(newEl, metaEl);
-      } else {
-        bubble.appendChild(newEl);
-      }
+      // Reactions sit after the message content but before a voice-note player.
+      // `.msg-meta` is a sibling of `.bubble` now, so it is NOT a valid
+      // insertBefore reference here.
+      const vn = bubble.querySelector(".nexa-vn-player");
+      if (vn) bubble.insertBefore(newEl, vn);
+      else bubble.appendChild(newEl);
     }
   }
+}
+
+/* The timestamp/ticks line that sits UNDER a bubble rather than inside it.
+
+   Telegram and WhatsApp keep the bubble for content only; the time is a quiet
+   line under the last message of a run. Inside the bubble it forced every
+   one-word message to grow wide enough to fit "14:32 ✓✓". */
+function buildMsgMeta(msg, fromMe, tick, editLabel) {
+  const meta = document.createElement("div");
+  meta.className = "msg-meta";
+  meta.innerHTML = `<span>${formatClock(msg.createdAt)}</span>` +
+    (tick ? `<span>${tick}</span>` : "") + (editLabel || "");
+  return meta;
 }
 
 function buildMessage(id, msg, fromMe) {
@@ -7972,25 +7986,11 @@ function buildMessage(id, msg, fromMe) {
 
 
   const tick = fromMe && msg.read ? "✓✓" : fromMe ? "✓" : "";
-  const editLabel = msg.edited ? ' <span style="font-size: 9.5px; opacity: 0.55; font-style: italic;">(edited)</span>' : '';
-  inner += `<div class="msg-meta"><span>${formatTime(msg.createdAt)}</span>${tick ? `<span>${tick}</span>` : ""} ${editLabel}</div>`;
+  const editLabel = msg.edited ? ' <span class="msg-edited">(edited)</span>' : '';
 
-  if (!msg.isViewOnce || !(msg.image || msg.video || msg.audio)) {
-    bubble.innerHTML = inner;
-    if (msg.audio && !msg.isViewOnce) {
-      const vnNode = renderVoiceNotePlayer(id, msg.audio, msg.duration, fromMe);
-      const metaEl = bubble.querySelector(".msg-meta");
-      if (metaEl) {
-        bubble.insertBefore(vnNode, metaEl);
-      } else {
-        bubble.appendChild(vnNode);
-      }
-    }
-  } else {
-    const metaDiv = document.createElement("div");
-    metaDiv.className = "msg-meta";
-    metaDiv.innerHTML = `<span>${formatTime(msg.createdAt)}</span>${tick ? `<span>${tick}</span>` : ""} ${editLabel}`;
-    bubble.appendChild(metaDiv);
+  bubble.innerHTML = inner;
+  if (msg.audio && !msg.isViewOnce) {
+    bubble.appendChild(renderVoiceNotePlayer(id, msg.audio, msg.duration, fromMe));
   }
 
   row.appendChild(bubble);
@@ -8034,6 +8034,7 @@ function buildMessage(id, msg, fromMe) {
   });
 
   el.appendChild(row);
+  el.appendChild(buildMsgMeta(msg, fromMe, tick, editLabel));
   el.addEventListener("contextmenu", e => { e.preventDefault(); showCtxMenu(e, id, msg); });
 
   return el;
@@ -14617,6 +14618,20 @@ function fmtDateSep(ts) {
   return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
+/* Clock-only time for message captions.
+
+   formatTime() is right for chat-list previews and story headers, where a
+   date is the useful signal. Under a message bubble it is wrong: the day
+   chip above already states the date, so an older conversation rendered
+   "Jan 1" under every single bubble. Telegram and WhatsApp both show the
+   wall-clock time there regardless of age. */
+function formatClock(ts) {
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return "";
+  return d.getHours().toString().padStart(2, "0") + ":" +
+    d.getMinutes().toString().padStart(2, "0");
+}
+
 function formatTime(ts) {
   const d = new Date(ts);
   const now = new Date();
@@ -15721,22 +15736,15 @@ function buildGroupMessage(id, msg, fromMe) {
   // 7. Reactions
   inner += buildReactionsHTML(id, msg.reactions);
 
-  // 8. Timestamp & Sent Tick
+  // 8. Timestamp & Sent Tick (rendered UNDER the bubble, see buildMsgMeta)
   const tick = fromMe ? "✓" : "";
-  const editLabel = msg.edited ? ' <span style="font-size: 9.5px; opacity: 0.55; font-style: italic;">(edited)</span>' : '';
-  inner += `<div class="msg-meta"><span>${formatTime(msg.createdAt)}${editLabel}</span>${tick ? `<span>${tick}</span>` : ""}</div>`;
+  const editLabel = msg.edited ? ' <span class="msg-edited">(edited)</span>' : '';
 
   bubble.innerHTML = inner;
 
   // 9. Voice Note Player
   if (msg.audio) {
-    const vnNode = renderVoiceNotePlayer(id, msg.audio, msg.duration || 0, fromMe);
-    const metaEl = bubble.querySelector(".msg-meta");
-    if (metaEl) {
-      bubble.insertBefore(vnNode, metaEl);
-    } else {
-      bubble.appendChild(vnNode);
-    }
+    bubble.appendChild(renderVoiceNotePlayer(id, msg.audio, msg.duration || 0, fromMe));
   }
 
   row.appendChild(bubble);
@@ -15781,6 +15789,7 @@ function buildGroupMessage(id, msg, fromMe) {
 
   // 11. Context menu
   el.appendChild(row);
+  el.appendChild(buildMsgMeta(msg, fromMe, tick, editLabel));
   el.addEventListener("contextmenu", e => { e.preventDefault(); showCtxMenu(e, id, msg); });
 
   return el;
