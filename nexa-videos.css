@@ -895,6 +895,25 @@ html.nexa-native .nv-watermark {
 .nv-rail-btn.nv-rail-download.is-busy { opacity: .6; }
 .nv-rail-btn.nv-rail-download.is-busy i { animation: nvDlSpin 900ms linear infinite; }
 @keyframes nvDlSpin { to { transform: rotate(360deg); } }
+/* Live percentage while the clip is re-encoded. A 30s clip takes ~30s, so
+   the number is the only thing that proves it is working. */
+.nv-rail-btn.nv-rail-download { position: relative; }
+.nv-dl-pct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -.2px;
+  color: #fff;
+  background: rgba(0, 0, 0, .62);
+  border-radius: inherit;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .nv-rail-btn.nv-rail-download.is-busy i { animation: none; }

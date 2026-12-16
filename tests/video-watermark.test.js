@@ -333,6 +333,25 @@ console.log("\n12) the paint loop survives a backgrounded tab");
     /isFinite\(dur\) && dur > 0 &&/.test(render));
 }
 
+console.log("\n13) the user can see it working");
+{
+  /* A 30s clip takes ~30s to re-encode. With a bare spinner and no percentage,
+     the download looks identical to "nothing happened" - which is exactly how
+     a shipped, working feature got reported as "I see no changes". */
+  const render = fn("renderWatermarkedBlob") || "";
+  const dl = fn("downloadVideo") || "";
+
+  ok("the render reports progress as it paints",
+    /if \(typeof onProgress === 'function'\) \{\s*const total = Number\(video\.duration\)/.test(render));
+  ok("progress is driven by the real playhead", /video\.currentTime \/ total/.test(render));
+  ok("it is throttled so it does not fire per frame", /frac - lastFrac >= 0\.02/.test(render));
+  ok("downloadVideo passes a progress handler",
+    /renderWatermarkedBlob\(v\.videoUrl, v, showPct\)/.test(dl));
+  ok("the handler writes a percentage onto the button", /nv-dl-pct/.test(dl));
+  ok("the percentage is clamped to 1..100",
+    /Math\.max\(1, Math\.min\(100, Math\.round\(frac \* 100\)\)\)/.test(dl));
+}
+
 console.log("");
 if (fail) { console.log("\u2717 FAILED \u2014 " + pass + " passed, " + fail + " failed"); process.exit(1); }
 console.log("\u2713 PASSED \u2014 " + pass + " passed, 0 failed");

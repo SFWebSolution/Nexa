@@ -503,12 +503,20 @@
       const started = performance.now();
       let running = true;
       let painted = 0;
+      let lastFrac = -1;
       const paint = () => {
         if (!running) return;
         try {
           ctx.drawImage(video, 0, 0, W, H);
           drawWmFrame(ctx, W, H, handle, performance.now() - started);
           painted++;
+          if (typeof onProgress === 'function') {
+            const total = Number(video.duration);
+            if (isFinite(total) && total > 0) {
+              const frac = Math.min(1, video.currentTime / total);
+              if (frac - lastFrac >= 0.02) { lastFrac = frac; onProgress(frac); }
+            }
+          }
         } catch (e) {}
       };
 
@@ -581,9 +589,23 @@
       btn.innerHTML = '<span class="media-viewer-dl-spinner"></span>';
     }
 
+    /* A 30s clip takes ~30s to re-encode. A bare spinner for half a minute
+       reads as "nothing happened", so show the real percentage. */
+    const showPct = (frac) => {
+      if (!btn) return;
+      const pct = Math.max(1, Math.min(100, Math.round(frac * 100)));
+      let lab = btn.querySelector('.nv-dl-pct');
+      if (!lab) {
+        lab = document.createElement('span');
+        lab.className = 'nv-dl-pct';
+        btn.appendChild(lab);
+      }
+      lab.textContent = pct + '%';
+    };
+
     let blob = null;
     if (canAnimate) {
-      try { blob = await renderWatermarkedBlob(v.videoUrl, v); } catch (e) { blob = null; }
+      try { blob = await renderWatermarkedBlob(v.videoUrl, v, showPct); } catch (e) { blob = null; }
     }
 
     if (btn) {
