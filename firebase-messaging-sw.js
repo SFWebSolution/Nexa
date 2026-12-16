@@ -140,7 +140,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v18-square-card';
+const CACHE_NAME = 'nexa-v19-system-font';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -218,8 +218,6 @@ self.addEventListener('fetch', (event) => {
   // Serve static UI assets with Stale-While-Revalidate
   if (
     url.origin === self.location.origin ||
-    url.hostname.includes('fonts.googleapis.com') ||
-    url.hostname.includes('fonts.gstatic.com') ||
     url.hostname.includes('unpkg.com') ||
     url.hostname.includes('jsdelivr.net')
   ) {

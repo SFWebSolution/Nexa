@@ -9814,67 +9814,11 @@ let currentTheme = 'light';
 /* =========================================================================
    FONT FAMILIES (font-design picker)
    ========================================================================= */
-const FONT_FAMILIES = [
-  { key: 'plus-jakarta', label: 'Font 1', sample: 'Ag', family: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  { key: 'inter', label: 'Font 2', sample: 'Ag', family: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  { key: 'sora', label: 'Font 3', sample: 'Ag', family: "'Sora', 'Plus Jakarta Sans', sans-serif" },
-  { key: 'dm-sans', label: 'Font 4', sample: 'Ag', family: "'DM Sans', 'Plus Jakarta Sans', sans-serif" },
-  { key: 'poppins', label: 'Font 5', sample: 'Ag', family: "'Poppins', 'Plus Jakarta Sans', sans-serif" },
-  { key: 'space-grotesk', label: 'Font 6', sample: 'Ag', family: "'Space Grotesk', 'Plus Jakarta Sans', sans-serif" }
-];
-
-let fontFamily = 'plus-jakarta';
-
-function getFontStack(key) {
-  const f = FONT_FAMILIES.find(x => x.key === key);
-  return f ? f.family : FONT_FAMILIES[0].family;
-}
-
-function applyFontFamily(key) {
-  fontFamily = key;
-  const stack = getFontStack(key);
-  document.documentElement.style.setProperty('--font-body', stack);
-  if (document.body) document.body.style.fontFamily = stack;
-}
-
-function setFontFamily(key) {
-  if (!FONT_FAMILIES.some(x => x.key === key)) return;
-  applyFontFamily(key);
-  savePrefs();
-  renderFontPickerGrid();
-}
-
-function renderFontPickerGrid() {
-  const grid = document.getElementById('fontPickerGrid');
-  if (!grid) return;
-  grid.innerHTML = '';
-  FONT_FAMILIES.forEach(f => {
-    const card = document.createElement('button');
-    card.className = 'font-picker-card' + (fontFamily === f.key ? ' active' : '');
-    card.innerHTML = '<div class="fp-card-name">' + f.label + '</div>' +
-                      '<div class="fp-card-sample" style="font-family:' + f.family + '">' + f.sample + '</div>' +
-                      (fontFamily === f.key ? '<div class="fp-card-check"><i data-lucide="check" style="width: 12px; height: 12px;"></i> Applied</div>' : '');
-    card.onclick = () => setFontFamily(f.key);
-    grid.appendChild(card);
-  });
-  if (window.lucide) lucide.createIcons();
-}
-
-function openFontPickerModal() {
-  renderFontPickerGrid();
-  const m = document.getElementById('fontPickerModal');
-  if (m) m.classList.add('active');
-}
-
-function closeFontPickerModal() {
-  const m = document.getElementById('fontPickerModal');
-  if (m) m.classList.remove('active');
-}
-
-function handleFontPickerOverlayClick(ev) {
-  if (ev.target === ev.currentTarget) closeFontPickerModal();
-}
-
+/* One font, the device's own. The old picker offered six Google-hosted
+   families ("Font 1".."Font 6"); it cost a font download on every cold start
+   and made the app look less like a native messenger than the system stack
+   does. --font-body / --font-display are defined in dashboard.css, so there is
+   nothing to apply at runtime. */
 function setTheme(themeName) {
   const theme = THEMES[themeName];
   if (!theme) return;
@@ -14438,13 +14382,39 @@ function submitReport() {
       createdAt: Date.now(),
       status: "open"
     };
-    db.collection("reports").add(doc).then(() => {
-      if (typeof showNotifToast === "function") showNotifToast("Thanks! Your report was sent 🙏", "success");
-      closeReportModal();
-    }).catch(err => {
-      console.warn("report submit failed", err);
+    // The Firestore write is a BACKUP LOG only — nothing reads this collection.
+    // The report actually reaches the team by email, below. We keep the doc so
+    // a mail outage doesn't lose the report entirely.
+    db.collection("reports").add(doc).catch(err => {
+      console.warn("report backup log failed", err);
       if (window.nexaNoteQuotaError) window.nexaNoteQuotaError(err);
-      if (typeof showNotifToast === "function") showNotifToast("Could not send report — try again", "error");
+    });
+
+    // Email it. This is the path that actually notifies a human.
+    const done = (ok) => {
+      if (typeof showNotifToast === "function") {
+        if (ok) showNotifToast("Thanks! Your report was sent 🙏", "success");
+        else showNotifToast("Report saved, but the email didn't send — we'll still see it", "info");
+      }
+      closeReportModal();
+    };
+    if (typeof nexaAuthHeader !== "function") { done(false); return; }
+    nexaAuthHeader().then(headers => {
+      if (!headers || !headers.Authorization) { done(false); return; }
+      return fetch(BACKEND_URL + "/api/send-report", {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, headers),
+        body: JSON.stringify(doc)
+      }).then(res => {
+        if (!res.ok) {
+          console.warn("report email failed: HTTP " + res.status);
+          return done(false);
+        }
+        done(true);
+      });
+    }).catch(err => {
+      console.warn("report email failed", err);
+      done(false);
     });
   };
 
@@ -14515,7 +14485,6 @@ function formatTime(ts) {
 function savePrefs() {
   const prefs = {
     theme: currentTheme,
-    fontFamily: fontFamily,
     muted: mutedChats,
     favorited: favoritedChats,
     blocked: blockedUsers,
@@ -14535,9 +14504,6 @@ function loadPrefs() {
     // Fallback: if a saved theme was removed from the picker, reset to the
     // default so the user isn't left with no theme applied.
     if (!THEMES[currentTheme]) currentTheme = 'light';
-    fontFamily = prefs.fontFamily || 'plus-jakarta';
-    if (!FONT_FAMILIES.some(x => x.key === fontFamily)) fontFamily = 'plus-jakarta';
-    applyFontFamily(fontFamily);
     mutedChats = prefs.muted || {};
     favoritedChats = prefs.favorited || {};
     blockedUsers = prefs.blocked || {};

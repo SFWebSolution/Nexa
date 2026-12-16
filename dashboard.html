@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src https://askifyai.onrender.com; object-src 'none'; base-uri 'self'; form-action 'self'; publickey-credentials-get *; publickey-credentials-create *">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src https://askifyai.onrender.com; object-src 'none'; base-uri 'self'; form-action 'self'; publickey-credentials-get *; publickey-credentials-create *">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
   <meta name="description" content="Nexa Messenger - Premium Chat & Stories Platform with Music Integration">
   <meta name="theme-color" content="#ffffff">
@@ -55,7 +55,7 @@
        middle of boot. Declaring it here means frame 1 and frame N agree. */
     html, body {
       background: #eef3fb;
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
       letter-spacing: 0.2px;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -180,7 +180,7 @@
       width: 84px; height: 84px; border-radius: 25px;
       display: flex; align-items: center; justify-content: center;
       overflow: hidden;
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
       font-size: 45px; font-weight: 700; color: #fff;
       background: linear-gradient(140deg, #5aa2f5 0%, #166fe5 48%, #0b5bd3 100%);
       box-shadow: 0 18px 50px rgba(22,111,229,.45), 0 0 0 1px rgba(255,255,255,.14) inset;
@@ -347,15 +347,12 @@
     html.nexa-native .nexa-splash-logo { background: #166fe5; box-shadow: none; }
 
   </style>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Pre-warm the image hosts (avatars, story thumbnails, media uploads) so
        DNS/TLS resolves during the critical path instead of stalling first paint. -->
   <link rel="preconnect" href="https://i.imgur.com">
   <link rel="preconnect" href="https://res.cloudinary.com">
   <link rel="preconnect" href="https://firebasestorage.googleapis.com">
   <link rel="preconnect" href="https://lh3.googleusercontent.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Sora:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   
   <!-- Third-party SDKs load at the END of <body>, not here. A bare <script>
        blocks the parser, so these eight tags sat in front of dashboard.css and
@@ -812,7 +809,7 @@
                 <span class="settings-row-icon"><i data-lucide="palette" style="width: 17px; height: 17px;"></i></span>
                 <span class="settings-row-text">
                   <span class="settings-row-title">Appearance &amp; Theme</span>
-                  <span class="settings-row-sub">Theme and font style</span>
+                  <span class="settings-row-sub">Theme and colours</span>
                 </span>
                 <i data-lucide="chevron-right" class="settings-row-chev"></i>
               </button>
@@ -1155,10 +1152,6 @@
               <div class="theme-picker-grid" id="settingsThemeGrid">
                 <!-- Themes rendered by JS -->
               </div>
-              <button class="settings-action-btn" id="fontPickerBtn" onclick="openFontPickerModal()" style="margin-top: 10px;">
-                <span><i data-lucide="pen-line" style="width: 16px; height: 16px;"></i> Font Style</span>
-                <i data-lucide="chevron-right" style="width: 16px; height: 16px; flex-shrink: 0;"></i>
-              </button>
             </div>
           </div>
         </div>
@@ -2133,16 +2126,6 @@
 </div>
 
 <!-- FONT STYLE PICKER MODAL -->
-<div class="notif-settings-overlay" id="fontPickerModal" onclick="handleFontPickerOverlayClick(event)">
-  <div class="notif-settings-modal">
-    <div class="notif-hdr">
-      <div class="notif-title">✍️ Font Style</div>
-      <button class="notif-close" onclick="closeFontPickerModal()"><i data-lucide="x" style="width:14px;height:14px;"></i></button>
-    </div>
-    <div class="font-picker-grid" id="fontPickerGrid"></div>
-  </div>
-</div>
-
 <!-- MESSAGE SEARCH MODAL -->
 <div class="modal-overlay" id="searchModal">
   <div class="modal">
