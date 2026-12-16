@@ -4116,89 +4116,23 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `html.nexa-native` and under `prefers-reduced-motion`.
 
 ## Video watermark + runtime badge (do NOT regress)
-- **The burned-in download watermark is TRANSPARENT — no `b_rgb` — and it sits in the
-  TOP-LEFT (`g_north_west,x_44,y_44`), the same corner as the on-screen badge.**
-  `watermarkedVideoUrl()` (`nexa-videos.js`) used `l_text:…,co_rgb:FFFFFF,b_rgb:7C5CFF`,
-  and `b_rgb` paints a SOLID rectangle behind the words. Decoded from a real Cloudinary
-  render: **18,455 flat violet pixels**, which is the "just text with a background
-  colour, blocking the video" complaint. It is now the SAME text emitted twice —
-  `co_rgb:00000060` (60% black) at `x_47,y_47` under `co_rgb:FFFFFF` at `x_44,y_44` — a
-  drop shadow built from two layers. Same frame, same counter: **0 violet pixels**.
-  Do NOT put `b_rgb` back on that layer.
-- **The download mark must match the ON-SCREEN corner.** It used `g_south_east`
-  (bottom-right) while the on-screen `.nv-watermark` badge is top-left, so a saved clip
-  looked like a different watermark from the clip being watched. `x44/y44` ≈ 4.6% of a
-  720p frame. `tests/video-download.test.js` + `tests/video-watermark.test.js` assert
-  `g_north_west` and explicitly REJECT `g_south_east` — update both if this ever moves.
-- **The download mark MOVES: it is rendered on a canvas and the clip is re-recorded.**
-  Cloudinary cannot animate it — that was probed exhaustively and is now settled, so do
-  not go back to it: text layers are static; `l_video:` (the only motion primitive)
-  **400s** without a pre-rendered transparent asset; `e_zoompan` **400s**; and an
-  **image/animated-webp overlay is silently DROPPED** (composited a 1280x720 animated
-  webp over a video and diffed the output against the plain frame: **5 changed pixels**,
-  all in a 3x101 strip — i.e. nothing was drawn). `r_40`/`r_max` also do NOT round a text
-  layer's background, so the disc's corners stay hard.
-  So `renderWatermarkedBlob()` (`nexa-videos.js`) draws each frame on a canvas
-  (`drawWmFrame`) and re-records the clip with `MediaRecorder`, muxing the source audio
-  back in. That is the ONLY path that produces real motion, and it also gets the true
-  violet→cyan gradient disc for free. Verified end-to-end in Chromium against a real
-  Cloudinary clip: produced a **1.44 MB mp4, 6.13s, 720x1280, h264 + opus**, with the
-  capsule measurably travelling right across extracted frames while the disc stayed
-  pinned top-left.
-- **`video/mp4` ALONE IS A TRAP — the mime must name `avc1`.** Chrome accepts
-  `video/mp4` and then encodes **VP9 inside an mp4 container**; the file plays in Chrome
-  and then fails in phone galleries / MediaStore thumbnailing / QuickTime. Measured by
-  inspecting real recordings: `video/mp4` → `vp9 (Profile 0)`, `video/mp4;codecs=avc1` →
-  `h264 (Constrained Baseline)`. `wmMime()` therefore asks for `video/mp4;codecs=avc1`
-  first and never offers bare `video/mp4`. WebM (vp9/vp8) is only a last resort, and
-  `saveBlob()` refuses to hand a WebM to the native shell rather than saving a file the
-  gallery cannot open.
-- **The source `<video>` is `muted` during the render, and audio still survives.**
-  Measured: RMS **0.0881 muted vs 0.0881 unmuted** — identical samples, because
-  `captureStream()` is tapped before the mute affects the graph. Muting is what keeps the
-  re-encode silent for the user while it runs in the background. Do NOT "fix" it by
-  unmuting.
-- **The animated path is CAPPED at `WM_MAX_ANIMATED_SEC` (45s), then falls back.**
-  Re-encoding is roughly realtime on a desktop — measured **30s of 720p took 34s** of
-  wallclock — and it holds the whole clip in memory. Past the cap (or with no recorded
-  duration) `downloadVideo()` goes straight to the static Cloudinary mark instead of
-  making a phone grind. The chain is: animated → static burn-in → untouched original.
-  Never let a download fail because the pretty mark did.
-- **`saveBlob()` + `NexaAndroid.saveBlobFile()` exist because a `blob:` URL is useless to
-  Android's `DownloadManager`** (separate process, no Blob store — the same reason
-  `downloadFile()` takes an https URL). The web hands the shell base64 and
-  `MainActivity.writeBlobFile()` writes it via **MediaStore on Q+** (scoped storage
-  forbids writing straight into Movies/) with a legacy `FileOutputStream` + MediaScanner
-  path below that, routing by `publicDirFor()` so the clip lands in the Gallery. Keep the
-  JS↔Java signature in sync: `saveBlobFile(String base64, String filename, String mime)`.
-- **The burned-in mark is the twin of the on-screen mark.** `drawWmFrame` scales off frame
-  width against a 400px reference (`s = W/400`), which is exactly the CSS reference size:
-  measured live CSS geometry is disc **26px**, capsule **22px**, offset **12/12**. Verified
-  by screenshotting the real `.nv-watermark` markup and the canvas render side by side —
-  visually identical. If you restyle `.nv-wm-mark`/`.nv-wm-handle`, change `drawWmFrame`
-  too or the download stops matching the app.
-- **`downloadVideo()` is `async` now.** Any test helper that extracts it must include the
-  `async` prefix or it will silently report a plain function (this bit the watermark test;
-  `fn()` now matches `(?:async\s+)?function`).
-- **Do NOT promise a marquee as a code-only Cloudinary change.** It is a client-side
-  re-encode. That was the whole point of the probes above.
-- **Verifying motion needs the VIOLET signature, not a luminance centroid.** Averaging
-  bright pixels across the mark band gives a centroid that barely moves (measured a
-  **15px spread**) because ordinary bright video content dominates the average — it
-  reads as "motion not detected" on a file that is animating fine. Track the mark's
-  **right edge via the violet test** (`b>140 && b-g>35 && (r>60||g>120)`) instead: on the
-  same file `minX` stays pinned at **22** (disc anchored) while `maxX` sweeps
-  **599 → 700**, a **101px** travel. Assert on `maxX` spread, never on a centroid.
-- **Two layers are fine in the STATIC FALLBACK; they must be the same string at the same
-  size.** This applies to `watermarkedVideoUrl()` (the Cloudinary path used for clips over
-  the animated cap, or when the browser cannot re-encode). The old
-  "two layers cannot be aligned" rule existed because a big `N` and a separate handle
-  used different font sizes and baselined differently. Two same-size copies of one
-  string can only differ by their offset, so they are aligned by construction.
-  `tests/video-watermark.test.js` asserts both layers share the font size AND the string.
-- **`co_rgb` must stay INSIDE the `l_text` component (comma-separated).** Written as its
-  own path segment it returns HTTP 200 with the text silently missing — the "download has
-  no watermark" bug. `o_` on a text layer makes the glyph vanish; avoid it.
+- **THERE IS NO WATERMARK ON DOWNLOADED VIDEOS. It was removed at the owner's
+  request - a download is just the file.** `downloadVideo()` (`nexa-videos.js`)
+  hands `v.videoUrl` straight to `window.nexaDownloadMedia()` (which already handles
+  the APK bridge and the blob path), with a native call and a bare `<a download>` as
+  fallbacks. Do NOT re-add a burned-in mark: no Cloudinary `l_text:`/`fl_layer_apply`
+  overlay, no on-device canvas + `MediaRecorder` re-encode. Both were deleted along
+  with `watermarkedVideoUrl`, `cldTextEncode`, `renderWatermarkedBlob`, `drawWmFrame`,
+  `wmMime`, `saveBlob`, `saveBlobViaAnchor`, `isNativeShell` and the `WM_*` constants.
+  `tests/video-download.test.js` asserts the engine cannot come back.
+- **Why it went:** a download re-encode runs roughly realtime (a 30s clip took ~30s
+  and held the whole file in memory), it silently fell back to a STATIC server-side
+  mark for anything over 45s, and on iOS WebKit `MediaRecorder` does not exist at all
+  so the mark was never animated there. The owner decided the plain file is what he
+  wants.
+- **The on-screen badge (`.nv-watermark`, `watermarkHtml()`) is UNCHANGED and still
+  renders on every card.** It is display only - it was never part of the download.
+  It stays `aria-hidden="true"` and `pointer-events:none`.
 - **`.nv-dur` lives UNDER the watermark (`top:44px; left:12px`), not at top-left.** It was
   an opaque 46% pill at `top:16px/left:14px`, i.e. inside the brand badge
   (`top:12px/left:12px`, 26px tall) — measured at 390px it covered **88% of the mark**
