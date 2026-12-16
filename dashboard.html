@@ -911,65 +911,73 @@
         <div class="settings-subpage" id="subpagePersonal" data-subpage="personal">
           <div class="settings-subpage-header">
             <button class="settings-back-btn" onclick="closeSettingsSubPage()" title="Back" aria-label="Back"><i data-lucide="arrow-left" style="width:18px;height:18px;"></i></button>
-            <div class="settings-subpage-titles"><div class="settings-subpage-title">Personal Info</div><div class="settings-subpage-sub">Your name, photo, username and note</div></div>
+            <div class="settings-subpage-titles"><div class="settings-subpage-title">Personal Info</div><div class="settings-subpage-sub">Your name, photo and username</div></div>
           </div>
           <div class="settings-subpage-body">
-            <div class="profile-tab-content">
-          <!-- Cover + Avatar hero -->
-          <div class="profile-hero">
-            <div class="profile-hero-cover"></div>
-            <div class="profile-avatar-editor">
-              <div class="profile-avatar-preview-wrap" onclick="triggerProfilePhotoUpload()">
-                <img src="https://i.imgur.com/HeIi0wU.png" id="profileTabPic" class="profile-large-avatar" alt="Profile photo">
-                <div class="avatar-edit-overlay"><i data-lucide="camera" style="width:26px;height:26px;"></i></div>
+            <div class="profile-tab-content nx-profile-v2">
+          <!-- Identity card: banner + avatar + handle + live stats -->
+          <div class="nx-id-card">
+            <div class="nx-id-banner">
+              <span class="nx-id-blob nx-id-blob--a"></span>
+              <span class="nx-id-blob nx-id-blob--b"></span>
+              <span class="nx-id-blob nx-id-blob--c"></span>
+              <span class="nx-id-grid"></span>
+            </div>
+            <div class="nx-id-body">
+              <div class="nx-id-avatar-wrap" onclick="triggerProfilePhotoUpload()" role="button" tabindex="0" aria-label="Change profile photo">
+                <img src="https://i.imgur.com/HeIi0wU.png" id="profileTabPic" class="nx-id-avatar" alt="Profile photo">
+                <span class="nx-id-avatar-ring" aria-hidden="true"></span>
+                <span class="nx-id-cam"><i data-lucide="camera" style="width:15px;height:15px;"></i></span>
               </div>
-              <div class="profile-avatar-hint">Tap photo to change profile picture</div>
+              <div class="nx-id-name" id="profileTabNameDisplay">Loading…</div>
+              <button class="nx-id-handle" id="profileTabUsername" onclick="copyMyHandle()" title="Copy your @username">@—</button>
+              <div class="nx-id-badge"><span class="nx-id-dot"></span> Active</div>
+            </div>
+            <div class="nx-id-stats">
+              <div class="nx-id-stat"><span class="nx-id-stat-num" id="profileStatConnections">—</span><span class="nx-id-stat-label">Connections</span></div>
+              <div class="nx-id-stat"><span class="nx-id-stat-num" id="profileStatStories">—</span><span class="nx-id-stat-label">Stories</span></div>
+              <div class="nx-id-stat"><span class="nx-id-stat-num" id="profileStatJoined">—</span><span class="nx-id-stat-label">Joined</span></div>
             </div>
           </div>
 
-          <div class="profile-card">
-            <div class="profile-field-group">
-              <label class="profile-field-label"><i data-lucide="user" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i> Display Name</label>
-              <div class="profile-info-box" id="profileTabNameDisplay" style="user-select: text; font-weight: 650;">Loading...</div>
-              <div class="profile-field-hint">🔒 Your display name is locked and cannot be changed.
-                <span style="display:block;margin-top:2px;">It was set when you created your account.</span>
-              </div>
+          <!-- Account rows -->
+          <div class="nx-rows">
+            <div class="nx-rows-title">Account</div>
+            <div class="nx-row">
+              <span class="nx-row-icon nx-row-icon--blue"><i data-lucide="user" style="width:16px;height:16px;"></i></span>
+              <span class="nx-row-text"><span class="nx-row-label">Display name</span><span class="nx-row-value" id="profileRowName">Loading…</span></span>
+              <span class="nx-row-lock" title="Locked"><i data-lucide="lock" style="width:13px;height:13px;"></i></span>
             </div>
-
-            <div class="profile-field-group">
-              <label class="profile-field-label"><i data-lucide="at-sign" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i> Username</label>
-              <div class="profile-info-box" id="profileTabUsername" style="user-select: text; color: var(--text-3);">@loading...</div>
-              <div class="profile-field-hint" id="profileUsernameHint">🔒 Your @username is locked and cannot be changed.
-                <span style="display:block;margin-top:2px;">Other people find you by this handle — share it anywhere.</span>
-              </div>
-              <button class="username-edit-btn" id="changeUsernameBtn" style="display:none;" onclick="openChangeUsernameModal()">
-                <i data-lucide="edit-3" style="width:13px;height:13px;"></i> Change Username
-              </button>
+            <div class="nx-row">
+              <span class="nx-row-icon nx-row-icon--violet"><i data-lucide="at-sign" style="width:16px;height:16px;"></i></span>
+              <span class="nx-row-text"><span class="nx-row-label">Username</span><span class="nx-row-value" id="profileRowUsername">@—</span></span>
+              <button class="nx-row-action" id="changeUsernameBtn" style="display:none;" onclick="openChangeUsernameModal()">Change</button>
             </div>
-
-            <div class="profile-field-group">
-              <label class="profile-field-label"><i data-lucide="mail" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i> Email Address</label>
-              <div class="profile-info-box profile-email-box" id="profileTabEmail">loading...</div>
+            <div class="nx-row">
+              <span class="nx-row-icon nx-row-icon--cyan"><i data-lucide="mail" style="width:16px;height:16px;"></i></span>
+              <span class="nx-row-text"><span class="nx-row-label">Email</span><span class="nx-row-value" id="profileTabEmail">loading…</span></span>
             </div>
-
-            <div class="profile-field-group">
-              <label class="profile-field-label"><i data-lucide="circle-check" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i> Account Status</label>
-              <div class="profile-info-box status-active">● Active & Connected</div>
+            <div class="nx-row">
+              <span class="nx-row-icon nx-row-icon--green"><i data-lucide="shield-check" style="width:16px;height:16px;"></i></span>
+              <span class="nx-row-text"><span class="nx-row-label">Status</span><span class="nx-row-value">Active &amp; verified</span></span>
+              <span class="nx-row-pill">Secure</span>
             </div>
           </div>
 
-          <div class="profile-card">
-            <div class="profile-field-group">
-              <label class="profile-field-label">📝 Note</label>
-              <div class="note-editor-row">
-                <input type="text" id="profileNoteInput" class="note-input" placeholder="What's on your mind?" maxlength="160">
-                <button class="note-save-btn" id="noteSaveBtn" onclick="saveProfileNote()">Post</button>
-              </div>
-              <div id="profileNoteDisplay" style="margin-top: 8px;"></div>
-              <div class="profile-field-hint">Your note appears on your profile.</div>
-            </div>
+          <!-- Share -->
+          <div class="nx-rows">
+            <div class="nx-rows-title">Share</div>
+            <button class="nx-row nx-row--tap" onclick="shareMyProfile()">
+              <span class="nx-row-icon nx-row-icon--amber"><i data-lucide="share-2" style="width:16px;height:16px;"></i></span>
+              <span class="nx-row-text"><span class="nx-row-label">Share my profile</span><span class="nx-row-value">Send your @handle to a friend</span></span>
+              <i data-lucide="chevron-right" class="nx-row-chev"></i>
+            </button>
+            <button class="nx-row nx-row--tap" onclick="copyMyHandle()">
+              <span class="nx-row-icon nx-row-icon--violet"><i data-lucide="copy" style="width:16px;height:16px;"></i></span>
+              <span class="nx-row-text"><span class="nx-row-label">Copy username</span><span class="nx-row-value" id="profileCopySub">Others can find you by this</span></span>
+              <i data-lucide="chevron-right" class="nx-row-chev"></i>
+            </button>
           </div>
-
             </div>
           </div>
         </div>

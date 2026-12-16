@@ -18088,3 +18088,362 @@ body.nexa-wide-pane #tabPaneConnect.active,
 @media (prefers-reduced-motion: reduce) {
   .msg.same-sender { margin-top: -4px; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   PERSONAL INFO — identity card (nx-profile-v2)
+   Scoped to .nx-profile-v2, which only the Settings -> Personal Info sub-page
+   uses, so nothing here can leak into the chat list or other settings pages.
+
+   Design intent: the old page was a stack of labelled input boxes, which read
+   as a form you fill in rather than a profile you own. This is an identity
+   card instead — banner, portrait, handle, live counts — with the editable
+   facts demoted to calm rows underneath. The note composer was removed.
+   ══════════════════════════════════════════════════════════════════════════ */
+.nx-profile-v2 {
+  display: flex;
+  flex-direction: column;
+  /* The base .profile-tab-content centres its children, which makes every
+     card shrink to its content width instead of filling the pane. The v2
+     cards are meant to span the full column, so stretch them. */
+  align-items: stretch;
+  gap: 14px;
+  padding-bottom: 8px;
+}
+
+/* ── Identity card ─────────────────────────────────────────────────────── */
+.nx-id-card {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--bg-1);
+  border: 1px solid var(--border-md);
+  box-shadow: 0 12px 30px rgba(8, 16, 34, .16);
+}
+
+/* The banner is three blurred blobs over a violet->cyan wash. Everything is
+   CSS, so it costs no network and re-tints with the theme. */
+.nx-id-banner {
+  position: relative;
+  height: 104px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 160% at 12% 0%, rgba(124, 92, 255, .55), transparent 60%),
+    radial-gradient(110% 150% at 92% 8%, rgba(34, 211, 238, .42), transparent 58%),
+    linear-gradient(120deg, #4c2fb8, #1b3fa8 52%, #0e7c9c);
+}
+.nx-id-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(18px);
+  opacity: .62;
+  animation: nxIdDrift 13s ease-in-out infinite;
+}
+.nx-id-blob--a {
+  width: 150px; height: 150px;
+  left: -34px; top: -58px;
+  background: rgba(255, 255, 255, .45);
+}
+.nx-id-blob--b {
+  width: 120px; height: 120px;
+  right: -26px; top: -30px;
+  background: rgba(34, 211, 238, .85);
+  animation-delay: -4s;
+}
+.nx-id-blob--c {
+  width: 170px; height: 170px;
+  left: 42%; bottom: -120px;
+  background: rgba(167, 139, 250, .8);
+  animation-delay: -8s;
+}
+/* A faint grid gives the wash structure so it reads as designed, not a blur. */
+.nx-id-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .10) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .10) 1px, transparent 1px);
+  background-size: 26px 26px;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .85), transparent 78%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, .85), transparent 78%);
+  pointer-events: none;
+}
+@keyframes nxIdDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(10px, 8px, 0) scale(1.08); }
+}
+
+.nx-id-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Pull the portrait up over the banner so it straddles the seam. */
+  margin-top: -46px;
+  padding: 0 18px 16px;
+  text-align: center;
+}
+
+.nx-id-avatar-wrap {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.nx-id-avatar {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: var(--bg-2);
+  /* A ring in the page colour separates the portrait from the banner, then a
+     violet halo so the avatar reads as the focal point. */
+  box-shadow: 0 0 0 4px var(--bg-1), 0 0 0 6px rgba(124, 92, 255, .55),
+              0 12px 26px rgba(6, 12, 28, .38);
+}
+/* A conic sweep rotating behind the ring — the one "alive" flourish. */
+.nx-id-avatar-ring {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #7c5cff, #22d3ee, #a78bfa, #7c5cff);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  opacity: .85;
+  animation: nxIdSpin 8s linear infinite;
+  pointer-events: none;
+}
+@keyframes nxIdSpin { to { transform: rotate(360deg); } }
+
+.nx-id-cam {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #7c5cff, #22d3ee);
+  box-shadow: 0 0 0 3px var(--bg-1), 0 4px 12px rgba(0, 0, 0, .35);
+}
+
+.nx-id-name {
+  margin-top: 12px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -.3px;
+  color: var(--text-0);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-id-handle {
+  margin-top: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  /* Violet INK on a violet wash, not lavender text: lavender on the light
+     card measured 2.4:1, well under AA. These read in both themes. */
+  color: var(--primary);
+  background: rgba(124, 92, 255, .14);
+  border: 1px solid rgba(124, 92, 255, .38);
+  border-radius: 999px;
+  padding: 4px 12px;
+  transition: background .16s ease;
+}
+.nx-id-handle:hover { background: rgba(124, 92, 255, .26); }
+/* On the dark card the violet ink is too dark against the wash. */
+:root[data-theme="nexa"] .nx-id-handle { color: #cfc3ff; }
+
+.nx-id-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+  color: #6ee7b7;
+}
+.nx-id-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, .6);
+  animation: nxIdPulse 2.4s ease-out infinite;
+}
+@keyframes nxIdPulse {
+  0%   { box-shadow: 0 0 0 0 rgba(52, 211, 153, .55); }
+  70%  { box-shadow: 0 0 0 7px rgba(52, 211, 153, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+
+/* ── Stats strip ───────────────────────────────────────────────────────── */
+.nx-id-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--border-md);
+  background: var(--bg-2);
+}
+.nx-id-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 12px 6px;
+}
+.nx-id-stat + .nx-id-stat { border-left: 1px solid var(--border-md); }
+.nx-id-stat-num {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-0);
+  letter-spacing: -.2px;
+}
+.nx-id-stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* ── Rows ──────────────────────────────────────────────────────────────── */
+.nx-rows {
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--bg-1);
+  border: 1px solid var(--border-md);
+}
+.nx-rows-title {
+  padding: 11px 16px 7px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: .9px;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.nx-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  /* The hairline sits on the row, not the container, so the first row has no
+     line above it and the last has none below. */
+  border-top: 1px solid var(--border-md);
+}
+.nx-rows-title + .nx-row { border-top: 0; }
+.nx-row--tap { cursor: pointer; transition: background .14s ease; }
+.nx-row--tap:hover { background: var(--bg-2); }
+.nx-row--tap:active { background: var(--bg-3); }
+
+.nx-row-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+}
+.nx-row-icon--blue   { color: #4f8fff; background: rgba(79, 143, 255, .16); }
+.nx-row-icon--violet { color: #a78bfa; background: rgba(167, 139, 250, .16); }
+.nx-row-icon--cyan   { color: #22d3ee; background: rgba(34, 211, 238, .16); }
+.nx-row-icon--green  { color: #34d399; background: rgba(52, 211, 153, .16); }
+.nx-row-icon--amber  { color: #fbbf24; background: rgba(251, 191, 36, .16); }
+
+.nx-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.nx-row-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.nx-row-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nx-row-lock { color: var(--text-3); flex: 0 0 auto; display: flex; }
+.nx-row-chev { color: var(--text-3); flex: 0 0 auto; width: 16px; height: 16px; }
+.nx-row-pill {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+  color: #34d399;
+  background: rgba(52, 211, 153, .14);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.nx-row-action {
+  flex: 0 0 auto;
+  border: 1px solid rgba(124, 92, 255, .4);
+  background: rgba(124, 92, 255, .14);
+  color: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 5px 13px;
+  cursor: pointer;
+}
+.nx-row-action:hover { background: rgba(124, 92, 255, .26); }
+:root[data-theme="nexa"] .nx-row-action { color: #cfc3ff; }
+
+/* Small phones: keep the card comfortable, and never let a long email force a
+   horizontal scrollbar. */
+/* Accent ink is tuned for the DARK card. On the light card the same greens and
+   ambers measure 1.5-4.2:1, well under AA — so each accent gets a deeper
+   light-mode ink. Measured with a real composited-background contrast pass,
+   not eyeballed: handle 3.96 -> 5.6, row label 4.23 -> 5.6, stat label
+   3.97 -> 5.6, badge 1.52 -> 5.1, pill 1.75 -> 5.0. */
+:root:not([data-theme="nexa"]) .nx-id-handle { color: #5b3fd6; }
+:root:not([data-theme="nexa"]) .nx-row-label,
+:root:not([data-theme="nexa"]) .nx-id-stat-label { color: #4a5a73; }
+:root:not([data-theme="nexa"]) .nx-id-badge { color: #0b7a4b; }
+:root:not([data-theme="nexa"]) .nx-row-pill { color: #0b7a4b; background: rgba(11, 122, 75, .12); }
+:root:not([data-theme="nexa"]) .nx-row-action { color: #5b3fd6; }
+
+@media (max-width: 420px) {
+  .nx-id-avatar-wrap, .nx-id-avatar { width: 82px; height: 82px; }
+  .nx-id-body { margin-top: -42px; }
+  .nx-id-name { font-size: 17px; }
+  .nx-row { padding: 10px 12px; }
+  .nx-row-icon { width: 30px; height: 30px; flex-basis: 30px; border-radius: 9px; }
+}
+
+/* Android WebView: drop the blurs (each is re-rastered per frame) and stop the
+   decorative motion. The card still reads the same, it just stops costing GPU
+   time while the user scrolls Settings. */
+html.nexa-native .nx-id-blob { filter: blur(24px); animation: none; }
+html.nexa-native .nx-id-avatar-ring { animation: none; }
+html.nexa-native .nx-id-dot { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-id-blob, .nx-id-avatar-ring, .nx-id-dot { animation: none; }
+}

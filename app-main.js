@@ -2506,6 +2506,10 @@ function startConnectionsListener() {
       renderConnectTab();
       renderStoriesBar();
       updateConnectTabDot();
+      // Keep the Personal Info stats honest while the pane is open — a
+      // request accepted on another device should tick the count up
+      // without the user backing out and reopening Settings.
+      renderProfileStats();
       nexaBootStep('connections');
       // Already looking at the tab? Keep it marked seen so the dot doesn't
       // pop while the user is on the Connect screen.
@@ -5653,23 +5657,141 @@ function renderProfileTab() {
   const pPic = document.getElementById("profileTabPic");
   if (pPic) pPic.src = myPic;
 
+  const resolvedName = myName === "Loading…"
+    ? (currentUser.displayName || currentUser.email?.split('@')[0] || "User")
+    : myName;
   const pNameDisplay = document.getElementById("profileTabNameDisplay");
-  if (pNameDisplay) pNameDisplay.textContent = myName === "Loading…" ? (currentUser.displayName || currentUser.email?.split('@')[0] || "User") : myName;
+  if (pNameDisplay) pNameDisplay.textContent = resolvedName;
+  const pRowName = document.getElementById("profileRowName");
+  if (pRowName) pRowName.textContent = resolvedName;
 
   const pUsername = document.getElementById("profileTabUsername");
   if (pUsername) {
     const meDoc = allUsersData.find(u => u.uid === currentUser.uid);
     const myUsername = (meDoc && (meDoc.username || meDoc.usernameField)) || _myUsername || (currentUser.email ? currentUser.email.split('@')[0] : '');
     pUsername.textContent = myUsername ? '@' + myUsername : '@—';
+    const pRowUsername = document.getElementById("profileRowUsername");
+    if (pRowUsername) pRowUsername.textContent = pUsername.textContent;
   }
 
   const pEmail = document.getElementById("profileTabEmail");
   if (pEmail) pEmail.textContent = currentUser.email || "No email";
 
-  loadProfileNote();
+  renderProfileStats();
   refreshMyUsernameInfo();
 }
 
+
+/* ── Personal Info: stats, copy, share ────────────────────────────────────
+
+   All three are read from data the app already holds. Deliberately no new
+   Firestore reads: the profile page used to be free to open, and a page that
+   fans out queries every time Settings is tapped is how the Spark quota gets
+   burned. `myConnections` and `userStatuses` are live listeners; `createdAt`
+   comes from the users snapshot. */
+/* number | Firestore Timestamp | {seconds} -> ms. Mirrors groupCreatedAtMs;
+   kept local because that one is named for groups and lives 10k lines away. */
+function nexaMs(v) {
+  if (!v) return 0;
+  if (typeof v === 'number') return v;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  return 0;
+}
+
+function renderProfileStats() {
+  if (!currentUser) return;
+
+  const conns = document.getElementById("profileStatConnections");
+  if (conns) {
+    let n = 0;
+    try {
+      const map = window.nexaMyConnections || myConnections || {};
+      n = Object.keys(map).filter(k => map[k] && map[k].status === "accepted").length;
+    } catch (_) { n = 0; }
+    conns.textContent = String(n);
+  }
+
+  const stories = document.getElementById("profileStatStories");
+  if (stories) {
+    let n = 0;
+    try {
+      const mine = (userStatuses && userStatuses[currentUser.uid]) || [];
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      n = mine.filter(s => (s.createdAt || 0) >= cutoff).length;
+    } catch (_) { n = 0; }
+    stories.textContent = String(n);
+  }
+
+  const joined = document.getElementById("profileStatJoined");
+  if (joined) {
+    let label = "—";
+    try {
+      const meDoc = allUsersData.find(u => u.uid === currentUser.uid);
+      const ms = meDoc ? nexaMs(meDoc.createdAt) : 0;
+      if (ms) {
+        label = new Date(ms).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+      }
+    } catch (_) { label = "—"; }
+    joined.textContent = label;
+  }
+}
+
+/* Copy the handle. execCommand is the fallback because clipboard.writeText is
+   unavailable on http origins and inside some WebView configs. */
+function copyMyHandle() {
+  const el = document.getElementById("profileTabUsername");
+  const raw = (el ? el.textContent : "").trim();
+  const handle = raw.replace(/^@+/, "");
+  if (!handle || handle === "\u2014") {
+    showNotifToast("No username to copy yet", "error");
+    return;
+  }
+  const done = () => showNotifToast("\u2713 @" + handle + " copied", "success");
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText("@" + handle).then(done).catch(() => fallbackCopy("@" + handle, done));
+      return;
+    }
+  } catch (_) {}
+  fallbackCopy("@" + handle, done);
+}
+
+function fallbackCopy(text, done) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+    done();
+  } catch (_) {
+    showNotifToast("Could not copy — long-press your username instead", "error");
+  }
+}
+
+/* Share the handle. Native share sheet where available, copy otherwise — a
+   silent no-op would be worse than a copy the user can see succeeded. */
+function shareMyProfile() {
+  const el = document.getElementById("profileTabUsername");
+  const handle = (el ? el.textContent : "").trim().replace(/^@+/, "");
+  if (!handle || handle === "\u2014") {
+    showNotifToast("No username to share yet", "error");
+    return;
+  }
+  const text = "Find me on Nexa: @" + handle;
+  try {
+    if (navigator.share) {
+      navigator.share({ title: "Nexa", text: text }).catch(() => {});
+      return;
+    }
+  } catch (_) {}
+  fallbackCopy(text, () => showNotifToast("\u2713 Invite copied", "success"));
+}
 
 const NEXA_USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 
@@ -5691,16 +5813,18 @@ async function refreshMyUsernameInfo() {
       pUsername.textContent = myUsername
         ? '@' + myUsername
         : (currentUser.email ? '@' + currentUser.email.split('@')[0] : '@\u2014');
+      const pRowUsername = document.getElementById("profileRowUsername");
+      if (pRowUsername) pRowUsername.textContent = pUsername.textContent;
     }
 
     const btn = document.getElementById("changeUsernameBtn");
     if (btn) btn.style.display = used ? "none" : "inline-flex";
 
-    const hint = document.getElementById("profileUsernameHint");
-    if (hint) {
-      hint.innerHTML = used
-        ? '\uD83D\uDD12 Your @username is locked and cannot be changed.<span style="display:block;margin-top:2px;">Other people find you by this handle \u2014 share it anywhere.</span>'
-        : '\uD83D\uDD8A You can change your @username <strong>once</strong>.<span style="display:block;margin-top:2px;">Other people find you by this handle \u2014 share it anywhere.</span>';
+    const copySub = document.getElementById("profileCopySub");
+    if (copySub) {
+      copySub.textContent = used
+        ? 'Locked \u2014 others find you by this'
+        : 'You can change this once'
     }
 
     const refInput = document.getElementById("referralLinkInput");
@@ -5812,81 +5936,11 @@ async function saveUsernameChange() {
 }
 
 
-/* =========================================================================
-   PROFILE NOTES — 24-hour note shown on the user's profile (WhatsApp-style)
-   Stored in Firestore: profile_notes/{uid} = { text, createdAt, updatedAt }
-   Auto-expires after 24h (enforced on read + a cleanup tick).
-   ========================================================================= */
-let profileNoteUnsub = null;
-
-function loadProfileNote() {
-  if (!currentUser || !window.db) return;
-  if (profileNoteUnsub) { profileNoteUnsub(); profileNoteUnsub = null; }
-  profileNoteUnsub = window.db.collection("profile_notes").doc(currentUser.uid)
-    .onSnapshot(doc => {
-      const display = document.getElementById("profileNoteDisplay");
-      const input = document.getElementById("profileNoteInput");
-      if (!display) return;
-      const data = doc.data();
-      const now = Date.now();
-      const expired = data && data.createdAt && (now - data.createdAt > 24 * 60 * 60 * 1000);
-      if (!data || !data.text || expired) {
-        display.innerHTML = '<div class="note-empty">No active note. Add one above!</div>';
-        if (input) input.value = "";
-        return;
-      }
-      const remaining = 24 * 60 * 60 * 1000 - (now - data.createdAt);
-      display.innerHTML = `
-        <div class="note-active-card">
-          <div class="note-active-text">${linkify(data.text)}</div>
-          <div class="note-active-meta"><i data-lucide="clock" style="width: 12px; height: 12px; vertical-align: -1px;"></i> Expires in ${formatTimeRemaining(remaining)} • <a href="#" onclick="deleteProfileNote(); return false;" style="color: var(--danger, #ef4444);">Remove</a></div>
-        </div>`;
-      if (window.lucide) lucide.createIcons();
-      if (input) input.value = data.text;
-    }, err => console.warn("Profile note listener error:", err));
-}
-
-async function saveProfileNote() {
-  if (!currentUser) return;
-  const input = document.getElementById("profileNoteInput");
-  const text = input?.value.trim();
-  if (!text) { showNotifToast("Please write something first", "error"); return; }
-  const btn = document.getElementById("noteSaveBtn");
-  if (btn) { btn.disabled = true; btn.textContent = "Posting..."; }
-  try {
-    await window.db.collection("profile_notes").doc(currentUser.uid).set({
-      text: text,
-      uid: currentUser.uid,
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    }, { merge: true });
-    showNotifToast("✓ Note posted to your profile!", "success");
-    if (input) input.value = "";
-  } catch (err) {
-    showNotifToast("Failed to save note: " + err.message, "error");
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Post"; }
-  }
-}
-
-async function deleteProfileNote() {
-  if (!currentUser) return;
-  try {
-    await window.db.collection("profile_notes").doc(currentUser.uid).delete();
-    showNotifToast("Note removed", "info");
-  } catch (err) {
-    showNotifToast("Failed to remove note: " + err.message, "error");
-  }
-}
-
-function formatTimeRemaining(ms) {
-  if (ms <= 0) return "soon";
-  const h = Math.floor(ms / (60 * 60 * 1000));
-  const m = Math.floor((ms % (60 * 60 * 1000)) / (60 * 1000));
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
-
+/* The self-note composer was removed from Personal Info: a 24h note pinned to
+   your own profile added a text box and a Firestore listener for something
+   almost nobody used, and it competed with the identity card. Reading OTHER
+   users' notes is untouched (fetchUserNote below) so a note posted before this
+   change still renders on their profile. */
 // Fetch another user's active note for the profile modal (one-time read).
 // Logs permission errors distinctly so an undeployed firestore.rules (the
 // usual cause of "the note doesn't show on their profile") is visible in the
