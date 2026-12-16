@@ -78,6 +78,10 @@ console.log("\n3) completing every step reveals the app (no safety timeout neede
     document: { getElementById: () => null },
     requestAnimationFrame: () => {},
     setTimeout: () => {},
+    // The boot code reads window.performance.now() to stamp the reveal. Without
+    // a window stub this threw ReferenceError and took the whole suite down,
+    // which is why this file looked permanently red.
+    window: { performance: { now: () => Date.now() } },
   };
   vm.createContext(ctx);
   vm.runInContext(
@@ -189,8 +193,17 @@ console.log("\n5) the orb loader is present and animated");
       // .nexa-done transition is 0.3s => teardown must be >= 300ms.
       return t !== null && t >= 300;
     })());
-  ok("the splash font is declared inline (no reflow when dashboard.css lands)",
-    /<style>[\s\S]{0,4000}?html, body \{[\s\S]{0,300}?font-family: 'Plus Jakarta Sans'/.test(HTML));
+  // The inline first-paint block must declare the SAME stack dashboard.css uses
+  // for html/body, or the splash's wordmark re-shapes when the stylesheet lands.
+  // Assert equality rather than a hardcoded family name: the app moved to the
+  // system stack, and pinning the old webfont name made this check rot.
+  ok("the splash font is declared inline (no reflow when dashboard.css lands)", (() => {
+    const inline = HTML.match(/html, body \{[\s\S]{0,400}?font-family:\s*([^;]+);/);
+    const sheet = CSS.match(/html, body \{[\s\S]{0,600}?font-family:\s*([^;]+);/);
+    if (!inline || !sheet) return false;
+    const norm = (s) => s.replace(/\s+/g, " ").replace(/["']/g, "").trim().toLowerCase();
+    return norm(inline[1]) === norm(sheet[1]);
+  })());
 
   // ── "the splash shakes when the app opens" ───────────────────────────────
   // Three separate causes, all measured in a real browser, all locked here.

@@ -968,7 +968,13 @@ function nexaSplashStage2() {
   // deferred, so on a fast open the mark may already have been on screen for
   // longer than the dwell — waiting the full 550ms again would leave a bare
   // logo sitting there for a beat it has already served.
-  const now = (window.performance && performance.now) ? performance.now() : Date.now();
+  // Read performance off `window` consistently: the guard tested
+  // window.performance but then called the bare global, which is undefined
+  // in any context that supplies window without also supplying performance
+  // (non-browser hosts and the boot test's vm sandbox).
+  const now = (window.performance && typeof window.performance.now === "function")
+    ? window.performance.now()
+    : Date.now();
   const shownAt = typeof window.__nexaSplashShownAt === "number" ? window.__nexaSplashShownAt : now;
   const wait = Math.max(0, (SPLASH_MARK_DWELL_MS || 550) - (now - shownAt));
   setTimeout(() => {
@@ -20323,6 +20329,11 @@ function toggleShowOriginalPref() {
    property; redefining it throws and halts init). */
 try {
   window.BACKEND_URL = BACKEND_URL;
+  /* Synchronous accessor for the cached @handle. getMyUsername() is async and
+     awaits a Firestore read; nexa-videos.js needs the value while building a
+     video doc, so it reads the cache directly and gets '' until the first
+     resolve lands (the watermark falls back to the display name meanwhile). */
+  window.nexaMyUsername = function () { try { return _myUsername || ''; } catch (_) { return ''; } };
   Object.defineProperties(window, {
     nexaMyConnections: {
       configurable: true,

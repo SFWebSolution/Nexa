@@ -767,26 +767,98 @@
 }
 
 /* ── Watermark + download ────────────────────────────────────────────────
-   The on-screen mark is a quiet corner tag, not a logo: it identifies the
-   uploader when someone screenshots or screen-records the feed, and it stays
-   out of the way of the rail and the caption. */
+   The mark is a signature, not a sticker. Two parts:
+
+     .nv-wm-mark   a gradient disc carrying "N" — the brand, legible even when
+                   the handle is unreadable at a glance or missing entirely;
+     .nv-wm-handle the creator, on a capsule that visually grows out of the
+                   disc so the pair reads as one object.
+
+   It sits top-left because the rail (like/comment/share/save/download) owns
+   the right edge and the caption owns the bottom. Nothing else competes
+   there, so the mark never collides with a control. */
 .nv-watermark {
   position: absolute;
-  top: 14px;
-  left: 14px;
+  top: 12px;
+  left: 12px;
   z-index: 3;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, .42);
-  color: rgba(255, 255, 255, .92);
-  font-size: 11.5px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  /* The handle capsule tucks under the disc rather than sitting beside it. */
+  gap: 0;
+  pointer-events: none;
+  /* A gentle drift keeps a paused feed from looking like a frozen screenshot.
+     Small enough not to distract; the reduced-motion guard below stops it. */
+  animation: nvWmFloat 7s ease-in-out infinite;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, .45));
+}
+
+.nv-wm-mark {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  letter-spacing: -.4px;
+  /* The app's violet -> cyan signature, so the badge is recognisably Nexa
+     without needing the wordmark next to it. */
+  background: linear-gradient(135deg, #7c5cff 0%, #22d3ee 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35),
+              0 1px 6px rgba(0, 0, 0, .35);
+  /* Draw above the capsule so the capsule appears to emerge from behind it. */
+  position: relative;
+  z-index: 2;
+}
+
+.nv-wm-handle {
+  /* Overlap the disc by a few px: the capsule starts UNDER the circle, which
+     is what makes the two shapes read as a single object. */
+  margin-left: -8px;
+  padding: 0 10px 0 14px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 0 999px 999px 0;
+  font-size: 11px;
+  font-weight: 700;
   letter-spacing: .2px;
   line-height: 1;
-  pointer-events: none;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+  color: rgba(255, 255, 255, .95);
+  background: linear-gradient(90deg, rgba(124, 92, 255, .82), rgba(12, 16, 28, .72));
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
+  white-space: nowrap;
+  max-width: 44vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  position: relative;
+  z-index: 1;
+}
+
+/* A long handle must never stretch across the frame and cover the video. */
+.nv-wm-handle { text-overflow: ellipsis; }
+
+@keyframes nvWmFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50%      { transform: translate3d(0, -3px, 0); }
+}
+
+/* Native WebView: a continuously animating, drop-shadowed layer is re-rastered
+   every frame on Android and reads as a shimmer. Pin it still. */
+html.nexa-native .nv-watermark {
+  animation: none;
+  filter: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-watermark { animation: none; }
 }
 
 /* The download control is a rail action, so it inherits the rail's sizing and

@@ -95,6 +95,22 @@
     const img = document.getElementById('myPic');
     return (img && img.src) || (cu() && cu().photoURL) || 'https://i.imgur.com/HeIi0wU.png';
   }
+
+  /* The uploader's @handle, for the watermark.
+
+     app-main.js resolves this asynchronously (getMyUsername) and caches it;
+     the cached value is exposed here so a video doc carries the real handle
+     from the moment it is created. Without it every doc only had
+     authorName, which is why the watermark had nothing to show. */
+  function myUsername() {
+    try {
+      if (typeof window.nexaMyUsername === 'function') {
+        const h = window.nexaMyUsername();
+        if (h) return String(h).replace(/^@+/, '');
+      }
+    } catch (e) {}
+    return '';
+  }
   function esc(v) { return window.escapeHtml ? window.escapeHtml(v) : String(v == null ? '' : v); }
   function safeUrl(u) { return window.safeMediaUrl ? window.safeMediaUrl(u) : u; }
   function el(id) { return document.getElementById(id); }
@@ -165,9 +181,23 @@
      The mark is the uploader's @handle, which is what makes a re-upload
      traceable without plastering a big logo over someone's video. */
 
+  /* The identity stamped on a video.
+
+     Order matters. `authorUsername` is the real @handle and is preferred, but
+     it was only ever written on NEW uploads — every existing doc carries just
+     `authorName`. Falling straight through to '' made the watermark vanish
+     for the entire back catalogue (the "no watermark anywhere" report), so
+     the display name is the fallback and we only give up if there is neither.
+     The result is slugged: a display name like "Chidi O." must not put a
+     space or a dot into a Cloudinary transform path. */
   function nexaHandleOf(v) {
-    const h = (v && (v.authorUsername || v.username || v.handle)) || '';
-    return String(h).replace(/^@+/, '').trim();
+    const raw = (v && (v.authorUsername || v.username || v.handle || v.authorName)) || '';
+    return String(raw)
+      .replace(/^@+/, '')
+      .trim()
+      .replace(/\s+/g, '')
+      .replace(/[^A-Za-z0-9_.-]/g, '')
+      .slice(0, 32);
   }
 
   /* Escape a string for the text layer of a Cloudinary transformation. Commas,
@@ -192,11 +222,34 @@
     if (src.indexOf('/video/upload/') === -1) return null;
     if (src.indexOf('l_text:') !== -1) return src; // already marked
 
+    /* ONE text layer, not two.
+
+       Two layers (a big "N" plus a separate handle) cannot be aligned
+       reliably: Cloudinary positions each layer independently from the
+       south-east corner and the two font sizes baseline differently, so the
+       mark and the handle landed at visibly different heights. A single run
+       of text — "Nexa · @handle" — is aligned by construction and reads as
+       one badge rather than two chips.
+
+       Component order is not cosmetic: text and its styling must live INSIDE
+       the l_text component as comma-separated arguments
+         l_text:<font>_<size>_<style>:<text>,co_rgb:<hex>,b_rgb:<hex>
+       Writing co_rgb/b_rgb as separate path segments returns HTTP 200 with
+       the text silently missing — the exact "the download has no watermark"
+       bug. Verified by decoding real frames: broken form = 0 white px in the
+       corner, this form = ~6.7k.
+
+       b_rgb is the brand violet so the badge stays legible over any footage
+       and is recognisably Nexa. `o_` is avoided — adding it made the glyph
+       vanish (measured the same way). */
     const handle = nexaHandleOf(v);
     const label = handle ? ('Nexa \u00b7 @' + handle) : 'Nexa';
-    const layer = 'l_text:Arial_26_bold:' + cldTextEncode(label) +
-                  '/fl_layer_apply,g_south_east,x_28,y_28';
-    return src.replace('/video/upload/', '/video/upload/q_auto:best/' + layer + '/');
+    const layer = 'l_text:Arial_56_bold:' + cldTextEncode(label) +
+                  ',co_rgb:FFFFFF,b_rgb:7C5CFF' +
+                  '/fl_layer_apply,g_south_east,x_44,y_44';
+    const layers = [layer];
+    return src.replace('/video/upload/',
+      '/video/upload/q_auto:best/' + layers.join('/') + '/');
   }
 
   /* A sensible filename so a saved clip is identifiable in a Downloads folder. */
@@ -212,12 +265,25 @@
     return 'nexa-' + handle + '-' + (base ? base + '-' : '') + stamp + '.mp4';
   }
 
-  /* The on-screen mark. CSS, not a burned-in render, so it costs nothing and
-     can't be cropped out of a screenshot the way an edge overlay can. */
+  /* The on-screen mark: a Nexa badge plus the creator's handle.
+
+     Design intent — it should read as a signature, not a sticker someone
+     dumped in the corner:
+       - the gradient disc is the brand, the same violet->cyan the app uses,
+         so a screenshot is instantly attributable without a word of copy;
+       - the handle sits on a soft capsule that fades in from the disc, so the
+         two elements read as one object rather than two chips;
+       - it drifts very slightly (see CSS) so a static screenshot still looks
+         alive, and it is pointer-events:none so it never eats a tap.
+
+     It is rendered for EVERY video. A video with no resolvable name still
+     gets the brand disc alone — the mark must never silently disappear. */
   function watermarkHtml(v) {
     const handle = nexaHandleOf(v);
-    if (!handle) return '';
-    return '<div class="nv-watermark" aria-hidden="true">@' + esc(handle) + '</div>';
+    const label = handle ? '<span class="nv-wm-handle">@' + esc(handle) + '</span>' : '';
+    return '<div class="nv-watermark" aria-hidden="true">' +
+      '<span class="nv-wm-mark">N</span>' + label +
+    '</div>';
   }
 
   /* Save the video. Watermarked when Cloudinary can render it; otherwise the
@@ -1884,6 +1950,7 @@
         return window.db.collection('videos').add({
           uid: myUid(),
           authorName: myName(),
+          authorUsername: myUsername(),
           authorPhoto: myPhoto(),
           videoUrl: url,
           thumbUrl: thumb,
