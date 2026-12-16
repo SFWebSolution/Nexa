@@ -4114,3 +4114,34 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `.has-photo` on `#nxProfileCover`, which drops `.nx-profile-cover-fx` to 30%
   opacity. Decorative blobs/ring are `animation: none` + `filter: none` under
   `html.nexa-native` and under `prefers-reduced-motion`.
+
+## Video watermark + runtime badge (do NOT regress)
+- **The burned-in download watermark is TRANSPARENT — no `b_rgb`.** `watermarkedVideoUrl()`
+  (`nexa-videos.js`) used `l_text:…,co_rgb:FFFFFF,b_rgb:7C5CFF`, and `b_rgb` paints a
+  SOLID rectangle behind the words. Decoded from a real Cloudinary render: **18,455 flat
+  violet pixels**, which is the "just text with a background colour, blocking the video"
+  complaint. It is now the SAME text emitted twice — `co_rgb:00000060` (60% black) at
+  `x_47,y_47` under `co_rgb:FFFFFF` at `x_44,y_44` — a drop shadow built from two layers.
+  Same frame, same counter: **0 violet pixels**. Do NOT put `b_rgb` back on that layer.
+- **Two layers are fine HERE; they must be the same string at the same size.** The old
+  "two layers cannot be aligned" rule existed because a big `N` and a separate handle
+  used different font sizes and baselined differently. Two same-size copies of one
+  string can only differ by their offset, so they are aligned by construction.
+  `tests/video-watermark.test.js` asserts both layers share the font size AND the string.
+- **`co_rgb` must stay INSIDE the `l_text` component (comma-separated).** Written as its
+  own path segment it returns HTTP 200 with the text silently missing — the "download has
+  no watermark" bug. `o_` on a text layer makes the glyph vanish; avoid it.
+- **`.nv-dur` lives UNDER the watermark (`top:44px; left:12px`), not at top-left.** It was
+  an opaque 46% pill at `top:16px/left:14px`, i.e. inside the brand badge
+  (`top:12px/left:12px`, 26px tall) — measured at 390px it covered **88% of the mark**
+  (pill x14-102 y16-36 vs badge x12-119 y12-38) and blanked that corner of the picture.
+  The available space was measured, not guessed: top-right = `.nv-focus` + `.nv-sound`,
+  right column = `.nv-rail` (runs to y667), bottom-left = `.nv-meta` (caption), bottom
+  edge = `.nv-progress`. The only free zone is under the mark. Keep the badge's scrim at
+  **≤ 30% opacity** (currently 26% + a hairline border); a heavier one is a plate by
+  another name. `html.nexa-native` drops its `backdrop-filter`.
+- **The badge keeps its "watched / total" readout.** Only its position changed; the
+  `0:00 / total` start and the live `fmtDur(currentTime) / fmtDur(duration)` paint are
+  pinned by `tests/videos-player.test.js` and `tests/invite-links.test.js`. Do not
+  "simplify" it to the length alone — that breaks three assertions and loses information
+  the user relies on.
