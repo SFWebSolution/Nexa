@@ -870,7 +870,7 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   card-in-a-list styling. A bare `.notif-item` rule in the settings block breaks
   the modal; the test asserts every override carries the `.settings-group`
   ancestor.
-- `tests/settings-card-style.test.js` (47 assertions) pins the markup being
+- `tests/settings-card-style.test.js` (54 assertions) pins the markup being
   untouched (28 rows / 22 groups / all inner wrappers), the card matching
   `.nx-rows` token-for-token, the widget insets, the `.notif-item` scoping, the
   light-mode ink, the whole-pixel hairline invariants and CRLF. Mutation-tested:
@@ -902,6 +902,32 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - Verify with geometry probes, not eyeballing: assert every card edge and
   divider top is within 0.02px of an integer, across all 14 screens × both
   themes × 320–768px.
+- **A column flex container SQUASHES its children instead of scrolling.** This
+  bit `.settings-subpage-body` exactly like it had already bitten
+  `.settings-scroll-area`. Both are `display:flex; flex-direction:column;
+  overflow-y:auto`, so every card is a flex item and `flex-shrink` defaults to
+  `1`. When the page got taller than the pane the browser compressed all the
+  cards to fit rather than overflowing — and because `.settings-group` is
+  `overflow:hidden`, the squeezed content was cut with no scrollbar and no
+  warning. On a 390×700 phone Privacy & Security lost **230px** (App Lock, Hide
+  Preview and "Good to know" all truncated) and `body.scrollHeight ===
+  body.clientHeight`, so the rest was unreachable. Fix: `.settings-subpage-body
+  > * { flex-shrink: 0 }` plus `flex-shrink: 0` on `.settings-subpage-header`.
+  Any NEW column-flex scroller needs the same guard. This is why the settings
+  sub-pages looked "squashed / not showing well" on real phones while every
+  desktop probe passed — desktop panes are tall enough to hide it.
+- **The root list and a sub-page are MUTUALLY EXCLUSIVE at every width.**
+  `openSettingsSubPage()` adds `.hidden` to `#settingsRoot` and `.active` to the
+  sub-page. The wide-desktop block
+  (`@media (min-width:1024px) body.nexa-wide-pane #tabPaneSettings >
+  .settings-root`) set `display:flex` at specificity (0,3,1), which outranked the
+  base `.settings-root.hidden{display:none}` at (0,2,0). So on a laptop the
+  ENTIRE category list stayed rendered above the sub-page (~1278px of it, the
+  sub-page starting at y=1278, below the fold) and those rows were still live —
+  tapping one navigated to yet another sub-page. Fixed two ways: the base rule
+  is now `display:none !important` (being hidden is a STATE no layout rule may
+  resurrect) and the wide-pane block re-asserts
+  `... > .settings-root.hidden { display:none }`. Do NOT remove either.
 
 ## Composer send button + input pill (do NOT regress)
 - The send button (`#composerSendBtn .btn-send`) sets ONE token for both axes:

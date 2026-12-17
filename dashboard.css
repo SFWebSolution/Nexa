@@ -12593,7 +12593,10 @@ html, body, .app, .sidebar, .chat-header, .input-area, .messages, .bubble, .user
 /* Only one of root / sub-page is visible at a time. */
 .settings-root.hidden,
 .settings-subpage:not(.active) {
-  display: none;
+  /* !important because several layout blocks (notably the wide-desktop pane
+     rules) set `display:flex` on these elements at higher specificity. Being
+     hidden is a STATE, and no layout rule should be able to resurrect it. */
+  display: none !important;
 }
 
 .settings-root,
@@ -12659,6 +12662,24 @@ html, body, .app, .sidebar, .chat-header, .input-area, .messages, .bubble, .user
   overflow-y: auto;
   flex: 1;
   min-height: 0;
+}
+
+/* Same trap as .settings-scroll-area: this is a COLUMN flex container, so each
+   card is a flex item and shrinks by default. When the page was taller than the
+   pane the browser squeezed every card to fit instead of scrolling — and since
+   .settings-group is `overflow:hidden`, the squeezed content was silently
+   clipped. On a 390x700 phone that cut 230px out of Privacy & Security (App
+   Lock, Hide Preview and "Good to know" all truncated) and the body reported
+   scrollHeight === clientHeight, so it could not even be scrolled to the rest.
+   Cards must never shrink below their content. */
+.settings-subpage-body > * {
+  flex-shrink: 0;
+}
+
+/* The header is a flex item of the same column, so pin it too: a tall sub-page
+   must scroll under a fixed header, never compress it. */
+.settings-subpage-header {
+  flex-shrink: 0;
 }
 
 /* The relocated profile markup brings its own padding; drop it here so the
@@ -17884,6 +17905,15 @@ body.nexa-wide-pane #tabPaneConnect.active,
     display: flex;
     flex-direction: column;
   }
+
+  /* Root list and sub-page are MUTUALLY EXCLUSIVE. The rule above sets
+     `display:flex` on `.settings-root` at specificity (0,3,1), which outranks
+     the base `.settings-root.hidden{display:none}` at (0,2,0) — so opening a
+     sub-page on a wide screen left the whole category list rendered ABOVE it.
+     You had to scroll past ~1300px of categories to reach the page you just
+     opened, and because that leaked list was still live, tapping any row in it
+     navigated to yet another sub-page. Keep the hidden state winning. */
+  body.nexa-wide-pane #tabPaneSettings > .settings-root.hidden { display: none; }
 
   /* The Connect list is the scrolling region inside the centred column. */
   body.nexa-wide-pane #tabPaneConnect .connect-view {

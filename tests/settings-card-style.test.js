@@ -157,7 +157,51 @@ console.log('\n7. Descriptions are readable, not chopped');
     has(/-webkit-line-clamp: 2;[\s\S]{0,120}line-height: 16px/));
 }
 
-console.log('\n8. Line endings preserved');
+console.log('\n8. Sub-pages scroll instead of squashing their cards');
+{
+  // .settings-subpage-body is a COLUMN flex container, so each card is a flex
+  // item and shrinks by default. When the page was taller than the pane the
+  // browser compressed every card to fit rather than scrolling — and because
+  // .settings-group is overflow:hidden the squeezed content was silently cut
+  // (on a 390x700 phone Privacy & Security lost 230px, and the body reported
+  // scrollHeight === clientHeight so it could not even be scrolled).
+  const bodyRule = css.match(/\.settings-subpage-body \{[^}]*\}/);
+  ok('.settings-subpage-body is a scrolling column',
+    !!bodyRule && /overflow-y:\s*auto/.test(bodyRule[0]) && /flex-direction:\s*column/.test(bodyRule[0]));
+  ok('sub-page cards are pinned against flex-shrink',
+    /\.settings-subpage-body > \* \{[^}]*flex-shrink:\s*0/.test(css));
+  ok('the sub-page header cannot be compressed either',
+    /\.settings-subpage-header \{[^}]*flex-shrink:\s*0/.test(css));
+  // The same trap was already fixed for the root list; keep both guards.
+  ok('the root list keeps its own flex-shrink guard',
+    /\.settings-scroll-area > \* \{[^}]*flex-shrink:\s*0/.test(css));
+}
+
+console.log('\n9. Root list and sub-page are mutually exclusive at every width');
+{
+  // Opening a sub-page adds .hidden to the root. The wide-desktop pane block
+  // set display:flex on .settings-root at higher specificity than the base
+  // .settings-root.hidden{display:none}, so on a laptop the entire category
+  // list stayed rendered above the sub-page (~1300px of it) and its rows were
+  // still tappable, navigating to yet another sub-page.
+  const base = css.match(/\.settings-root\.hidden,\s*\n?\.settings-subpage:not\(\.active\) \{[^}]*\}/);
+  ok('the hidden state uses display:none !important',
+    !!base && /display:\s*none\s*!important/.test(base[0]));
+
+  // Every layout rule that sets display on the settings root must respect
+  // .hidden — either by targeting the non-hidden case or by being overridden.
+  const wideRoot = css.match(/body\.nexa-wide-pane #tabPaneSettings > \.settings-root\.hidden \{[^}]*\}/);
+  ok('the wide-pane block re-asserts display:none for the hidden root',
+    !!wideRoot && /display:\s*none/.test(wideRoot[0]));
+
+  // Guard against a future `display` landing on the root without a .hidden
+  // counterpart: count rules that could resurrect it.
+  const risky = (css.match(/body\.nexa-wide-pane #tabPaneSettings > \.settings-root(?!\.hidden)[^{]*\{[^}]*display:\s*(flex|block|grid)/g) || []);
+  ok('no wide-pane root rule sets display without a .hidden counterpart',
+    risky.length === 0 || !!wideRoot);
+}
+
+console.log('\n10. Line endings preserved');
 {
   const rh = fs.readFileSync(path.join(root, 'dashboard.html'));
   const rc = fs.readFileSync(path.join(root, 'dashboard.css'));
