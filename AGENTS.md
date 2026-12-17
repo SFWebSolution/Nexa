@@ -4256,3 +4256,30 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   when the sheet opens and after sending.
 - Mentions resolve against `window.allUsersData` (in memory, zero reads at post
   time). An unknown handle stays as text and is simply not a live mention.
+
+### @mention picker in comments (matches group chat — do NOT remove)
+- Group chat already resolves an `@` through a popup, so the comment composer
+  does too. Typing `@` and seeing nothing teaches people that tagging is
+  broken; the two surfaces must feel like one feature.
+- `#nvMentionPicker` / `.nv-mention-picker` lives in the sheet's FLEX FLOW,
+  immediately above `.nv-comment-input`. It is not `position:absolute` on
+  purpose: inside a bottom sheet the on-screen keyboard would cover a floating
+  popup, whereas an in-flow row simply takes space above the input. Verified at
+  390/360/1440 — picker inside the sheet, input still visible, no overflow.
+- **Picking inserts `@username`, never the display name.** A display name can
+  contain a space ("@Chidi Okeke"), which breaks the token at the space so the
+  mention never resolves and the tag silently does nothing. Usernames are
+  unique and space-free (`NEXA_USERNAME_RE`), so they always resolve back.
+  `mentionCandidates()` skips anyone without a `username` for this reason.
+- Filtering matches BOTH the handle and the display name, connections first.
+- Keyboard: `ArrowUp`/`ArrowDown` move, `Enter`/`Tab` pick, `Escape` dismisses.
+  **The `Enter` branch must run BEFORE the send handler** — otherwise Enter
+  posts a half-typed `@name` instead of picking the highlighted person. Rows
+  carry `onmousedown="event.preventDefault()"` so tapping one does not blur the
+  input and lose the caret.
+- An email (`a@b.com`) is not a mention: the `@` must start a word.
+- The picker is the INPUT method; the "Will notify" row is the CONFIRMATION
+  after it. Both stay — one lets you choose, the other proves the tag landed.
+- Logic is covered functionally in `tests/moments-search.test.js` (opens, filters
+  by handle and display name, never offers yourself, email guard, inserts the
+  username with no stray fragment, hint confirms).

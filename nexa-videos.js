@@ -321,11 +321,129 @@
     return out;
   }
 
+  /* ── @mention picker ───────────────────────────────────────────────────
+
+     Group chat already resolves an @ through a popup, so a comment must too:
+     typing @ and seeing nothing teaches people that tagging is broken. This
+     is the same interaction, scoped to people you can actually reach.
+
+     It inserts the @USERNAME (not the display name) because a display name
+     can contain spaces - "@Chidi Okeke" would break the token at the space,
+     the mention would never resolve, and the tag would silently do nothing.
+     Usernames are unique and space-free, so they always resolve back. */
+
+  let mentionPickList = [];
+  let mentionPickIndex = 0;
+  let mentionStart = -1;
+
+  function mentionPickerOpen() {
+    const box = el('nvMentionPicker');
+    return !!(box && box.style.display !== 'none');
+  }
+
+  /* People a comment can tag. Connections first (you can only tag people you
+     can reach), then anyone else already loaded, minus yourself. */
+  function mentionCandidates() {
+    const seen = {};
+    const out = [];
+    const push = (u, isConn) => {
+      if (!u || !u.uid || u.uid === myUid() || seen[u.uid]) return;
+      const handle = String(u.username || '').toLowerCase();
+      if (!handle) return;                       // nothing to insert
+      seen[u.uid] = 1;
+      out.push({ uid: u.uid, handle: handle,
+        name: u.displayName || u.name || handle, photo: u.photo || '',
+        conn: !!isConn });
+    };
+    const conns = window.nexaMyConnections || {};
+    Object.keys(conns).forEach(uid => {
+      if (!conns[uid] || conns[uid].status !== 'accepted') return;
+      push((window.allUsersData || []).find(u => u && u.uid === uid), true);
+    });
+    (window.allUsersData || []).forEach(u => push(u, false));
+    return out;
+  }
+
+  /* Find the @word the caret is sitting in, if any. */
+  function mentionQueryAt(value, caret) {
+    const upto = String(value || '').slice(0, caret);
+    const at = upto.lastIndexOf('@');
+    if (at < 0) return null;
+    /* The @ must start a word - an email like a@b.com is not a mention. */
+    if (at > 0 && !/\s/.test(upto[at - 1])) return null;
+    const frag = upto.slice(at + 1);
+    if (/[^\p{L}\p{N}_.]/u.test(frag)) return null;
+    return { start: at, query: frag.toLowerCase() };
+  }
+
+  function renderMentionPicker(query, start) {
+    const box = el('nvMentionPicker');
+    if (!box) return;
+    mentionStart = start;
+    const q = String(query || '');
+    const matches = mentionCandidates().filter(p =>
+      !q || p.handle.includes(q) || p.name.toLowerCase().includes(q));
+    mentionPickList = matches.slice(0, 6);
+    if (!mentionPickList.length) { hideMentionPicker(); return; }
+    if (mentionPickIndex >= mentionPickList.length) mentionPickIndex = 0;
+    box.innerHTML = mentionPickList.map((p, i) =>
+      '<button type="button" class="nv-mention-row' +
+        (i === mentionPickIndex ? ' active' : '') + '"' +
+        ' onmousedown="event.preventDefault()"' +
+        ' onclick="nexaVideosPickMentionAt(' + i + ')">' +
+        '<img class="nv-mention-av" src="' +
+          esc(safeUrl(p.photo || 'https://i.imgur.com/HeIi0wU.png')) + '" alt="">' +
+        '<span class="nv-mention-name">' + esc(p.name) + '</span>' +
+        '<span class="nv-mention-handle">@' + esc(p.handle) + '</span>' +
+      '</button>').join('');
+    box.style.display = 'block';
+  }
+
+  function hideMentionPicker() {
+    const box = el('nvMentionPicker');
+    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+    mentionPickList = [];
+    mentionPickIndex = 0;
+    mentionStart = -1;
+  }
+
+  function moveMentionPick(delta) {
+    if (!mentionPickList.length) return;
+    mentionPickIndex = (mentionPickIndex + delta + mentionPickList.length) %
+      mentionPickList.length;
+    const box = el('nvMentionPicker');
+    if (!box) return;
+    [...box.children].forEach((row, i) =>
+      row.classList.toggle('active', i === mentionPickIndex));
+  }
+
+  function pickMentionAt(i) {
+    const p = mentionPickList[i];
+    const inp = el('nvCommentInput');
+    if (!p || !inp) return;
+    const val = inp.value || '';
+    const caret = inp.selectionStart == null ? val.length : inp.selectionStart;
+    const start = mentionStart >= 0 ? mentionStart : val.lastIndexOf('@');
+    const token = '@' + p.handle + ' ';
+    inp.value = val.slice(0, start) + token + val.slice(caret);
+    const pos = start + token.length;
+    try { inp.setSelectionRange(pos, pos); } catch (_) {}
+    inp.focus();
+    hideMentionPicker();
+    commentInput(inp.value);
+  }
+
   /* A comment has no post button - you type and hit send - so a @mention has
      to be recognised AS YOU TYPE. Otherwise people type @chidi, nothing
      highlights, and they assume the tag took. This shows exactly who will be
      notified, which is the only honest feedback. */
   function commentInput(value) {
+    const inp = el('nvCommentInput');
+    const caret = inp && inp.selectionStart != null
+      ? inp.selectionStart : String(value || '').length;
+    const at = mentionQueryAt(value, caret);
+    if (at) renderMentionPicker(at.query, at.start);
+    else hideMentionPicker();
     const box = el('nvCommentMentions');
     if (!box) return;
     const people = resolvedMentions(value);
@@ -1792,6 +1910,9 @@
             '<button onclick="nexaVideosCancelCommentReply()" aria-label="Cancel reply">' +
               '<i data-lucide="x" style="width:14px;height:14px;"></i></button>' +
           '</div>' +
+          /* Sits ABOVE the input, inside the sheet's flex flow, so the
+             keyboard cannot cover it and nothing is clipped. */
+          '<div class="nv-mention-picker" id="nvMentionPicker" style="display:none;"></div>' +
           '<div class="nv-comment-mentions" id="nvCommentMentions" style="display:none;"></div>' +
           '<div class="nv-comment-input">' +
             '<img class="nv-comment-me" src="' + esc(safeUrl(myPhoto())) + '" alt="">' +
@@ -1804,7 +1925,18 @@
         '</div>';
       document.body.appendChild(sheet);
       const inp = el('nvCommentInput');
-      if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') nexaVideosSendComment(); });
+      if (inp) inp.addEventListener('keydown', e => {
+        /* While the picker is open the arrow keys and Enter belong to it -
+           otherwise Enter would post a half-typed @name instead of picking
+           the person the user is looking at. */
+        if (mentionPickerOpen()) {
+          if (e.key === 'ArrowDown') { e.preventDefault(); moveMentionPick(1); return; }
+          if (e.key === 'ArrowUp') { e.preventDefault(); moveMentionPick(-1); return; }
+          if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMentionAt(mentionPickIndex); return; }
+          if (e.key === 'Escape') { e.preventDefault(); hideMentionPicker(); return; }
+        }
+        if (e.key === 'Enter') nexaVideosSendComment();
+      });
       if (window.lucide) window.lucide.createIcons();
     }
     sheet.classList.add('active');
@@ -2573,6 +2705,8 @@
   window.nexaVideosPost = post;
   window.nexaVideosCaptionInput = captionInput;
   window.nexaVideosCommentInput = commentInput;
+  window.nexaVideosPickMentionAt = pickMentionAt;
+  window.nexaVideosHideMentionPicker = hideMentionPicker;
   window.nexaVideosCloseComments = closeComments;
   window.nexaVideosBackdropClick = backdropClick;
   window.nexaVideosSendComment = sendComment;

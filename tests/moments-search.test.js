@@ -135,7 +135,19 @@ const db = {
     },
     orderBy: () => ({ limit: () => ({ onSnapshot: () => () => {} }) }),
     startAfter: () => ({ limit: () => ({ get: () => Promise.resolve(snapFor([])) }) }),
-    doc: () => ({ get: () => Promise.resolve({ exists: false }), update: () => Promise.resolve(), collection: () => ({}) }),
+    doc: () => ({
+      get: () => Promise.resolve({ exists: false }),
+      update: () => Promise.resolve(),
+      // Nested comment collections: the sheet subscribes (orderBy) and the like
+      // markers query (where). Both resolve empty - the picker tests only need
+      // the sheet to open, not real comments.
+      collection: () => ({
+        orderBy: () => ({ limit: () => ({ onSnapshot: () => () => {} }) }),
+        where: () => ({ where: () => ({ get: () => Promise.resolve(snapFor([])) }), get: () => Promise.resolve(snapFor([])) }),
+        add: () => Promise.resolve({ id: "c1" }),
+        doc: () => ({ get: () => Promise.resolve({ exists: false }), set: () => Promise.resolve(), delete: () => Promise.resolve() }),
+      }),
+    }),
     add: (d) => { addedDocs.push(d); return Promise.resolve({ id: "newv" }); },
     onSnapshot: () => () => {},
   }),
@@ -265,7 +277,75 @@ setTimeout(() => {
     ok("comment tags have their own colour", /\.nv-comment-text \.nv-tag\s*\{\s*color: #9d7bff/.test(css));
     ok("comment mentions have their own colour", /\.nv-comment-text \.nv-mention\s*\{\s*color: #6aa9ff/.test(css));
 
-    console.log("\n5. structural wiring");
+    console.log("\n5. @mention picker in comments");
+    ok("the picker exists above the comment input",
+      /id="nvMentionPicker"/.test(code) &&
+      code.indexOf('id="nvMentionPicker"') < code.indexOf('class="nv-comment-input"'));
+    ok("the picker is exported", /window\.nexaVideosPickMentionAt = pickMentionAt;/.test(code));
+    // The inserted token must be the USERNAME: a display name with a space
+    // ("@Chidi Okeke") would break at the space and never resolve.
+    ok("picking inserts the @username, not the display name",
+      /const token = '@' \+ p\.handle \+ ' ';/.test(code));
+    ok("candidates without a username are skipped",
+      /if \(!handle\) return;/.test(code));
+    ok("an email address is not treated as a mention",
+      /if \(at > 0 && !\/\\s\/\.test\(upto\[at - 1\]\)\) return null;/.test(code));
+    ok("Enter picks from the picker instead of sending",
+      /if \(mentionPickerOpen\(\)\) \{/.test(code) && /pickMentionAt\(mentionPickIndex\)/.test(code));
+    ok("arrow keys move the highlight", /function moveMentionPick\(delta\)/.test(code));
+    ok("Escape dismisses the picker", /e\.key === 'Escape'/.test(code));
+    ok("picker rows suppress the input blur", /onmousedown="event\.preventDefault\(\)"/.test(code));
+    ok("picker styling mirrors the group-chat popup", /\.nv-mention-row\.active/.test(css));
+
+    console.log("\n6. @mention picker behaves (functional)");
+    // Drive the real picker: open the comment sheet, type "@", filter, pick.
+    let pickerOk = true;
+    let filtered = null, typedValue = null;
+    try {
+      W.NexaVideos.openComments("v1");
+      const inp = document.getElementById("nvCommentInput");
+      ok("the comment sheet builds the picker", !!document.getElementById("nvMentionPicker"));
+
+      const type = (text) => {
+        inp.value = text;
+        inp.selectionStart = text.length;
+        inp.selectionEnd = text.length;
+        W.nexaVideosCommentInput(text);
+        const box = document.getElementById("nvMentionPicker");
+        return [...(box ? box.children : [])];
+      };
+
+      const all = type("hey @");
+      ok("typing @ opens the picker", all.length > 0);
+      ok("the picker offers people by @username",
+        all.some(r => /@chidi/.test(r.textContent)));
+      ok("the picker never offers yourself",
+        !all.some(r => /@me\b/.test(r.textContent)));
+
+      filtered = type("hey @okeke");
+      ok("filtering matches the display name",
+        filtered.length === 1 && /Chidi Okeke/.test(filtered[0].textContent));
+
+      ok("a non-matching query closes the picker",
+        type("hey @zzzz").length === 0);
+      ok("an email address does not open the picker",
+        type("mail a@b.com").length === 0);
+
+      type("hey @ad");
+      W.nexaVideosPickMentionAt(0);
+      typedValue = inp.value;
+      ok("picking inserts the @username", /@ada_obi\s/.test(typedValue));
+      ok("picking leaves no stray @fragment", !/@ad\b/.test(typedValue));
+      const hint = document.getElementById("nvCommentMentions");
+      ok("the will-notify hint confirms the pick",
+        hint && /Ada Obi/.test(hint.textContent));
+    } catch (e) {
+      pickerOk = false;
+      console.log("    picker drive error: " + e.message);
+    }
+    ok("the picker drives without throwing", pickerOk);
+
+    console.log("\n7. structural wiring");
     ok("dashboard has a search button", /id="momentsSearchBtn"[^>]*nexaVideosOpenSearch\(\)/.test(html));
     ok("the blue + posts a video", /class="moments-action-btn primary" id="momentsNewVideoBtn"[^>]*nexaVideosOpenComposer\(\)/.test(html));
     ok("there is no separate Story header button", !/id="momentsNewStoryBtn"/.test(html));
