@@ -238,7 +238,34 @@ setTimeout(() => {
     W.nexaVideosCaptionInput("Lekki sunset #Lagos with @Chidi");
     ok("the composer exposes captionInput for live chips", typeof W.nexaVideosCaptionInput === "function");
 
-    console.log("\n4. structural wiring");
+    console.log("\n4. tags in COMMENTS use the same engine as captions");
+    // The comment bubble must render through taggedTextHtml too - a tag has to
+    // look and behave the same wherever it appears.
+    ok("comments render through the shared tag engine",
+      /'<div class="nv-comment-text">' \+ reply \+ taggedTextHtml\(c\.text \|\| ''\)/.test(code));
+    ok("there is only ONE tag renderer", !/function captionHtml/.test(code));
+
+    // The comment composer recognises a @mention as you type, because a comment
+    // has no post button - otherwise people tag and nothing happens.
+    ok("the comment input is wired to a live mention hint",
+      /oninput="nexaVideosCommentInput\(this\.value\)"/.test(code));
+    ok("the hint row exists above the comment input",
+      /id="nvCommentMentions"/.test(code));
+    ok("the hint says who will be notified", /Will notify/.test(code));
+    ok("commentInput is exported", /window\.nexaVideosCommentInput = commentInput;/.test(code));
+
+    // Tagging someone in a comment must actually notify them.
+    ok("tagged users are notified on comment",
+      /mentioned you in a comment/.test(code) && /isVideoComment: true, isMention: true/.test(code));
+    ok("a tag on the person you replied to does not double-ping",
+      /!\(reply && reply\.uid === p\.uid\)/.test(code));
+    ok("the hint resets when the sheet opens", /commentInput\(''\);/.test(code));
+
+    // Tags inside a comment need their own colour, or they dissolve into grey.
+    ok("comment tags have their own colour", /\.nv-comment-text \.nv-tag\s*\{\s*color: #9d7bff/.test(css));
+    ok("comment mentions have their own colour", /\.nv-comment-text \.nv-mention\s*\{\s*color: #6aa9ff/.test(css));
+
+    console.log("\n5. structural wiring");
     ok("dashboard has a search button", /id="momentsSearchBtn"[^>]*nexaVideosOpenSearch\(\)/.test(html));
     ok("the blue + posts a video", /class="moments-action-btn primary" id="momentsNewVideoBtn"[^>]*nexaVideosOpenComposer\(\)/.test(html));
     ok("there is no separate Story header button", !/id="momentsNewStoryBtn"/.test(html));
@@ -246,7 +273,7 @@ setTimeout(() => {
     ok("a tag tap does not toggle playback", /closest\('\.nv-tag, \.nv-mention'\)\) return;/.test(code));
     ok("search sits in the video sheet z-band", /\.nv-search-overlay\s*\{[\s\S]{0,200}z-index:\s*10600/.test(css));
     ok("mentions have their own colour", /\.nv-mention\s*\{\s*color:\s*#6aa9ff/.test(css));
-    ok("captions render tag spans", /captionHtml\(v\.caption\)/.test(code));
+    ok("captions render tag spans", /taggedTextHtml\(v\.caption\)/.test(code));
     ok("tagged people are notified on post", /notifyMentionedInVideo\(ref && ref\.id, caption\)/.test(code));
 
     console.log("\n" + (fail ? "\u2717 FAILED" : "\u2713 PASSED") + " — " + pass + " passed, " + fail + " failed\n");

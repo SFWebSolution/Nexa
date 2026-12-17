@@ -4229,3 +4229,30 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   shapes, the empty-query no-read rule, chip rendering, the tag-tap guard and
   the structural wiring. `tests/invite-links.test.js` asserts the header button
   swap (`+` = video, no Story button, badge present).
+
+### Tags work the SAME in captions and comments — one engine
+- `taggedTextHtml(text)` is the ONLY renderer for `#tags` and `@mentions`. It
+  replaced `captionHtml` and is used by BOTH the video caption and the comment
+  bubble (`'<div class="nv-comment-text">' + reply + taggedTextHtml(c.text) + '</div>'`).
+  Do not add a second tag renderer — the old state, where a caption had live
+  tags but a comment showed grey text, is exactly the bug this fixes.
+- **A tag is never plain text.** It renders as `<span class="nv-tag">` (purple
+  `#9d7bff` in a comment, accent on a caption) or `<span class="nv-mention">`
+  (blue `#6aa9ff`), `font-weight: 650`, `cursor: pointer`, `role="link"` and
+  `tabindex="0"`. That is deliberate: a tag that looks like prose gets typed and
+  ignored. The `.nv-comment-text .nv-tag/.nv-mention` overrides exist because
+  the caption colours are tuned for video-over-dark and would dissolve into the
+  comment bubble's grey text.
+- Tapping `#tag` → `nexaVideosSearchTag()` (search); tapping `@handle` →
+  `nexaVideosOpenHandle()` (profile).
+- **Tagging someone in a COMMENT notifies them** (`mentioned you in a comment`,
+  `isMention: true`, `isVideoComment: true`), on top of the existing
+  author/reply notice. Deduped by uid so tagging the person you are replying to
+  does not ping them twice.
+- **A comment has no post button, so `@mentions` resolve AS YOU TYPE.**
+  `#nvCommentInput` is wired to `commentInput()` which shows a "Will notify"
+  row (`#nvCommentMentions`) with a chip per resolved person. Without it people
+  type `@name`, see nothing change, and assume the tag took. The row is cleared
+  when the sheet opens and after sending.
+- Mentions resolve against `window.allUsersData` (in memory, zero reads at post
+  time). An unknown handle stays as text and is simply not a live mention.

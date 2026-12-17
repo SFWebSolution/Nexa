@@ -1392,3 +1392,36 @@ html.nexa-native .nv-watermark {
   .nv-composer-sheet textarea { max-height: 18vh; font-size: 14px; }
   .nv-composer-pick { min-height: 160px; }
 }
+
+/* Who a comment will notify, shown as you type. A comment has no post
+   button, so this is the only confirmation that a @tag actually resolved. */
+.nv-comment-mentions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px 0;
+}
+.nv-comment-mentions-label {
+  font-size: 11px;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  color: var(--nv-text-dim, #9fb0c8);
+}
+
+/* A tag inside a comment reads as a control, not prose. The base .nv-tag /
+   .nv-mention colours are tuned for a caption over video (accent on dark);
+   inside a light-ish comment bubble they need their own tint so they never
+   dissolve into the surrounding grey text. */
+.nv-comment-text .nv-tag {
+  color: #9d7bff;
+  font-weight: 650;
+  cursor: pointer;
+}
+.nv-comment-text .nv-mention {
+  color: #6aa9ff;
+  font-weight: 650;
+  cursor: pointer;
+}
+.nv-comment-text .nv-tag:hover,
+.nv-comment-text .nv-mention:hover { text-decoration: underline; }

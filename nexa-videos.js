@@ -273,7 +273,11 @@
 
   /* Caption with #tags and @handles as tappable spans. Everything else is
      escaped, so this is XSS-safe for arbitrary caption text. */
-  function captionHtml(text) {
+  /* Renders text with its #tags and @mentions as live controls.
+
+     Shared by video captions AND comments - a tag must look and behave
+     identically wherever it appears, so there is one engine, not two. */
+  function taggedTextHtml(text) {
     const raw = String(text || '');
     if (!raw) return '';
     /* Split on the tokens while KEEPING the separators, then escape each
@@ -315,6 +319,20 @@
       if (u && u.uid !== myUid()) out.push({ uid: u.uid, name: u.displayName || u.name || h });
     });
     return out;
+  }
+
+  /* A comment has no post button - you type and hit send - so a @mention has
+     to be recognised AS YOU TYPE. Otherwise people type @chidi, nothing
+     highlights, and they assume the tag took. This shows exactly who will be
+     notified, which is the only honest feedback. */
+  function commentInput(value) {
+    const box = el('nvCommentMentions');
+    if (!box) return;
+    const people = resolvedMentions(value);
+    if (!people.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = 'flex';
+    box.innerHTML = '<span class="nv-comment-mentions-label">Will notify</span>' +
+      people.map(p => '<span class="nv-chip nv-chip-person">@' + esc(p.name) + '</span>').join('');
   }
 
   /* Live feedback while typing a caption: the counter plus a chip for every
@@ -658,7 +676,7 @@
           '</div>' +
           followBtnHtml(v) +
         '</div>' +
-        (v.caption ? '<div class="nv-caption">' + captionHtml(v.caption) + '</div>' : '') +
+        (v.caption ? '<div class="nv-caption">' + taggedTextHtml(v.caption) + '</div>' : '') +
       '</div>';
   }
 
@@ -1774,9 +1792,12 @@
             '<button onclick="nexaVideosCancelCommentReply()" aria-label="Cancel reply">' +
               '<i data-lucide="x" style="width:14px;height:14px;"></i></button>' +
           '</div>' +
+          '<div class="nv-comment-mentions" id="nvCommentMentions" style="display:none;"></div>' +
           '<div class="nv-comment-input">' +
             '<img class="nv-comment-me" src="' + esc(safeUrl(myPhoto())) + '" alt="">' +
-            '<input id="nvCommentInput" type="text" maxlength="500" placeholder="Add a comment…" autocomplete="off">' +
+            '<input id="nvCommentInput" type="text" maxlength="500" ' +
+              'placeholder="Add a comment…  use @name to tag" autocomplete="off" ' +
+              'oninput="nexaVideosCommentInput(this.value)">' +
             '<button id="nvCommentSend" onclick="nexaVideosSendComment()">' +
               '<i data-lucide="send" style="width:17px;height:17px;"></i></button>' +
           '</div>' +
@@ -1787,6 +1808,7 @@
       if (window.lucide) window.lucide.createIcons();
     }
     sheet.classList.add('active');
+    commentInput('');
     loadComments(id);
   }
 
@@ -1908,7 +1930,7 @@
       '<div class="nv-comment-body">' +
         '<div class="nv-comment-top"><span class="nv-comment-name">' + esc(c.name || 'user') + '</span>' +
           '<span class="nv-comment-time">' + esc(timeAgo(Number(c.createdAt))) + '</span></div>' +
-        '<div class="nv-comment-text">' + reply + esc(c.text || '') + '</div>' +
+        '<div class="nv-comment-text">' + reply + taggedTextHtml(c.text || '') + '</div>' +
         '<div class="nv-comment-acts">' +
           '<button class="nv-comment-act nv-comment-like' + (liked ? ' liked' : '') + '"' +
             ' onclick="nexaVideosLikeComment(\'' + esc(c.id) + '\')" aria-label="Like comment">' +
@@ -2020,6 +2042,7 @@
     };
     if (reply && reply.id) { doc.replyTo = reply.id; doc.replyToName = reply.name || 'user'; doc.replyToUid = reply.uid || null; }
     inp.value = '';
+    commentInput('');
     cancelCommentReply();
     window.db.collection('videos').doc(id).collection('comments').add(doc).then(() => {
       window.db.collection('videos').doc(id).update({ commentsCount: fv().increment(1) }).catch(() => {});
@@ -2028,6 +2051,21 @@
       // Notify the person you replied to (or the video's author for a top-level
       // comment). Best-effort; the sender-side push costs no Firestore writes.
       const v = findVideo(id);
+      /* Everyone the comment @tags gets notified, on top of the usual
+         reply/author notice below. Deduped by uid so tagging the person you
+         are replying to does not ping them twice. */
+      const tagged = resolvedMentions(text).filter(p =>
+        p.uid && p.uid !== myUid() && !(reply && reply.uid === p.uid));
+      tagged.forEach(p => {
+        const what = 'mentioned you in a comment';
+        const flags = { isVideo: true, isVideoComment: true, isMention: true,
+          chatUid: myUid(), videoId: id };
+        if (typeof window.nexaNotifyEvent === 'function') {
+          window.nexaNotifyEvent(myName(), what, { type: 'video', id: String(id) }, flags, p.uid);
+        } else if (window.sendPushNotification) {
+          window.sendPushNotification(myName(), what, p.uid, flags);
+        }
+      });
       const target = (reply && reply.uid) ? reply.uid : (v && v.uid);
       if (target && target !== myUid()) {
         const what = reply ? 'replied to your comment' : 'commented on your video';
@@ -2534,6 +2572,7 @@
   window.nexaVideosPickFile = pickFile;
   window.nexaVideosPost = post;
   window.nexaVideosCaptionInput = captionInput;
+  window.nexaVideosCommentInput = commentInput;
   window.nexaVideosCloseComments = closeComments;
   window.nexaVideosBackdropClick = backdropClick;
   window.nexaVideosSendComment = sendComment;
