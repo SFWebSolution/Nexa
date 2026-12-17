@@ -870,11 +870,38 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   card-in-a-list styling. A bare `.notif-item` rule in the settings block breaks
   the modal; the test asserts every override carries the `.settings-group`
   ancestor.
-- `tests/settings-card-style.test.js` (36 assertions) pins the markup being
+- `tests/settings-card-style.test.js` (47 assertions) pins the markup being
   untouched (28 rows / 22 groups / all inner wrappers), the card matching
   `.nx-rows` token-for-token, the widget insets, the `.notif-item` scoping, the
-  light-mode ink, and CRLF. Mutation-tested: breaking the note inset, unscoping
-  `.notif-item`, or removing the first-row divider rule each fails it by name.
+  light-mode ink, the whole-pixel hairline invariants and CRLF. Mutation-tested:
+  breaking the note inset, unscoping `.notif-item`, or removing the first-row
+  divider rule each fails it by name.
+- **Hairlines must land on WHOLE pixels, which means integer line-heights.**
+  A 1px divider only reads crisp on a whole device pixel. `.settings-subpage-titles`
+  used `line-height:1.25`, so 17px computed to **21.25px** and every card below
+  inherited a `.5` offset — each divider then painted across two rows at ~50%
+  alpha and looked soft/blurry (the "everything should look sharp" complaint).
+  Fixed by pinning integer line-heights: `.settings-subpage-titles` /
+  `.settings-subpage-title` 21px, `.settings-subpage-sub` 14px,
+  `.settings-action-btn` 18px.
+- **`line-height:normal` is NOT safe here** — it resolves from font metrics, so
+  the same 13px `.notif-item-label` computed 15px on one row and **15.5px** on
+  the next, which pushed that row's divider onto a half pixel. Every settings
+  text node now has an explicit line-height (row title 18, row sub 16, notif
+  label 16, notif desc 16).
+- **Row line-heights are chosen for PARITY as well as legibility.** The 30px
+  `.settings-row-icon` is vertically centred in `.settings-row-text`, so an ODD
+  text-block height puts the tile on a half pixel and the glyph renders soft.
+  title 18 + `gap:2px` + sub 16n = **36 (one line) / 52 (two)** — always even.
+  If you change any of those three numbers, keep the sum even.
+- **Row descriptions WRAP to two lines; do not re-clip them to one.** Forcing
+  nowrap turned "Require a PIN or biometrics when Nexa opens" into
+  "Require a PIN or biometrics when N…" at every phone width — real information
+  loss. `.settings-row-sub` is now `white-space:normal` +
+  `-webkit-line-clamp:2` (still inside the 34px icon tile at 16px line-height).
+- Verify with geometry probes, not eyeballing: assert every card edge and
+  divider top is within 0.02px of an integer, across all 14 screens × both
+  themes × 320–768px.
 
 ## Composer send button + input pill (do NOT regress)
 - The send button (`#composerSendBtn .btn-send`) sets ONE token for both axes:

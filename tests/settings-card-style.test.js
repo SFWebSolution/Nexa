@@ -115,7 +115,49 @@ console.log('\n5. Light theme stays readable');
     has(/:root:not\(\[data-theme="nexa"\]\) \.settings-group > \.settings-row > \.settings-row-icon/));
 }
 
-console.log('\n6. Line endings preserved');
+console.log('\n6. Hairlines land on whole pixels (sharpness)');
+{
+  // A 1px divider only reads crisp on a whole device pixel. The header used
+  // line-height:1.25 (17px -> 21.25px) which pushed a .5 offset onto every card
+  // below, so each divider painted across two rows at ~50% alpha and looked
+  // soft. Integer line-heights keep the sub-page on the pixel grid.
+  ok('sub-page header line-heights are integers',
+    has(/\.settings-subpage-titles,\s*\.settings-subpage-title \{ line-height: 21px; \}/));
+  ok('sub-page subtitle line-height is an integer',
+    has(/\.settings-subpage-sub \{ line-height: 14px; \}/));
+  ok('action button line-height is an integer',
+    has(/\.settings-action-btn \{ line-height: 18px; \}/));
+
+  // line-height:normal resolves from font metrics, so the same 13px label can
+  // compute 15px on one row and 15.5px on the next.
+  ok('row title/sub use explicit line-heights, not "normal"',
+    has(/\.settings-row-title \{ line-height: 18px; \}/) &&
+    has(/\.settings-row-sub \{ line-height: 16px; \}/));
+  ok('notification rows use explicit line-heights',
+    has(/\.settings-group \.notif-item-label \{ line-height: 16px; \}/) &&
+    has(/\.settings-group \.notif-item-desc \{ line-height: 16px; \}/));
+
+  // The icon tile is centred in the text block, so the text height must be EVEN
+  // or the tile lands on a half pixel. title 18 + gap 2 + sub 16n = 36 or 52.
+  const titleLh = 18, gap = 2, subLh = 16;
+  ok('one-line text block is even', (titleLh + gap + subLh) % 2 === 0);
+  ok('two-line text block is even', (titleLh + gap + subLh * 2) % 2 === 0);
+  ok('the text gap stays 2px', has(/\.settings-group > \.settings-row > \.settings-row-text \{ gap: 2px; \}/));
+}
+
+console.log('\n7. Descriptions are readable, not chopped');
+{
+  // nowrap turned "Require a PIN or biometrics when Nexa opens" into
+  // "Require a PIN or biometrics when N..." at every phone width.
+  ok('row descriptions wrap to two lines instead of one-line clipping',
+    has(/\.settings-group > \.settings-row > \.settings-row-text > \.settings-row-sub \{[\s\S]{0,260}white-space: normal/));
+  ok('the wrap is clamped to two lines',
+    has(/\.settings-group > \.settings-row > \.settings-row-text > \.settings-row-sub \{[\s\S]{0,320}-webkit-line-clamp: 2/));
+  ok('the clamped sub keeps the parity line-height',
+    has(/-webkit-line-clamp: 2;[\s\S]{0,120}line-height: 16px/));
+}
+
+console.log('\n8. Line endings preserved');
 {
   const rh = fs.readFileSync(path.join(root, 'dashboard.html'));
   const rc = fs.readFileSync(path.join(root, 'dashboard.css'));
