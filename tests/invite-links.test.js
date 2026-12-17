@@ -677,15 +677,15 @@ console.log("\n8) group/channel instant-open message cache");
   ok("backend has no analytics endpoint", !/api\/admin\/analytics/.test(api));
 }
 
-// ── Settings: "Report a problem" (coming soon, composer retained) ─────────
+// ── Settings: "Report a problem" (live) ───────────────────────────────────
 {
   const dash = read("dashboard.html");
 
   ok("settings has a Support group", /settings-group-title">\s*<i data-lucide="life-buoy"[\s\S]{0,120}Support<\/div>/.test(dash));
   ok("settings has the Report a problem row",
     /id="reportProblemRow"[\s\S]{0,120}openReportModal\(\)/.test(dash) && /Report a problem<\/span>/.test(dash));
-  ok("report row subtitle tells the user it is coming soon",
-    /Report a problem<\/span>[\s\S]{0,200}coming soon/.test(dash));
+  ok("report row subtitle describes what can be reported",
+    /Report a problem<\/span>[\s\S]{0,200}Bugs, safety &amp; abuse/.test(dash));
 }
 
 // ── Videos: comments (like · reply · notify · delete) ──────────────────────
@@ -749,18 +749,21 @@ console.log("\n8) group/channel instant-open message cache");
   const admin = read("admin.html");
   const css = read("dashboard.css");
 
-  ok("report row opens openReportModal (the gated entry point)", /id="reportProblemRow" onclick="openReportModal\(\)"/.test(dash));
+  ok("report row opens openReportModal", /id="reportProblemRow" onclick="openReportModal\(\)"/.test(dash));
   ok("report composer modal exists", /id="reportModal"/.test(dash));
   ok("report has category chips", /class="report-cat active" data-cat="bug"/.test(dash) && /selectReportCat\('safety'\)/.test(dash));
   ok("report has a textarea + counter", /id="reportText"/.test(dash) && /id="reportCounter"/.test(dash));
   ok("report has an optional screenshot attach", /id="reportFile"/.test(dash) && /previewReportShot\(event\)/.test(dash));
-  ok("report is gated behind a Coming Soon card",
-    /const REPORT_COMING_SOON = true;/.test(app) && /id="reportComingSoonModal"/.test(dash));
-  ok("openReportModal defers to the coming-soon card while gated",
-    /function openReportModal\(\) \{\s*if \(REPORT_COMING_SOON\) \{ openReportComingSoon\(\); return; \}/.test(app));
-  ok("coming-soon helpers are defined",
-    /function openReportComingSoon\(\)/.test(app) && /function closeReportComingSoon\(\)/.test(app)
-    && /function handleReportComingSoonClick\(e\)/.test(app));
+  // Reporting is LIVE. It was parked behind a Coming Soon card until the
+  // backend /api/send-report endpoint was deployed; that gate is gone for good.
+  ok("reporting is live, not gated",
+    !/REPORT_COMING_SOON/.test(app) && !/id="reportComingSoonModal"/.test(dash));
+  ok("no dead coming-soon report helpers linger",
+    !/function openReportComingSoon\(\)/.test(app));
+  ok("openReportModal opens the real composer directly",
+    /function openReportModal\(\) \{\s*const modal = document\.getElementById\("reportModal"\)/.test(app));
+  ok("the report row no longer advertises 'coming soon'",
+    !/Report a problem[\s\S]{0,200}coming soon/.test(dash));
 
   ok("openReportModal/closeReportModal defined", /function openReportModal\(\)/.test(app) && /function closeReportModal\(\)/.test(app));
   ok("submitReport writes to the reports collection", /db\.collection\("reports"\)\.add\(/.test(app));
