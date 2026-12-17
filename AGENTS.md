@@ -841,55 +841,6 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   Don't nest a second `.profile-tab-content` (it doubles the padding and
   inflates the layout).
 
-### Settings uses ONE design vocabulary - nx-* everywhere (do NOT reintroduce two)
-- **Every Settings surface is on the nx-* card language: the root list AND all
-  13 sub-pages.** Personal Info was the only page built that way; the root list
-  and the other twelve were still the older padded settings-group /
-  settings-row cards, so the app visibly changed visual system when you tapped
-  a row. All of them now use `.nx-rows` + `.nx-row`. There are ZERO
-  settings-group / settings-row elements left inside `#tabPaneSettings`.
-  If you add a Settings page or row, use nx-*; the legacy classes survive only
-  as dead CSS and for other (non-Settings) UI.
-- **The pattern:** `.nx-rows` is a flush card (18px radius, overflow:hidden, no
-  padding - the ROWS own the inset, which is what makes the dividers run edge
-  to edge). An optional `.nx-rows-title` is the small-caps section heading. Rows
-  are `.nx-row` (+ `.nx-row--tap` for buttons, `.nx-row--static` for
-  information). `.nx-rows > .nx-row:first-child { border-top: 0 }` stops the
-  first row drawing a divider against the card's own top border - keep it.
-- **Row anatomy:** `.nx-row-icon` (34px tinted tile, hue classes
-  --blue/--violet/--cyan/--green/--amber/--rose) + `.nx-row-text` holding either
-  the data pair (`.nx-row-label` + `.nx-row-value`) or the setting pair
-  (`.nx-row-title` + `.nx-row-sub`) + an optional trailing element
-  (`.nx-row-chev`, `.nx-row-pill`, `.nx-row-action`, `.nx-row-trail`, or a
-  `.notif-toggle`).
-- **Toggles keep the `.notif-toggle` element** because `updateNotifUI()` /
-  `toggleNotif()` drive it purely by toggling `.active`. `.nx-row .notif-toggle`
-  only restyles the geometry (44x26) - do NOT swap in a new toggle element or
-  every notification/app-lock/preview switch silently stops working.
-- **Other controls in the vocabulary:** `.nx-note` (explanatory copy, outside or
-  inside a card), `.nx-cta` / `.nx-cta--danger` (full-width action that belongs
-  to a card), `.nx-option` + `.nx-option-mark` (selectable rows), and
-  `.nx-row--danger` (destructive rows). Reuse these rather than inventing a
-  one-off style per page.
-- **Embedded widgets need an inset.** The theme grid, storage meter, blocked
-  list, language picker and referral/wallpaper cards were designed to live
-  inside a PADDED settings-group; inside a flush `.nx-rows` they sat on the
-  border (0 padding) or drew a second card inside the first. `.nx-rows > ...`
-  rules give them the row inset and flatten the nested card chrome. If you drop
-  another pre-existing widget into a card, add it to that rule or it will look
-  glued to the edge.
-- **Light theme ink:** `--text-3` measures 4.23:1 on the white card, under AA.
-  `.nx-rows-title` / `.nx-row-sub` / `.nx-note` therefore have a darker
-  light-mode ink (`#4a5a73`) and danger text uses `#c0244a`, mirroring what
-  `.nx-row-label` already did. Both themes were measured with a real composited
-  contrast pass (0 elements under 4.5:1) - don't "simplify" these away.
-- `tests/settings-design.test.js` locks this in (44 assertions): single
-  vocabulary across root + every sub-page, every id-bearing control and handler
-  still present on its page, all 15 root rows routed, the pattern classes
-  actually styled, light-mode ink, widget insets, and CRLF. Mutation-tested -
-  reintroducing a settings-group, dropping a toggle id, or deleting the
-  light-mode ink each fails it with a named diagnostic.
-
 ## Composer send button + input pill (do NOT regress)
 - The send button (`#composerSendBtn .btn-send`) sets ONE token for both axes:
   `--composer-ctl` (44px), applied as width/height/min-width/min-height. It used

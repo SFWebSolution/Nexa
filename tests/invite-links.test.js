@@ -681,7 +681,7 @@ console.log("\n8) group/channel instant-open message cache");
 {
   const dash = read("dashboard.html");
 
-  ok("settings has a Support group", /nx-rows-title">Support<\/div>/.test(dash));
+  ok("settings has a Support group", /settings-group-title">\s*<i data-lucide="life-buoy"[\s\S]{0,120}Support<\/div>/.test(dash));
   ok("settings has the Report a problem row",
     /id="reportProblemRow"[\s\S]{0,120}openReportModal\(\)/.test(dash) && /Report a problem<\/span>/.test(dash));
   ok("report row subtitle describes what can be reported",
