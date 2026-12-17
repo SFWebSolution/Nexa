@@ -18807,3 +18807,154 @@ html.nexa-native .nx-id-dot { animation: none; }
 html.nexa-native .nx-pc-blob { filter: none; animation: none; opacity: .4; }
 html.nexa-native .nx-profile-avatar-ring { animation: none; }
 html.nexa-native .nx-profile-cover-fx { opacity: .5; }
+
+
+/* ── Settings sub-pages: the Personal Info (nx-*) card language ──────────────
+   Personal Info was rebuilt on the nx-* design; the other twelve sub-pages and
+   the root list still used the older padded settings-group card, so the look
+   changed the moment you tapped a row.
+
+   This is deliberately CSS-ONLY. Not one line of markup changes, so no control,
+   id or handler can be lost in the process. Everything is scoped to
+   .settings-group / .settings-subpage-body, and .notif-item is scoped to
+   .settings-group because that class is also used by the notification-history
+   modal, which must keep its own card styling. */
+
+.settings-group {
+  background: var(--bg-1);
+  border: 1px solid var(--border-md);
+  border-radius: 18px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+/* Section heading takes the nx-rows-title treatment: quiet small caps. */
+.settings-group > .settings-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 16px 7px;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: .9px;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.settings-group > .settings-group-title svg,
+.settings-group > .settings-group-title i {
+  width: 13px;
+  height: 13px;
+  opacity: .85;
+}
+
+/* The ROW owns the inset, so the hairline dividers run edge to edge like
+   .nx-row. The divider sits on the row (never on the container) so there is no
+   stray line under the heading or along the bottom of the card. */
+.settings-group > .settings-row {
+  padding: 11px 14px;
+  border-radius: 0;
+  border-top: 1px solid var(--border-md);
+}
+.settings-group > .settings-group-title + .settings-row,
+.settings-group > .settings-row:first-child { border-top: 0; }
+
+/* Icon tiles: the 34px tinted square from .nx-row-icon. */
+.settings-group > .settings-row > .settings-row-icon {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 11px;
+  background: rgba(79, 143, 255, .16);
+  color: #4f8fff;
+}
+:root:not([data-theme="nexa"]) .settings-group > .settings-row > .settings-row-icon {
+  background: rgba(22, 111, 229, .12);
+  color: #166fe5;
+}
+
+/* These rows are label-over-description, not Personal Info's label-over-value,
+   so the title takes nx-row-value's typography and the sub keeps its own line. */
+.settings-group > .settings-row > .settings-row-text { gap: 2px; }
+.settings-group > .settings-row > .settings-row-text > .settings-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-0);
+}
+.settings-group > .settings-row > .settings-row-text > .settings-row-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+/* --text-3 measures 4.23:1 on the white card, under AA, so the sub gets the
+   same deeper light-mode ink .nx-row-label already uses. */
+:root:not([data-theme="nexa"]) .settings-group > .settings-row > .settings-row-text > .settings-row-sub {
+  color: #4a5a73;
+}
+.settings-group > .settings-row > .settings-row-chev { width: 16px; height: 16px; }
+
+/* Prose now lives inside the card, so it needs the row inset rather than the
+   group's old 16px padding. */
+.settings-group > .settings-note {
+  margin: 0;
+  padding: 2px 16px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.settings-group > .settings-group-title + .settings-note { padding-top: 0; }
+
+/* Notification rows are cards in their own right; inside a flush card they must
+   not draw a card inside a card. Scoped to .settings-group on purpose. */
+.settings-group > .notif-item {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--border-md);
+  padding: 11px 14px;
+}
+.settings-group > .settings-group-title + .notif-item { border-top: 0; }
+
+/* Action buttons keep their weight, lose the nested-card chrome. */
+.settings-group > .settings-action-btn {
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--border-md);
+  background: transparent;
+  padding: 12px 14px;
+}
+.settings-group > .settings-action-btn:hover { background: var(--bg-2); }
+.settings-group > .settings-action-btn.danger:hover { background: var(--danger-soft); }
+
+/* Embedded widgets (theme grid, language picker, blocked list, storage meter,
+   referral card, wallpaper preview) were built for a PADDED group. Inside a
+   flush card they would sit on the border or draw a second card, so they get
+   the row inset and lose the nested chrome. */
+.settings-group > .theme-picker-grid,
+.settings-group > .lang-picker,
+.settings-group > .blocked-contacts-list,
+.settings-group > .storage-meter { padding: 12px 14px; }
+.settings-group > .theme-picker-grid { padding: 4px 14px 14px; }
+
+.settings-group > .referral-card,
+.settings-group > .wallpaper-settings-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 14px;
+}
+
+/* Match the .nx-row small-phone breakpoint so the two card families stay
+   identical at every width (nx-row drops to 10/12 + a 30px tile under 420px). */
+@media (max-width: 420px) {
+  .settings-group > .settings-row,
+  .settings-group > .notif-item,
+  .settings-group > .settings-action-btn { padding: 10px 12px; }
+  .settings-group > .settings-row > .settings-row-icon {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    border-radius: 9px;
+  }
+}

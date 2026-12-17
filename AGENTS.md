@@ -841,6 +841,41 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   Don't nest a second `.profile-tab-content` (it doubles the padding and
   inflates the layout).
 
+- **Settings cards match Personal Info's `nx-*` card, and the match is
+  CSS-ONLY.** Personal Info is built on `.nx-rows` / `.nx-row`; the other twelve
+  sub-pages and the root list use `.settings-group` / `.settings-row`. Rather
+  than rewriting markup (which is how controls get silently lost), the settings
+  classes are RESTYLED to the same tokens in a block appended to `dashboard.css`
+  ("Settings sub-pages: the Personal Info (nx-*) card language"). `.settings-group`
+  is a flush 18px card (`var(--bg-1)`, `var(--border-md)`, `padding:0`,
+  `overflow:hidden`) and the ROW owns the inset + the hairline divider, exactly
+  like `.nx-row`. Do NOT "convert" the markup to `nx-row` — the CSS hooks the
+  existing class names, and `tests/settings-card-style.test.js` fails if nx-row
+  markup is injected into the other sub-pages.
+- **The row keeps its own label-over-description shape.** Personal Info rows are
+  label-over-VALUE (`.nx-row-label` / `.nx-row-value`); settings rows are
+  heading-over-DESCRIPTION (`.settings-row-title` / `.settings-row-sub`). Only
+  the typography and geometry were unified (title takes `nx-row-value`'s
+  13.5px/600, sub keeps its own line). Do NOT force settings rows into the
+  label/value pair — an "App Lock / Require a PIN…" row is a different shape and
+  reads wrong as a label + value.
+- **Everything inside a card needs an inset.** `.settings-group` is flush, so
+  `.settings-note`, `.theme-picker-grid`, `.lang-picker`, `.blocked-contacts-list`,
+  `.storage-meter`, `.referral-card`, `.wallpaper-settings-card` all get explicit
+  padding, and the two nested cards lose their background/border/shadow (no
+  card-inside-a-card). Add any new in-card widget to those rules or it will sit
+  on the border.
+- **`.notif-item` overrides MUST stay scoped to `.settings-group`.** That class is
+  also used by the notification-history modal, which must keep its own
+  card-in-a-list styling. A bare `.notif-item` rule in the settings block breaks
+  the modal; the test asserts every override carries the `.settings-group`
+  ancestor.
+- `tests/settings-card-style.test.js` (36 assertions) pins the markup being
+  untouched (28 rows / 22 groups / all inner wrappers), the card matching
+  `.nx-rows` token-for-token, the widget insets, the `.notif-item` scoping, the
+  light-mode ink, and CRLF. Mutation-tested: breaking the note inset, unscoping
+  `.notif-item`, or removing the first-row divider rule each fails it by name.
+
 ## Composer send button + input pill (do NOT regress)
 - The send button (`#composerSendBtn .btn-send`) sets ONE token for both axes:
   `--composer-ctl` (44px), applied as width/height/min-width/min-height. It used
