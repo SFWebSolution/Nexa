@@ -889,3 +889,506 @@ html.nexa-native .nv-watermark {
 @media (prefers-reduced-motion: reduce) {
   .nv-watermark { animation: none; }
 }
+
+/* ── hashtags + @mentions inside a caption ───────────────────────────────
+   Tappable, and visibly different from the caption text so it reads as a
+   control rather than prose. Colour comes from --nv-accent so it matches
+   whatever theme is active. */
+.nv-tag,
+.nv-mention {
+  color: var(--nv-accent, #7c5cff);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  border-radius: 4px;
+  -webkit-tap-highlight-color: transparent;
+}
+.nv-mention { color: #6aa9ff; }
+.nv-tag:hover,
+.nv-mention:hover { text-decoration: underline; }
+.nv-tag:active,
+.nv-mention:active { opacity: .72; }
+.nv-tag:focus-visible,
+.nv-mention:focus-visible {
+  outline: 2px solid var(--nv-accent, #7c5cff);
+  outline-offset: 2px;
+}
+
+/* ── search overlay ──────────────────────────────────────────────────────
+   Full-screen sheet. Same z-band as the composer so it always sits above the
+   feed, and below the video player / lightbox. */
+.nv-search-overlay {
+  position: fixed;
+  inset: 0;
+  /* Same band as the other video sheets, so it always covers the feed. */
+  z-index: 10600;
+  display: none;
+  background: rgba(4, 6, 12, .82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.nv-search-overlay.active { display: flex; }
+
+.nv-search {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  background: var(--nv-bg, #0b0f19);
+  overflow: hidden;
+}
+
+.nv-search-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 8px;
+  flex: 0 0 auto;
+}
+.nv-search-back {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--nv-text, #eef2f8);
+  cursor: pointer;
+}
+.nv-search-back:active { background: rgba(255, 255, 255, .08); }
+
+.nv-search-field {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .08);
+  color: var(--nv-text-dim, #9fb0c8);
+}
+.nv-search-field input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--nv-text, #eef2f8);
+  font-size: 14.5px;
+  font-family: inherit;
+}
+.nv-search-field input::-webkit-search-cancel-button { display: none; }
+.nv-search-clear {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  color: var(--nv-text, #eef2f8);
+  cursor: pointer;
+  padding: 0;
+}
+
+.nv-search-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px 12px 10px;
+  flex: 0 0 auto;
+}
+.nv-search-tab {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  color: var(--nv-text-dim, #9fb0c8);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.nv-search-tab.active {
+  background: var(--nv-accent, #7c5cff);
+  color: #fff;
+}
+
+.nv-search-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px 24px;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Empty / no-result state */
+.nv-search-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 64px 24px;
+  text-align: center;
+}
+.nv-search-hint-ic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .06);
+  color: var(--nv-text-dim, #9fb0c8);
+}
+.nv-search-hint-t {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--nv-text, #eef2f8);
+}
+.nv-search-hint-s {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--nv-text-dim, #9fb0c8);
+  max-width: 300px;
+}
+.nv-search-loading {
+  padding: 48px 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--nv-text-dim, #9fb0c8);
+}
+
+/* People results */
+.nv-search-list { display: flex; flex-direction: column; gap: 2px; }
+.nv-search-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 8px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nv-search-person:active { background: rgba(255, 255, 255, .07); }
+.nv-search-person img {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(255, 255, 255, .08);
+}
+.nv-search-person-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.nv-search-person-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--nv-text, #eef2f8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-search-person-handle {
+  font-size: 12.5px;
+  color: var(--nv-text-dim, #9fb0c8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Video results */
+.nv-search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.nv-search-hit {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, .06);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .14s ease;
+}
+.nv-search-hit:active { transform: scale(.97); }
+.nv-search-hit-thumb {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 13;
+  background: #000;
+}
+.nv-search-hit-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.nv-search-hit-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 9px 9px;
+}
+.nv-search-hit-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--nv-text, #eef2f8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-search-hit-cap {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--nv-text-dim, #9fb0c8);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-search-tab,
+  .nv-search-hit { transition: none; }
+}
+
+/* ── composer: full-screen, sheet-driven ─────────────────────────────────
+   The old card was a small centred box that pushed the caption below the
+   fold on a phone. This is a full-height editor: the clip owns the stage and
+   the caption lives in a bottom sheet, so the thing you are looking at is
+   always the clip. */
+.nv-composer-overlay {
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 0;
+}
+.nv-composer {
+  max-width: 560px;
+  max-height: none;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 0;
+  background: #05070c;
+  /* A full screen surface should fade in, not slide up like a sheet. */
+  animation: nvComposerIn .22s ease-out;
+}
+@keyframes nvComposerIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .nv-composer { animation: none; } }
+.nv-composer-head {
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+  border-bottom: none;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, .55), transparent);
+  position: relative;
+  z-index: 3;
+}
+.nv-composer-title {
+  font-size: 15px;
+  color: #fff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .5);
+}
+.nv-composer-cancel {
+  color: rgba(255, 255, 255, .88);
+  font-size: 14.5px;
+  padding: 6px 2px;
+}
+
+.nv-composer-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  background: #05070c;
+}
+
+/* Pick state: a big dashed target, not a bare icon. */
+.nv-composer-pick {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: calc(100% - 32px);
+  max-width: 360px;
+  min-height: 190px;
+  justify-content: center;
+  border: 2px dashed rgba(255, 255, 255, .18);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .03);
+  gap: 6px;
+  padding: 28px 20px;
+  transition: border-color .18s ease, background .18s ease;
+}
+.nv-composer-pick:active {
+  border-color: var(--nv-accent, #7c5cff);
+  background: rgba(124, 92, 255, .08);
+}
+.nv-pick-ic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: rgba(124, 92, 255, .16);
+  color: #a78bfa;
+}
+.nv-pick-cta {
+  margin-top: 10px;
+  padding: 9px 20px;
+  border-radius: 999px;
+  background: var(--nv-accent, #7c5cff);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nv-composer-preview {
+  max-height: 100%;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+
+/* Overlaid controls on the preview. */
+.nv-composer-mute,
+.nv-composer-change {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .55);
+  color: #fff;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.nv-composer-mute {
+  top: 12px;
+  right: 12px;
+  width: 38px;
+  height: 38px;
+  justify-content: center;
+  padding: 0;
+}
+.nv-composer-change {
+  top: 12px;
+  left: 12px;
+  padding: 7px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+}
+.nv-composer-dur {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Caption sheet. */
+.nv-composer-sheet {
+  flex: 0 0 auto;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--nv-bg, #0b0f19);
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 18px 18px 0 0;
+  margin-top: -18px;
+  position: relative;
+  z-index: 3;
+}
+.nv-composer-sheet textarea {
+  width: 100%;
+  resize: none;
+  max-height: 22vh;
+  border: none;
+  background: transparent;
+  color: var(--nv-text, #eef2f8);
+  font-size: 14.5px;
+  line-height: 1.45;
+  font-family: inherit;
+  outline: none;
+  padding: 2px 0;
+}
+.nv-composer-sheet textarea::placeholder { color: var(--nv-text-dim, #7f8ea6); }
+
+.nv-composer-sheet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  min-height: 22px;
+}
+.nv-caption-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+.nv-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-chip-tag {
+  background: rgba(124, 92, 255, .18);
+  color: #b9a6ff;
+}
+.nv-chip-person {
+  background: rgba(74, 148, 240, .18);
+  color: #93c0ff;
+}
+.nv-caption-count {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--nv-text-dim, #7f8ea6);
+}
+.nv-caption-count.is-near { color: #f5a524; font-weight: 700; }
+
+@media (max-width: 480px) {
+  .nv-composer-sheet textarea { max-height: 18vh; font-size: 14px; }
+  .nv-composer-pick { min-height: 160px; }
+}

@@ -3638,6 +3638,11 @@ function renderMomentsRail() {
     if (myImg) myImg.src = myPic;
     const plus = addTile.querySelector('.moments-plus');
     if (plus) plus.style.display = myStatuses.length ? 'none' : '';
+    /* With a story live the ring WATCHES, so a small + badge appears to
+       add another. Without one the whole tile is already the add action,
+       so the badge would just duplicate it. */
+    const mini = document.getElementById('momentsAddMini');
+    if (mini) mini.style.display = myStatuses.length ? 'flex' : 'none';
     addTile.title = myStatuses.length
       ? `${myStatuses.length} active update${myStatuses.length > 1 ? 's' : ''} — tap to view`
       : 'Tap to add to your story';

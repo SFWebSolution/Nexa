@@ -4147,3 +4147,85 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   pinned by `tests/videos-player.test.js` and `tests/invite-links.test.js`. Do not
   "simplify" it to the length alone — that breaks three assertions and loses information
   the user relies on.
+
+## Moments: one create surface per content type + video search/tagging (do NOT regress)
+
+### Header buttons — the blue `+` posts a VIDEO, never a story
+- `#momentsNewVideoBtn` is the **blue primary** action and calls
+  `nexaVideosOpenComposer()`. There is **no** `#momentsNewStoryBtn` any more;
+  stories have exactly one entry point (the round ring tile below).
+- `#momentsSearchBtn` (`.moments-action-btn.icon-only`) is the magnifier and
+  calls `nexaVideosOpenSearch()`. `icon-only` is what makes it a 34x34 CIRCLE —
+  a lone glyph inside the text-sized pill (8px/13px padding, 999px radius)
+  rendered as a squashed oval. Keep `width`/`height`/`min-*` equal on any
+  icon-only action button.
+- The comment in `dashboard.html` states the rule: **one create surface per
+  content type.** Do not re-add a second header button for stories.
+
+### Own story tile — watches when a story exists, small `+` badge to add another
+- `#momentsAddTile` → `openMyStoryOrAdd()`: no story = composer, story = viewer.
+- `.moments-plus` (the big `+`) shows ONLY when `myStatuses.length === 0`.
+- `#momentsAddMini` (`.moments-add-mini`, 22x22, `z-index:3`) shows ONLY when a
+  story exists, and calls `openStatusModal()` with `event.stopPropagation()` so
+  the tap does not also fire the tile's `openMyStoryOrAdd()`. Verified: ring tap
+  → viewer, badge tap → composer, badge sits inside the ring bounds.
+- `renderMomentsRail()` toggles both plus the `has-story` class and the title
+  ("N active update — tap to view" vs "Tap to add to your story").
+
+### Captions: `#hashtags` + `@mentions`, stamped at POST time
+- Firestore cannot search text, so the caption is parsed once when the video is
+  created (`nexa-videos.js` `post()`) and three arrays are stored on the doc:
+  `tags` (lowercased hashtags), `searchTokens` (prefixes, for free-text), and
+  `mentions` (`[{uid, name}]`, resolved against `window.allUsersData`).
+- `parseTags` / `parseHandles` / `searchTokensFor` / `resolvedMentions` are
+  module-private; `captionHtml()` is the renderer. It escapes FIRST and then
+  wraps matches in `<span class="nv-tag">` / `<span class="nv-mention">` with
+  `data-tag` / `data-handle` and an inline `onclick` — the `data-*` value is
+  escaped, so a caption cannot break out of the attribute.
+- **A video posted before these fields existed has no `searchTokens`, so it can
+  never match a free-text query.** That is accepted (no backfill); the People
+  tab and tag path still work because they read in-memory data.
+- **`onFeedClick` must keep the `.nv-tag, .nv-mention` guard.** Without it a
+  caption tap ALSO falls through to the card and toggles play/pause, so opening
+  search silently pauses the video.
+- Tagging someone pushes ONE notification per tagged person
+  (`notifyMentionedInVideo`, `isMention:true`) — not a general "new video" push,
+  which the product deliberately does not send.
+
+### Video search (`nexa-videos.js` + `nexa-videos.css`)
+- Full-screen overlay `#nvSearch` (`.nv-search-overlay`, `z-index: 10600` — the
+  video-sheet band, so it always covers the feed), built lazily on first open.
+- Two tabs. **Videos** = `tags` array-contains for `#tag`, `searchTokens`
+  array-contains for a free word. Both are single-field equality queries, so
+  **no composite index is needed**. **People** = client-side filter over
+  `window.allUsersData` by `@username` or display name.
+- `state.searchSeq` is bumped on every query and on close; a response whose seq
+  no longer matches is dropped, so a slow query cannot paint over a newer one or
+  into a closed overlay.
+- An empty query issues **zero** Firestore reads.
+- A search failure renders "Search is unavailable right now", never "no
+  results" — a rules/index error must not look like an empty result set.
+- Results reuse `focusPendingVideo()` (via `state.focusVideoId`) rather than
+  adding a second player path.
+
+### Composer — full-screen editor, caption sheet at the bottom
+- The old centred card pushed the caption below the fold on a phone. The
+  composer is now a full-height surface: header / stage (`flex:1`) / sheet.
+- `box-sizing: border-box` on `.nv-composer` is REQUIRED — with `content-box`
+  the full-height surface added its padding on top of `height:100%` and sat
+  24px past the viewport bottom.
+- `.nv-composer-pick` needs `box-sizing: border-box` **and** `flex: 0 0 auto`;
+  with content-box its `calc(100% - 32px)` + padding overflowed and flex shrank
+  it to a full-bleed rectangle instead of a centred dashed card.
+- Entrance is `nvComposerIn` (fade + tiny scale), NOT `nvSheetUp` — a full-screen
+  surface should not slide up like a sheet.
+- `captionInput()` paints a live chip per tag/mention plus a `n/300` counter as
+  you type; the chips are the feedback that a tag actually took.
+- Measured at 390/360/768/1440: 0px bottom overflow, stage fills, sheet and
+  counter fully visible.
+
+### Tests
+- `tests/moments-search.test.js` (25 assertions) covers the parsers, the query
+  shapes, the empty-query no-read rule, chip rendering, the tag-tap guard and
+  the structural wiring. `tests/invite-links.test.js` asserts the header button
+  swap (`+` = video, no Story button, badge present).

@@ -16885,6 +16885,17 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   color: var(--text-0);
 }
 .moments-head-actions { display: flex; align-items: center; gap: 8px; }
+/* Icon-only action (the Moments search button). A lone glyph in a
+   text-sized pill reads as a squashed oval, so give it equal axes. */
+.moments-action-btn.icon-only {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+}
 .moments-action-btn {
   display: inline-flex;
   align-items: center;
@@ -16994,6 +17005,31 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   color: var(--text-1);
   background: var(--bg-2);
 }
+/* Small + badge on the story ring. The ring is 1.5px dashed when empty and
+   the badge would sit on top of the big .moments-plus, so it only shows
+   once a story exists (see renderMomentsRail). */
+.moments-add-mini {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-0);
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  z-index: 3;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+  transition: transform .16s ease, background .16s ease;
+}
+.moments-add-mini:hover { background: var(--primary-hover, var(--primary)); }
+.moments-add-mini:active { transform: scale(.88); }
+.moments-ring-add { position: relative; }
 .moments-rail-name {
   width: 100%;
   font-size: 11.5px;

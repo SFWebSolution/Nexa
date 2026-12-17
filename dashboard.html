@@ -661,11 +661,14 @@
         <div class="moments-head">
           <h2>Moments</h2>
           <div class="moments-head-actions">
-            <button class="moments-action-btn" id="momentsNewVideoBtn" onclick="nexaVideosOpenComposer()" title="Post a video">
-              <i data-lucide="clapperboard" style="width:15px;height:15px;"></i><span>Video</span>
+            <!-- The blue + is the VIDEO action. Stories are added from the
+                 round tile below, which is where the story ring already
+                 lives - one create surface per content type. -->
+            <button class="moments-action-btn icon-only" id="momentsSearchBtn" onclick="nexaVideosOpenSearch()" title="Search videos and people" aria-label="Search">
+              <i data-lucide="search" style="width:15px;height:15px;"></i>
             </button>
-            <button class="moments-action-btn primary" id="momentsNewStoryBtn" onclick="openStatusModal()" title="Add to your story">
-              <i data-lucide="plus" style="width:15px;height:15px;"></i><span>Story</span>
+            <button class="moments-action-btn primary" id="momentsNewVideoBtn" onclick="nexaVideosOpenComposer()" title="Post a video">
+              <i data-lucide="plus" style="width:15px;height:15px;"></i><span>Video</span>
             </button>
           </div>
         </div>
@@ -677,6 +680,13 @@
                 <img src="https://i.imgur.com/HeIi0wU.png" id="storyTabMyPic" alt="" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
                 <span class="moments-plus">+</span>
               </div>
+              <!-- Shown only when you already have a story: the ring then
+                   WATCHES, so this is the way to add another one. -->
+              <button class="moments-add-mini" id="momentsAddMini" type="button"
+                      onclick="event.stopPropagation();openStatusModal()"
+                      aria-label="Add another story" title="Add another story" style="display:none;">
+                <i data-lucide="plus" style="width:13px;height:13px;"></i>
+              </button>
             </div>
             <div class="moments-rail-name">My Story</div>
           </div>

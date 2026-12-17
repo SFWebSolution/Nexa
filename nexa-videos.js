@@ -79,6 +79,10 @@
     myUnsub: null,
     lastTapZone: 'c',      // 'l' | 'c' | 'r' — which third of the card was tapped
     focusVideoId: null,    // ?video=<id> deep-link target
+    searchOpen: false,
+    searchTab: 'videos',
+    searchQuery: '',
+    searchSeq: 0,          // guards against a slow query painting over a newer one
     focused: false,        // theater mode: pane shows only the video
     focusFetching: false,
     soundOn: (function () { try { var s = localStorage.getItem('nexa_videos_sound'); return s === null ? true : s === '1'; } catch (e) { return true; } })()
@@ -201,6 +205,138 @@
   }
 
   /* A sensible filename so a saved clip is identifiable in a Downloads folder. */
+  /* ── caption parsing: #hashtags, @mentions, search tokens ──
+
+     One source of truth for what a caption CONTAINS. It runs twice:
+       - at post time, to stamp `tags` + `searchTokens` + `mentions` on the
+         doc (that is what makes search work);
+       - at render time, to turn those tokens into tappable spans.
+     Keeping it in one place is the only way the two can never disagree. */
+
+  /* Unicode-aware: a Nigerian or French handle with accents must still tag. */
+  const NV_TAG_RE = /(^|\s)#([\p{L}\p{N}_]{1,40})/gu;
+  const NV_MENTION_RE = /(^|\s)@([\p{L}\p{N}_.]{1,30})/gu;
+
+  function normalizeTag(t) {
+    return String(t || '').toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '').slice(0, 40);
+  }
+
+  /* Every hashtag in the caption, lowercased and deduped, in first-use order. */
+  function parseTags(text) {
+    const out = [];
+    const seen = {};
+    String(text || '').replace(NV_TAG_RE, (m, pre, tag) => {
+      const t = normalizeTag(tag);
+      if (t && !seen[t]) { seen[t] = 1; out.push(t); }
+      return m;
+    });
+    return out.slice(0, 12);
+  }
+
+  /* Every @handle in the caption (lowercased, deduped). */
+  function parseHandles(text) {
+    const out = [];
+    const seen = {};
+    String(text || '').replace(NV_MENTION_RE, (m, pre, h) => {
+      const v = String(h || '').toLowerCase();
+      if (v && !seen[v]) { seen[v] = 1; out.push(v); }
+      return m;
+    });
+    return out.slice(0, 10);
+  }
+
+  /* Prefix tokens for text search.
+
+     Firestore has no full-text search and no substring match, so search is
+     `array-contains` over pre-computed tokens. Storing EVERY prefix of every
+     word would make "sun" match "sunset" but bloats the doc badly, so we
+     store each word from 2 chars up to 12 ("sun", "suns", "sunse", ...) -
+     that gives real prefix search at a bounded cost. Stopwords are dropped. */
+  const NV_STOPWORDS = { the:1, and:1, for:1, you:1, are:1, was:1, with:1,
+    this:1, that:1, have:1, from:1, they:1, what:1, when:1, your:1, just:1,
+    shey:1, na:1, dey:1, wan:1, fit:1, but:1, not:1, all:1, can:1, get:1 };
+
+  function searchTokensFor(text) {
+    const out = [];
+    const seen = {};
+    const words = String(text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    words.forEach(w => {
+      if (!w || w.length < 2 || NV_STOPWORDS[w]) return;
+      const max = Math.min(w.length, 12);
+      for (let i = 2; i <= max; i++) {
+        const tok = w.slice(0, i);
+        if (!seen[tok]) { seen[tok] = 1; out.push(tok); }
+      }
+    });
+    return out.slice(0, 300);
+  }
+
+  /* Caption with #tags and @handles as tappable spans. Everything else is
+     escaped, so this is XSS-safe for arbitrary caption text. */
+  function captionHtml(text) {
+    const raw = String(text || '');
+    if (!raw) return '';
+    /* Split on the tokens while KEEPING the separators, then escape each
+       plain piece. Never build the output from the raw string. */
+    const parts = raw.split(/((?:^|\s)[#@][\p{L}\p{N}_.]+)/gu);
+    return parts.map(piece => {
+      if (!piece) return '';
+      const lead = /^\s/.test(piece) ? piece[0] : '';
+      const body = lead ? piece.slice(1) : piece;
+      if (/^#[\p{L}\p{N}_]+$/u.test(body)) {
+        const tag = normalizeTag(body.slice(1));
+        return esc(lead) + '<span class="nv-tag" role="link" tabindex="0"' +
+          ' data-tag="' + esc(tag) + '" onclick="nexaVideosSearchTag(this.dataset.tag)">' +
+          esc(body) + '</span>';
+      }
+      if (/^@[\p{L}\p{N}_.]+$/u.test(body)) {
+        const handle = body.slice(1).toLowerCase();
+        return esc(lead) + '<span class="nv-mention" role="link" tabindex="0"' +
+          ' data-handle="' + esc(handle) + '" onclick="nexaVideosOpenHandle(this.dataset.handle)">' +
+          esc(body) + '</span>';
+      }
+      return esc(piece);
+    }).join('');
+  }
+
+  /* @handle -> {uid, name} for everyone the caption tags.
+
+     Handles are resolved against the users already in memory
+     (window.allUsersData, which the dashboard keeps loaded), so tagging
+     costs zero Firestore reads at post time. An unresolvable handle is
+     simply dropped - the text stays, it just isn't a live mention. */
+  function resolvedMentions(text) {
+    const handles = parseHandles(text);
+    if (!handles.length) return [];
+    const users = (window.allUsersData || []);
+    const out = [];
+    handles.forEach(h => {
+      const u = users.find(x => x && x.uid && String(x.username || '').toLowerCase() === h);
+      if (u && u.uid !== myUid()) out.push({ uid: u.uid, name: u.displayName || u.name || h });
+    });
+    return out;
+  }
+
+  /* Live feedback while typing a caption: the counter plus a chip for every
+     #tag and every @handle that will actually be attached on post. Seeing the
+     chips is what makes "did my tag take?" a non-question. */
+  function captionInput(value) {
+    const text = String(value || '');
+    const count = el('nvCaptionCount');
+    if (count) {
+      count.textContent = text.length + '/300';
+      count.classList.toggle('is-near', text.length > 260);
+    }
+    const chips = el('nvCaptionChips');
+    if (!chips) return;
+    const tags = parseTags(text);
+    const people = resolvedMentions(text);
+    if (!tags.length && !people.length) { chips.innerHTML = ''; return; }
+    chips.innerHTML =
+      tags.map(t => '<span class="nv-chip nv-chip-tag">#' + esc(t) + '</span>').join('') +
+      people.map(p => '<span class="nv-chip nv-chip-person">@' + esc(p.name) + '</span>').join('');
+  }
+
   function downloadNameFor(v) {
     const handle = nexaHandleOf(v) || 'video';
     const base = String((v && v.caption) || '')
@@ -522,7 +658,7 @@
           '</div>' +
           followBtnHtml(v) +
         '</div>' +
-        (v.caption ? '<div class="nv-caption">' + esc(v.caption) + '</div>' : '') +
+        (v.caption ? '<div class="nv-caption">' + captionHtml(v.caption) + '</div>' : '') +
       '</div>';
   }
 
@@ -912,6 +1048,10 @@
       else if (act === 'follow') toggleFollow(btn.getAttribute('data-follow'), btn);
       return;
     }
+    /* A #tag or @mention in the caption is its own control. Without this
+       guard the tap also falls through to the card and toggles playback -
+       opening search would silently pause the video. */
+    if (e.target.closest && e.target.closest('.nv-tag, .nv-mention')) return;
     // Tap the video surface. Single tap = pause/play. Double tap: LEFT third
     // seeks back 10s, RIGHT third seeks forward 10s, CENTRE likes (the habit).
     const card = cardAt(e.target);
@@ -1213,6 +1353,279 @@
       if (window.sendPushNotification) {
         window.sendPushNotification(myName(), what, target, Object.assign({ isVideo: true, chatUid: myUid(), videoId: id }, flags || {}));
       }
+    } catch (e) { /* non-fatal */ }
+  }
+
+  /* ── search: videos by caption/tag, and people by handle ──
+
+     Firestore cannot search text, so the caption is tokenised at post time
+     (see searchTokensFor) and matched with array-contains. That keeps the
+     query a single-field equality - no composite index, and it works on the
+     Spark plan.
+
+     A video posted BEFORE tokens existed has no searchTokens field, so it can
+     never match here. That is why the People tab and the tag path both work
+     off data already in memory - old videos stay findable without a backfill,
+     they just are not indexed for free-text. */
+
+  const NV_SEARCH_MAX = 40;
+
+  function openSearch(prefill) {
+    let box = el('nvSearch');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'nvSearch';
+      box.className = 'nv-search-overlay';
+      box.setAttribute('onclick', 'nexaVideosSearchBackdrop(event)');
+      box.innerHTML =
+        '<div class="nv-search" onclick="event.stopPropagation()">' +
+          '<div class="nv-search-head">' +
+            '<button class="nv-search-back" onclick="nexaVideosCloseSearch()" aria-label="Close search">' +
+              '<i data-lucide="arrow-left" style="width:19px;height:19px;"></i></button>' +
+            '<div class="nv-search-field">' +
+              '<i data-lucide="search" style="width:16px;height:16px;"></i>' +
+              '<input id="nvSearchInput" type="search" autocomplete="off" ' +
+                'placeholder="Search videos, #tags or @people" ' +
+                'oninput="nexaVideosSearchInput(this.value)">' +
+              '<button class="nv-search-clear" id="nvSearchClear" onclick="nexaVideosSearchClear()" ' +
+                'aria-label="Clear" style="display:none;">' +
+                '<i data-lucide="x" style="width:15px;height:15px;"></i></button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="nv-search-tabs">' +
+            '<button class="nv-search-tab active" id="nvSearchTabVideos" ' +
+              'onclick="nexaVideosSearchTab(this.dataset.k)" data-k="videos">Videos</button>' +
+            '<button class="nv-search-tab" id="nvSearchTabPeople" ' +
+              'onclick="nexaVideosSearchTab(this.dataset.k)" data-k="people">People</button>' +
+          '</div>' +
+          '<div class="nv-search-body" id="nvSearchBody"></div>' +
+        '</div>';
+      document.body.appendChild(box);
+      const inp0 = el('nvSearchInput');
+      if (inp0) inp0.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+      });
+      if (window.lucide) window.lucide.createIcons();
+    }
+    state.searchOpen = true;
+    state.searchTab = 'videos';
+    state.searchQuery = '';
+    state.searchSeq = (state.searchSeq || 0) + 1;
+    const inp = el('nvSearchInput');
+    if (inp) inp.value = '';
+    const clearBtn = el('nvSearchClear');
+    if (clearBtn) clearBtn.style.display = 'none';
+    box.classList.add('active');
+    if (prefill) {
+      const isHandle = String(prefill).charAt(0) === '@';
+      const bare = String(prefill).replace(/^[#@]/, '');
+      if (inp) inp.value = isHandle ? bare : '#' + bare;
+      state.searchQuery = inp ? inp.value : '';
+      state.searchTab = isHandle ? 'people' : 'videos';
+      if (clearBtn) clearBtn.style.display = 'flex';
+    }
+    syncSearchTabs();
+    runSearch();
+  }
+
+  function closeSearch() {
+    const box = el('nvSearch');
+    if (box) box.classList.remove('active');
+    state.searchOpen = false;
+    /* Bump the sequence so a query still in flight cannot paint into a
+       closed (or re-opened) overlay. */
+    state.searchSeq = (state.searchSeq || 0) + 1;
+  }
+
+  function searchBackdrop(e) {
+    if (e && e.target && e.target.id === 'nvSearch') closeSearch();
+  }
+
+  function syncSearchTabs() {
+    const v = el('nvSearchTabVideos'), p = el('nvSearchTabPeople');
+    if (v) v.classList.toggle('active', state.searchTab === 'videos');
+    if (p) p.classList.toggle('active', state.searchTab === 'people');
+  }
+
+  function searchTab(k) {
+    state.searchTab = k === 'people' ? 'people' : 'videos';
+    syncSearchTabs();
+    runSearch();
+  }
+
+  function searchClear() {
+    const inp = el('nvSearchInput');
+    if (inp) { inp.value = ''; try { inp.focus(); } catch (e) {} }
+    const clearBtn = el('nvSearchClear');
+    if (clearBtn) clearBtn.style.display = 'none';
+    state.searchQuery = '';
+    state.searchSeq = (state.searchSeq || 0) + 1;
+    renderSearchEmpty();
+  }
+
+  function searchInput(v) {
+    state.searchQuery = String(v || '');
+    const clearBtn = el('nvSearchClear');
+    if (clearBtn) clearBtn.style.display = state.searchQuery ? 'flex' : 'none';
+    runSearch();
+  }
+
+  function renderSearchEmpty() {
+    const body = el('nvSearchBody');
+    if (!body) return;
+    body.innerHTML =
+      '<div class="nv-search-hint">' +
+        '<div class="nv-search-hint-ic"><i data-lucide="search" style="width:26px;height:26px;"></i></div>' +
+        '<div class="nv-search-hint-t">Find videos and people</div>' +
+        '<div class="nv-search-hint-s">Try a word from a caption, a #tag, or an @username.</div>' +
+      '</div>';
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  /* Strip the sigil so '#Lagos' and 'Lagos' behave the same. */
+  function searchTerm() {
+    return String(state.searchQuery || '').trim().replace(/^[#@]+/, '').toLowerCase();
+  }
+
+  function runSearch() {
+    const term = searchTerm();
+    const body = el('nvSearchBody');
+    if (!body) return;
+    if (!term) { renderSearchEmpty(); return; }
+    if (state.searchTab === 'people') { searchPeople(term); return; }
+    searchVideos(term);
+  }
+
+  function searchPeople(term) {
+    const body = el('nvSearchBody');
+    if (!body) return;
+    const users = (window.allUsersData || []).filter(u => {
+      if (!u || !u.uid) return false;
+      if (window.blockedUsers && window.blockedUsers[u.uid]) return false;
+      const h = String(u.username || '').toLowerCase();
+      const n = String(u.displayName || u.name || '').toLowerCase();
+      return h.indexOf(term) !== -1 || n.indexOf(term) !== -1;
+    }).slice(0, NV_SEARCH_MAX);
+
+    if (!users.length) {
+      body.innerHTML = searchNoResults('No one matches @' + term);
+      return;
+    }
+    body.innerHTML = '<div class="nv-search-list">' + users.map(u => {
+      const photo = safeUrl(u.photo || u.photoURL || 'https://i.imgur.com/HeIi0wU.png');
+      const name = esc(u.displayName || u.name || 'User');
+      const handle = u.username ? '@' + esc(u.username) : '';
+      return '<button class="nv-search-person" data-uid="' + esc(u.uid) + '" ' +
+        'onclick="nexaVideosOpenHandleUid(this.dataset.uid)">' +
+        '<img src="' + photo + '" alt="" loading="lazy" ' +
+          'onerror="this.src=\'https://i.imgur.com/HeIi0wU.png\'">' +
+        '<span class="nv-search-person-txt"><span class="nv-search-person-name">' + name + '</span>' +
+        (handle ? '<span class="nv-search-person-handle">' + handle + '</span>' : '') +
+        '</span></button>';
+    }).join('') + '</div>';
+  }
+
+  function searchNoResults(msg) {
+    return '<div class="nv-search-hint"><div class="nv-search-hint-t">' + esc(msg) + '</div>' +
+      '<div class="nv-search-hint-s">Check the spelling, or try another word.</div></div>';
+  }
+
+  function searchVideos(term) {
+    const body = el('nvSearchBody');
+    if (!body) return;
+    body.innerHTML = '<div class="nv-search-loading">Searching...</div>';
+    const seq = (state.searchSeq = (state.searchSeq || 0) + 1);
+    const isTag = state.searchQuery.trim().charAt(0) === '#';
+
+    /* A tag is an exact array-contains on `tags`; a free word is a prefix
+       match on `searchTokens`. Both are single-field queries, so neither
+       needs a composite index. */
+    let q = window.db.collection('videos');
+    if (isTag) q = q.where('tags', 'array-contains', normalizeTag(term));
+    else q = q.where('searchTokens', 'array-contains', term.slice(0, 12));
+
+    q.limit(NV_SEARCH_MAX).get().then(snap => {
+      if (seq !== state.searchSeq) return;
+      const found = [];
+      snap.forEach(doc => found.push(Object.assign({ id: doc.id }, doc.data())));
+      found.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      if (!found.length) {
+        body.innerHTML = searchNoResults('No videos match ' + state.searchQuery.trim());
+        return;
+      }
+      body.innerHTML = searchResultsHtml(found);
+    }).catch(err => {
+      if (seq !== state.searchSeq) return;
+      console.warn('video search failed', err);
+      /* A rules/index failure must never masquerade as "no results". */
+      body.innerHTML = searchNoResults('Search is unavailable right now');
+    });
+  }
+
+  function searchResultsHtml(videos) {
+    return '<div class="nv-search-grid">' + videos.map(v => {
+      const thumb = safeUrl(v.thumbUrl || v.videoUrl || '');
+      const cap = v.caption ? esc(String(v.caption).slice(0, 70)) : '';
+      return '<button class="nv-search-hit" data-id="' + esc(v.id) + '" ' +
+        'onclick="nexaVideosOpenSearchHit(this.dataset.id)">' +
+        '<span class="nv-search-hit-thumb"><img src="' + thumb + '" alt="" loading="lazy"></span>' +
+        '<span class="nv-search-hit-meta">' +
+          '<span class="nv-search-hit-name">' + esc(v.authorName || 'Nexa') + '</span>' +
+          (cap ? '<span class="nv-search-hit-cap">' + cap + '</span>' : '') +
+        '</span></button>';
+    }).join('') + '</div>';
+  }
+
+  /* A hit may sit outside the loaded feed page. focusPendingVideo() already
+     knows how to fetch and scroll to an id, so reuse it rather than adding a
+     second player path. */
+  function openSearchHit(id) {
+    if (!id) return;
+    closeSearch();
+    state.focusVideoId = id;
+    focusPendingVideo();
+  }
+
+  /* #tag tapped in a caption -> search pre-filtered to that tag. */
+  function searchTag(tag) {
+    openSearch('#' + String(tag || ''));
+  }
+
+  /* @handle tapped in a caption -> that person's profile. */
+  function openHandle(handle) {
+    const h = String(handle || '').toLowerCase();
+    if (!h) return;
+    const u = (window.allUsersData || []).find(x => x && String(x.username || '').toLowerCase() === h);
+    if (!u) { toast('@' + h + ' not found', 'error'); return; }
+    openHandleUid(u.uid);
+  }
+
+  function openHandleUid(uid) {
+    const u = (window.allUsersData || []).find(x => x && x.uid === uid);
+    if (!u) { toast('That person is no longer available', 'error'); return; }
+    closeSearch();
+    if (typeof window.nexaProfileShow === 'function') window.nexaProfileShow(u);
+  }
+
+  /* Tell the people a caption @tags that they were tagged.
+
+     Deliberately NOT a general "new video" push (see post()): only a direct
+     address earns an interruption. One push per person, deduped by uid. */
+  function notifyMentionedInVideo(id, caption) {
+    try {
+      if (!id) return;
+      const people = resolvedMentions(caption);
+      people.forEach(p => {
+        if (!p.uid || p.uid === myUid()) return;
+        const what = myName() + ' tagged you in a video';
+        if (typeof window.nexaNotifyEvent === 'function') {
+          window.nexaNotifyEvent(myName(), what, { type: 'video', id: String(id) },
+            { isVideo: true, isMention: true, chatUid: myUid(), videoId: id }, p.uid);
+        } else if (window.sendPushNotification) {
+          window.sendPushNotification(myName(), what, p.uid,
+            { isVideo: true, isMention: true, chatUid: myUid(), videoId: id });
+        }
+      });
     } catch (e) { /* non-fatal */ }
   }
 
@@ -1679,14 +2092,17 @@
           '</div>' +
           '<div class="nv-composer-stage" id="nvComposerStage">' +
             '<div class="nv-composer-pick" id="nvComposerPick" onclick="nexaVideosPickFile()">' +
-              '<div class="nv-pick-ic"><i data-lucide="video" style="width:40px;height:40px;"></i></div>' +
+              '<div class="nv-pick-ic"><i data-lucide="video" style="width:34px;height:34px;"></i></div>' +
               '<div class="nv-pick-title">Select a video</div>' +
               '<div class="nv-pick-sub">From your gallery or camera</div>' +
+              '<div class="nv-pick-cta">Tap to browse</div>' +
             '</div>' +
             '<video class="nv-composer-preview" id="nvComposerPreview" playsinline loop style="display:none;"></video>' +
             '<button class="nv-composer-mute" id="nvComposerMute" onclick="nexaVideosTogglePreviewSound()" aria-label="Toggle preview sound" style="display:none;">' +
               '<i data-lucide="volume-2" style="width:18px;height:18px;"></i></button>' +
             '<div class="nv-composer-dur" id="nvComposerDur" style="display:none;"></div>' +
+            '<button class="nv-composer-change" id="nvComposerChange" onclick="nexaVideosPickFile()" style="display:none;">' +
+              '<i data-lucide="repeat" style="width:14px;height:14px;"></i><span>Change</span></button>' +
             '<div class="nv-upload-ring" id="nvUploadRing" style="display:none;">' +
               '<svg viewBox="0 0 120 120"><circle class="nv-ring-track" cx="60" cy="60" r="52"></circle>' +
               '<circle class="nv-ring-fill" id="nvRingFill" cx="60" cy="60" r="52"></circle></svg>' +
@@ -1694,8 +2110,14 @@
               '<div class="nv-ring-stage" id="nvRingStage"></div>' +
             '</div>' +
           '</div>' +
-          '<div class="nv-composer-fields">' +
-            '<textarea id="nvComposerCaption" rows="2" maxlength="300" placeholder="Write a caption…"></textarea>' +
+          '<div class="nv-composer-sheet">' +
+            '<textarea id="nvComposerCaption" rows="2" maxlength="300" ' +
+              'placeholder="Write a caption...  use #tags and @people" ' +
+              'oninput="nexaVideosCaptionInput(this.value)"></textarea>' +
+            '<div class="nv-composer-sheet-foot">' +
+              '<div class="nv-caption-chips" id="nvCaptionChips"></div>' +
+              '<span class="nv-caption-count" id="nvCaptionCount">0/300</span>' +
+            '</div>' +
           '</div>' +
           '<input type="file" id="nvFileInput" accept="video/*" hidden>' +
         '</div>';
@@ -1716,6 +2138,8 @@
     const pick = el('nvComposerPick');
     if (pick) pick.style.display = '';
     const cap = el('nvComposerCaption'); if (cap) cap.value = '';
+    const chg = el('nvComposerChange'); if (chg) chg.style.display = 'none';
+    captionInput('');
     setRing(false, 0, '');
     // Silence any feed clip behind the overlay so you don't hear two at once.
     const feed = el('nvFeed');
@@ -1792,6 +2216,8 @@
     const prev = el('nvComposerPreview');
     const pick = el('nvComposerPick');
     if (pick) pick.style.display = 'none';
+    const chgBtn = el('nvComposerChange');
+    if (chgBtn) chgBtn.style.display = 'inline-flex';
     if (prev) {
       if (state.previewObjectUrl) { try { URL.revokeObjectURL(state.previewObjectUrl); } catch (e) {} }
       state.previewObjectUrl = URL.createObjectURL(file);
@@ -1893,17 +2319,24 @@
           videoUrl: url,
           thumbUrl: thumb,
           caption: caption,
+          /* Stamped at post time so search is a plain array-contains
+             query - Firestore cannot search text. Older videos carry
+             none of these fields and simply won't match. */
+          tags: parseTags(caption),
+          searchTokens: searchTokensFor(caption),
+          mentions: resolvedMentions(caption),
           duration: state.pendingDuration,
           createdAt: Date.now(),
           views: 0, likes: 0, commentsCount: 0, shares: 0, saves: 0,
           visibility: 'public'
         });
       })
-      .then(() => {
+      .then(ref => {
         setRing(true, 100, 'Posted!');
-        // No push on publish: posting a video is not an event your connections
-        // need to be interrupted for. They are notified about LIKES, COMMENTS,
-        // SHARES and new FOLLOWERS instead.
+        /* Publishing is not an event connections need interrupting for,
+           BUT being tagged in a caption is - that is a direct address,
+           so only the @mentioned people are notified. */
+        notifyMentionedInVideo(ref && ref.id, caption);
         return new Promise(r => setTimeout(r, 320));
       })
       .then(() => {
@@ -2100,6 +2533,7 @@
   window.nexaVideosComposerBackdrop = composerBackdrop;
   window.nexaVideosPickFile = pickFile;
   window.nexaVideosPost = post;
+  window.nexaVideosCaptionInput = captionInput;
   window.nexaVideosCloseComments = closeComments;
   window.nexaVideosBackdropClick = backdropClick;
   window.nexaVideosSendComment = sendComment;
@@ -2115,4 +2549,14 @@
   window.nexaVideosSaveEdit = saveEdit;
   window.nexaVideosWatch = watchMyVideo;
   window.nexaVideosDelete = deleteVideo;
+  window.nexaVideosOpenSearch = openSearch;
+  window.nexaVideosCloseSearch = closeSearch;
+  window.nexaVideosSearchBackdrop = searchBackdrop;
+  window.nexaVideosSearchInput = searchInput;
+  window.nexaVideosSearchClear = searchClear;
+  window.nexaVideosSearchTab = searchTab;
+  window.nexaVideosOpenSearchHit = openSearchHit;
+  window.nexaVideosSearchTag = searchTag;
+  window.nexaVideosOpenHandle = openHandle;
+  window.nexaVideosOpenHandleUid = openHandleUid;
 })();

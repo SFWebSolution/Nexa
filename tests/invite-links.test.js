@@ -491,14 +491,23 @@ console.log("\n8) group/channel instant-open message cache");
   ok("sound button reflects state (volume icons)",
     /volume-2/.test(vids) && /volume-x/.test(vids));
 
-  // The + upload entry moved out of the feed into the Moments header.
-  ok("dashboard has a + New Video header button",
+  // The blue + in the Moments header posts a VIDEO. Stories are added from the
+  // round ring tile instead - one create surface per content type.
+  ok("the header + button posts a video",
     /id="momentsNewVideoBtn"[^>]*nexaVideosOpenComposer\(\)/.test(html));
-  // Moments is one surface now: both create buttons are always available, so
-  // there is no sub-tab to swap them against.
-  ok("both create buttons are always present",
-    /id="momentsNewVideoBtn"/.test(html) && /id="momentsNewStoryBtn"/.test(html) &&
+  ok("the header + button is the blue primary action",
+    /class="moments-action-btn primary" id="momentsNewVideoBtn"/.test(html));
+  // There is no longer a second header button for stories.
+  ok("no duplicate Story header button",
+    !/id="momentsNewStoryBtn"/.test(html));
+  ok("the header + is never hidden by a script",
     !/momentsNewVideoBtn[\s\S]{0,200}\.style\.display/.test(appJs));
+  // The ring tile owns stories: it watches when one exists, and carries a small
+  // + badge so you can still post another.
+  ok("story tile has the small add badge",
+    /id="momentsAddMini"[^>]*openStatusModal\(\)/.test(html));
+  ok("small add badge only shows when a story exists",
+    /momentsAddMini[\s\S]{0,120}myStatuses\.length/.test(appJs));
 
   // Delete: promise-based confirm + cascade of the subcollections.
   ok("delete awaits the promise nexaConfirm (not a callback)", /await window\.nexaConfirm\(/.test(vids));
