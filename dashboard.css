@@ -18462,6 +18462,16 @@ body.nexa-wide-pane #tabPaneConnect.active,
 .nx-row-action:hover { background: rgba(124, 92, 255, .26); }
 :root[data-theme="nexa"] .nx-row-action { color: #cfc3ff; }
 
+/* Light-mode ink for the extended nx-* text classes. --text-3 (#6d7c94) measures
+   4.23:1 on the white card, under AA for these sizes, so darken it the same way
+   .nx-row-label and .nx-id-stat-label already are. */
+:root:not([data-theme="nexa"]) .nx-rows-title,
+:root:not([data-theme="nexa"]) .nx-row-sub,
+:root:not([data-theme="nexa"]) .nx-note { color: #4a5a73; }
+:root:not([data-theme="nexa"]) .nx-row-trail { color: #33415c; }
+:root:not([data-theme="nexa"]) .nx-row--danger .nx-row-title { color: #c0244a; }
+:root:not([data-theme="nexa"]) .nx-cta--danger { color: #c0244a; }
+
 /* Small phones: keep the card comfortable, and never let a long email force a
    horizontal scrollbar. */
 /* Accent ink is tuned for the DARK card. On the light card the same greens and
@@ -18807,3 +18817,186 @@ html.nexa-native .nx-id-dot { animation: none; }
 html.nexa-native .nx-pc-blob { filter: none; animation: none; opacity: .4; }
 html.nexa-native .nx-profile-avatar-ring { animation: none; }
 html.nexa-native .nx-profile-cover-fx { opacity: .5; }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   SETTINGS — nx-* DESIGN SYSTEM (all sub-pages)
+
+   Personal Info was the only page on the nx-* language; the other twelve were
+   still the older padded settings-group cards, so Settings looked like two
+   different apps depending which row you tapped. These rules extend nx-* to
+   cover every control Settings needs, so one vocabulary serves all of it.
+
+   Shape of a card: .nx-rows (flush, hairline-separated rows, 18px radius)
+   with an optional .nx-rows-title in small caps. Never put padding on the
+   card - the rows own their own inset, which is what makes the dividers run
+   edge to edge.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* First row must not draw a divider against the card's own top border. */
+.nx-rows > .nx-row:first-child,
+.nx-rows > .nx-row-static:first-child { border-top: 0; }
+
+/* Title + subtitle inside a row. The value/label pair from Personal Info stays
+   for data rows (label = field name, value = the data); these two carry the
+   setting-name + explanation pair that most Settings rows need. */
+.nx-row-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-row-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A row that is information, not an action: no chevron, no hover. */
+.nx-row-static { cursor: default; }
+
+/* Tinted icon tiles. Five hues is enough to group a page without turning it
+   into confetti; the tint carries the category, the icon carries the meaning. */
+.nx-row-icon--rose   { color: #fb7185; background: rgba(251, 113, 133, .16); }
+
+/* Danger rows (clear cache, block, sign out) read as destructive without
+   shouting: red ink, tinted only on press. */
+.nx-row--danger .nx-row-title { color: #f43f5e; }
+.nx-row--danger .nx-row-icon { color: #f43f5e; background: rgba(244, 63, 94, .14); }
+
+/* Explanatory note. Sits OUTSIDE a card (between them) or inside when it
+   belongs to one specific control. */
+.nx-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+  padding: 0 4px;
+}
+.nx-rows .nx-note { padding: 10px 16px; }
+.nx-note em { color: var(--text-2); font-style: normal; font-weight: 650; }
+
+/* Full-width action button that belongs to a card (Sign out, Clear cache).
+   Kept inside .nx-rows so it shares the card chrome instead of floating. */
+.nx-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 13px 16px;
+  border: 0;
+  border-top: 1px solid var(--border-md);
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .14s ease;
+}
+.nx-cta:hover { background: var(--bg-2); }
+.nx-cta:active { background: var(--bg-3); }
+.nx-cta--danger { color: #f43f5e; }
+
+/* Toggle inside a row: reuse the existing .notif-toggle element (JS drives it
+   by toggling .active) but calm the off-state so it matches the new palette. */
+.nx-row .notif-toggle {
+  width: 44px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 13px;
+  background: var(--bg-3);
+  border: 1px solid var(--border-md);
+}
+.nx-row .notif-toggle::after { width: 20px; height: 20px; }
+.nx-row .notif-toggle.active::after { left: 20px; }
+
+/* A compact inline value shown at the row's trailing edge (e.g. "On", "4.2 MB")
+   when the number is the point and a full pill would be too loud. */
+.nx-row-trail {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+/* Selectable option rows (language, theme). Same geometry as .nx-row so a
+   picker reads as part of the same list, not a bolted-on widget. */
+.nx-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  border-top: 1px solid var(--border-md);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: background .14s ease;
+}
+.nx-option:first-child { border-top: 0; }
+.nx-option:hover { background: var(--bg-2); }
+.nx-option-mark {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-md);
+  color: transparent;
+  font-size: 11px;
+  font-weight: 800;
+}
+.nx-option.active .nx-option-mark {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.nx-option.active .nx-row-title { color: var(--primary); }
+
+/* Small phones: the icon tile shrinks like it does on Personal Info. */
+@media (max-width: 420px) {
+  .nx-row-title { font-size: 13px; }
+  .nx-row-sub { font-size: 11px; }
+}
+
+/* The sub-page body already supplies the gap between cards; nothing extra. */
+.settings-subpage-body > .nx-rows + .nx-rows { margin-top: 0; }
+
+/* ── Widgets embedded in a .nx-rows card ────────────────────────────────
+   A few pages hold a widget instead of plain rows (theme grid, storage meter,
+   referral card, wallpaper preview). Those widgets were designed to live
+   inside a PADDED settings-group, so inside a flush nx-rows card they either
+   sit on the border (0 padding) or draw a second card inside the first.
+   Give them the row inset, and flatten the nested card chrome. */
+.nx-rows > .theme-picker-grid,
+.nx-rows > .storage-meter,
+.nx-rows > .blocked-contacts-list,
+.nx-rows > .lang-picker {
+  padding: 12px 14px;
+}
+.nx-rows > .theme-picker-grid { padding: 4px 14px 14px; }
+
+.nx-rows > .referral-card,
+.nx-rows > .wallpaper-settings-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 14px;
+}
+
+/* The referral hero already has its own tinted panel; no extra top padding. */
+.nx-rows > .referral-card { padding-top: 16px; }
+
+/* Storage meter's hint is the last line; give the card a little breathing
+   room under it before the next row's divider. */
+.nx-rows > .storage-meter { padding-bottom: 14px; }
