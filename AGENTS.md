@@ -363,10 +363,11 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `ADMIN_EMAIL` only. The browser CANNOT do this: client-side signup of a new
   email needs Email/Password open to public sign-up, which would let anyone mint
   accounts on this project, and the Admin SDK key must never ship to a browser.
-  It requires `ADMIN_SECRET` (same bar as edit/ban/delete) and returns 409 once
-  the account exists — so it can never reset a password or take over an
-  existing install. It is the ONLY admin route without a Bearer check, by
-  necessity (the caller has no account yet); keep it limited to creation.
+  It requires `ADMIN_SECRET` (the one route that still does — every other admin
+  route authorizes on the ID token) and returns 409 once the account exists — so
+  it can never reset a password or take over an existing install. It is the ONLY
+  admin route without a Bearer check, by necessity (the caller has no account
+  yet); keep it limited to creation.
 - **A backend outage must fall back to the LOGIN form, never the create form.**
   `checkAdminAccountSetup()` only shows setup on an explicit
   `{exists:false}` response. A thrown fetch, a 500, or an unparseable body all
@@ -387,12 +388,28 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 
 ## Admin backend (`server/admin-api.js`)
 - The hardened Firestore rules forbid browser-side edit/ban/delete of OTHER users' `users` docs (update is owner-only, delete is `if false`). `admin.html` therefore routes Edit/Ban/Delete through an Express backend using the Firebase Admin SDK: `POST /api/admin/edit-user`, `/api/admin/ban-user`, `/api/admin/delete-user`.
-- **Champions/Top-20 message counts come from the backend, NOT the browser.** `admin.html` signs in ANONYMOUSLY, so the `chats` read rule (`from == auth.uid || to == auth.uid`) denies reading other people's messages — a client-side scan can never count them. The old client scan was also removed for cost. So `GET /api/admin/weekly-activity?weekStart=<ms>` (Admin SDK, X-Admin-Secret) scans `chats` + `status` and returns `{messages, stories, totals}` per uid; `loadWeeklyActivity()` (admin.html) fetches it into `cachedMsgScores`/`cachedStoryScores` before `renderChampions()`. Pure `aggregateWeeklyActivity(chatDocs, statusDocs, weekStart)` (unit-tested) does the counting; `tsMs` tolerates number/Timestamp/string `createdAt`. If the endpoint 404s (not deployed to nexa-backend), the fetch is caught and the list degrades to stories + referrals only. `renderChampions()` ranks ALL users (no `activity > 0` hard filter — that made the list look empty before) by `msgs + stories + referrals`, top 20. `reloadWeeklyStats()` awaits `reloadAnalytics()` so Refresh pulls fresh numbers. **Deploy the backend `server/admin-api.js` to nexa-backend for message counts to appear.**
-- **The admin secret is per-SESSION, and the dashboard must NOT open without it.** `ADMIN_SECRET` lives in memory + `sessionStorage` (`nexa_admin_secret`), while Firebase auth uses LOCAL persistence — so the auth session survives a tab close but the secret does not. `auth.onAuthStateChanged` therefore reveals the dashboard ONLY when `ADMIN_SECRET` is present; otherwise it `signOut()`s and shows the login form (which asks for the secret). Without this guard a restored session opened the dashboard with an empty secret and every admin call rejected with "Admin secret not set — please log in again." (`handleLogin` sets `adminManualLogin = true` so the listener doesn't double-init/mislabel the manual flow; the flag is cleared on failure along with the bad secret.) Do NOT reveal the dashboard from the listener without checking the secret.
+- **Champions/Top-20 message counts come from the backend, NOT the browser.** `admin.html` signs in ANONYMOUSLY, so the `chats` read rule (`from == auth.uid || to == auth.uid`) denies reading other people's messages — a client-side scan can never count them. The old client scan was also removed for cost. So `GET /api/admin/weekly-activity?weekStart=<ms>` (Admin SDK, admin-token-gated) scans `chats` + `status` and returns `{messages, stories, totals}` per uid; `loadWeeklyActivity()` (admin.html) fetches it into `cachedMsgScores`/`cachedStoryScores` before `renderChampions()`. Pure `aggregateWeeklyActivity(chatDocs, statusDocs, weekStart)` (unit-tested) does the counting; `tsMs` tolerates number/Timestamp/string `createdAt`. If the endpoint 404s (not deployed to nexa-backend), the fetch is caught and the list degrades to stories + referrals only. `renderChampions()` ranks ALL users (no `activity > 0` hard filter — that made the list look empty before) by `msgs + stories + referrals`, top 20. `reloadWeeklyStats()` awaits `reloadAnalytics()` so Refresh pulls fresh numbers. **Deploy the backend `server/admin-api.js` to nexa-backend for message counts to appear.**
+- **The admin secret is BOOTSTRAP-ONLY; login is email + password.** The panel
+  signs in with the admin email and password, and the backend authorizes every
+  admin call on the caller's verified Firebase ID token (allowlisted by
+  `ADMIN_UIDS`, else `ADMIN_EMAIL`). No shared secret is asked for at login, sent
+  with a normal call, or written to `sessionStorage` — so there is nothing to
+  leak and nothing to go stale when a restored tab arrives without it. The
+  `ADMIN_SECRET` env var still exists but guards exactly ONE thing: the one-shot
+  `POST /api/admin/create-account` bootstrap, which by definition cannot require
+  a token because the caller has no account yet. That secret is typed on the
+  setup form, used for that single request, and not retained.
+  `auth.onAuthStateChanged` reveals the dashboard for a restored session purely
+  on the identity check (the restored user's email must be `ADMIN_EMAIL`), so a
+  normal Nexa account signed in on that browser can never open the panel.
+  (`handleLogin` sets `adminManualLogin = true` so the listener doesn't
+  double-init/mislabel the manual flow.) Do NOT reintroduce a secret field on the
+  login form or a `sessionStorage` copy of it — that was the thing that made a
+  restored session fail with "Admin secret not set".
 - **Referrals metric = this week's SIGN-UPS with `referredBy`**, not a sum of inviters' `referralCount` (which is LIFETIME and double-counts when the inviter also joined this week). `weeklyReferralsCount = users.filter(u => u.createdAt >= weekStart && u.referredBy).length`. The Champions referral number is lifetime (`referralCount`) and is labelled "(all time)".
 - **Backend-unreachable state is VISIBLE.** `loadWeeklyActivity()` writes a warning into `#backendStatus` ("Message counts unavailable — backend not reachable (HTTP 404). Champions are ranked on stories & referrals only.") when the fetch fails, and clears it on success. The `weekly-activity` endpoint is a **GET** (`app.get`) — calling it with POST 404s; that is why the deployed backend shows message counts as unavailable if only edit/ban/delete were deployed.
 - Deploy it into the SAME backend the dashboard already uses for push notifications (`BACKEND_URL` = `https://nexa-backend-e6pq.onrender.com`, see dashboard.html). `admin.html` picks the same base via `ADMIN_API_BASE` (localhost:3000 in dev).
-- Auth is a shared secret: every request must send header `X-Admin-Secret` matching the backend's `ADMIN_SECRET` env var, else 403. The secret is NOT in page source — the admin types it on the login form and it is held in memory + `sessionStorage` for that tab only (the backend copy stays in an env var, never in the repo).
+- Auth is the verified Firebase ID token: every request must send `Authorization: Bearer <idToken>` for an identity on the backend allowlist (`ADMIN_UIDS`, else `ADMIN_EMAIL`), else 401/403. `adminFetch`/`adminFetchGet` attach it. A `X-Admin-Secret` header is still ACCEPTED and, when present, must match the backend's `ADMIN_SECRET` env var — that keeps older clients working — but `admin.html` no longer sends one, so a missing secret is not an error. Nothing secret lives in the page or in `sessionStorage`.
 - Backend env vars: `ADMIN_SECRET`, `ALLOWED_ORIGIN` (CORS), and either `GOOGLE_APPLICATION_CREDENTIALS` (local key file) or `FIREBASE_SERVICE_ACCOUNT` (whole JSON as env var, for Render). ban-user also disables the Firebase Auth account; delete-user removes users + presence docs and the Auth account.
 - Run locally: `cd server && npm install && ADMIN_SECRET=... GOOGLE_APPLICATION_CREDENTIALS=./serviceAccountKey.json npm start`.
 
@@ -1258,20 +1275,21 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   needs it any more (admin.html was the only user and now signs in for real).
 - **`admin.html` signs in with `signInWithEmailAndPassword`, not
   `signInAnonymously`.** The panel needs an identity Google vouches for, so the
-  login form takes the admin email + **password** + the admin secret. The
-  restored-session path (`auth.onAuthStateChanged`) also asserts the restored
-  user's email is `ADMIN_EMAIL` before revealing the dashboard — otherwise any
-  normal Nexa account signed in on that browser plus a stale secret would open
-  the panel.
-- **Admin API is double-locked.** `server.js` `requireAdminSecret` now requires
-  (a) `X-Admin-Secret` compared with `crypto.timingSafeEqual` over SHA-256
-  digests (the old `!==` leaked the secret's prefix through response timing) and
-  (b) a `Bearer` Firebase ID token whose identity is on the allowlist
-  (`ADMIN_UIDS`, else `ADMIN_EMAIL`, which defaults to the admin account). A
-  stolen secret alone no longer reaches ban/delete. `rateLimitAdmin` (30/min/IP)
+  login form takes the admin email + **password** only. The restored-session path
+  (`auth.onAuthStateChanged`) asserts the restored user's email is `ADMIN_EMAIL`
+  before revealing the dashboard — otherwise any normal Nexa account signed in on
+  that browser would open the panel.
+- **Admin API is identity-gated.** `server.js` `requireAdminSecret` requires a
+  `Bearer` Firebase ID token whose identity is on the allowlist (`ADMIN_UIDS`,
+  else `ADMIN_EMAIL`, which defaults to the admin account). A `X-Admin-Secret`
+  header is still accepted and, when present, is compared with
+  `crypto.timingSafeEqual` over SHA-256 digests (the old `!==` leaked the secret's
+  prefix through response timing) — but the secret is no longer required, because
+  the panel stopped sending it when login became email + password. The secret now
+  guards only the one-shot create-account bootstrap. `rateLimitAdmin` (30/min/IP)
   throttles the brute-force oracle. `adminFetch`/`adminFetchGet` in admin.html
-  attach both headers. Do NOT drop the Bearer requirement — the secret alone was
-  a permanent universal key with no identity behind it.
+  attach the Bearer header. Do NOT drop the Bearer requirement — the secret alone
+  was a permanent universal key with no identity behind it.
 - **`rateLimitAdmin` MUST be registered BEFORE `requireAdminSecret`** on every
   admin route (`app.post(..., rateLimitAdmin, requireAdminSecret, ...)`).
   Express runs middleware in order, so with the old order a request carrying a
@@ -2005,7 +2023,7 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   would expose every report to every user. `update`/`delete` are also false.
 - The admin reads them through the backend Admin SDK:
   `GET /api/admin/reports?status=open|resolved|all` and
-  `POST /api/admin/report-status {id,status}` (both `X-Admin-Secret`-gated, in
+  `POST /api/admin/report-status {id,status}` (both admin-token-gated, in
   `server/admin-api.js`). `admin.html` has a **🚩 Reports** section
   (`#reportList`, `loadReports`/`renderReports`/`setReportStatus`, an open-count
   pill, Open/Resolved/All filter, and a "View user" jump to the user search).

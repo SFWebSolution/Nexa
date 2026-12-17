@@ -47,19 +47,64 @@ app.use((req, res, next) => {
   next();
 });
 
-// ── Shared-secret guard ─────────────────────────────────────────────────────
-// Every admin endpoint requires the X-Admin-Secret header to match
-// ADMIN_SECRET. This is the ONLY thing standing between the internet and
-// ban/delete/edit-any-user, so make it long and keep it out of the repo.
-function requireAdminSecret(req, res, next) {
-  const secret = process.env.ADMIN_SECRET;
-  if (!secret) {
-    return res.status(500).json({ success: false, error: "ADMIN_SECRET not configured on server" });
+// ── Admin identity guard ────────────────────────────────────────────────────
+// admin.html signs in with EMAIL + PASSWORD and sends no shared secret, so the
+// gate is the caller's verified Firebase ID token, checked against an admin
+// allowlist (ADMIN_UIDS, else ADMIN_EMAIL). A secret sent anyway must still
+// match — that keeps older clients and a half-deployed backend working, and
+// costs nothing when it is absent.
+//
+// The ADMIN_SECRET env var is now only used by the one-shot create-account
+// bootstrap (in nexa-backend/server.js), which cannot require a token because
+// the caller has no account yet.
+const crypto = require("crypto");
+
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a || ""), "utf8");
+  const bb = Buffer.from(String(b || ""), "utf8");
+  const ah = crypto.createHash("sha256").update(ab).digest();
+  const bh = crypto.createHash("sha256").update(bb).digest();
+  return crypto.timingSafeEqual(ah, bh) && ab.length === bb.length;
+}
+
+const ADMIN_UIDS = String(process.env.ADMIN_UIDS || "")
+  .split(",").map((s) => s.trim()).filter(Boolean);
+const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "neuro_stack@outlook.com")
+  .trim().toLowerCase();
+
+function isAdminIdentity(decoded) {
+  if (!decoded || !decoded.uid) return false;
+  if (ADMIN_UIDS.length) return ADMIN_UIDS.includes(String(decoded.uid));
+  const email = String(decoded.email || "").trim().toLowerCase();
+  return !!email && !!ADMIN_EMAIL && email === ADMIN_EMAIL;
+}
+
+async function requireAdminSecret(req, res, next) {
+  const configured = process.env.ADMIN_SECRET;
+  const presented = req.get("X-Admin-Secret");
+  if (presented) {
+    if (!configured) {
+      return res.status(500).json({ success: false, error: "ADMIN_SECRET not configured on server" });
+    }
+    if (!safeEqual(presented, configured)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
   }
-  if (req.get("X-Admin-Secret") !== secret) {
-    return res.status(403).json({ success: false, error: "Forbidden" });
+
+  try {
+    const match = /^Bearer\s+(.+)$/i.exec(String(req.get("Authorization") || "").trim());
+    if (!match) {
+      return res.status(401).json({ success: false, error: "Admin sign-in required" });
+    }
+    const decoded = await admin.auth().verifyIdToken(match[1]);
+    if (!isAdminIdentity(decoded)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    req.adminUid = decoded.uid;
+    next();
+  } catch (err) {
+    return res.status(401).json({ success: false, error: "Invalid or expired session" });
   }
-  next();
 }
 
 // ── POST /api/admin/edit-user ───────────────────────────────────────────────

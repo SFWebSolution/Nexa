@@ -56,7 +56,7 @@ function makeEnv(opts) {
       signInWithEmailAndPassword: async (e, p) => { calls.push("signIn:" + e); return { user: { email: e } }; },
       sendPasswordResetEmail: async (e) => { calls.push("reset:" + e); return true; },
       currentUser: { email: "neuro_stack@outlook.com" },
-      signOut: async () => {},
+      signOut: async () => { calls.push("signOut"); },
     },
     console: { warn: () => {}, error: () => {}, log: () => {} },
   };
@@ -64,7 +64,10 @@ function makeEnv(opts) {
   // the code under test calls getElementById.
   ["setupPanel", "loginForm", "setupEmail", "setupPassword", "setupPassword2",
    "setupSecret", "setupBtn", "setupError", "dashboard", "loginContainer",
-   "emailInput", "passwordInput", "secretInput", "loginBtn", "loginError"].forEach(el);
+   "emailInput", "passwordInput", "loginBtn", "loginError"].forEach(el);
+  // The real markup ships #dashboard already hidden; mirror that so a test can
+  // tell "never revealed" from "revealed".
+  el("dashboard").classList.add("hidden");
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(
@@ -147,7 +150,10 @@ function makeEnv(opts) {
     await ctx.handleCreateAdminAccount({ preventDefault() {} });
     ok("signed in as the admin", ctx.calls.some(c => c === "signIn:neuro_stack@outlook.com"), JSON.stringify(ctx.calls));
     ok("dashboard initialised", ctx.calls.includes("initDashboard"), JSON.stringify(ctx.calls));
-    ok("secret kept for the session", ctx.sessionStorage.getItem("nexa_admin_secret") === "the-secret", String(ctx.sessionStorage.getItem("nexa_admin_secret")));
+    // The secret was needed for this one create call and must NOT be retained:
+    // normal admin calls authorize on the ID token, and a secret sitting in
+    // sessionStorage was the thing that went stale when a tab was restored.
+    ok("secret NOT retained after the bootstrap", ctx.sessionStorage.getItem("nexa_admin_secret") === null, String(ctx.sessionStorage.getItem("nexa_admin_secret")));
     ok("dashboard revealed", ctx.els.dashboard.classList.contains("hidden") === false);
   }
 
@@ -189,13 +195,55 @@ function makeEnv(opts) {
     ok("a failed send is surfaced, not swallowed", /too-many-requests/.test(ctx3.els.loginError.textContent), ctx3.els.loginError.textContent);
   }
 
-  console.log("\n9) the markup is wired");
+  console.log("\n9) login is EMAIL + PASSWORD only (no shared secret)");
+  {
+    // handleLogin has to be in the sandbox for this section.
+    const ctx = makeEnv({});
+    vm.runInContext(grab("handleLogin"), ctx);
+
+    ctx.els.emailInput.value = "neuro_stack@outlook.com";
+    ctx.els.passwordInput.value = "the-password";
+    await ctx.handleLogin({ preventDefault() {} });
+    // signInWithEmailAndPassword is async in the real SDK; the stub resolves.
+    await new Promise(r => setTimeout(r, 20));
+
+    ok("signs in with the typed email", ctx.calls.some(c => c === "signIn:neuro_stack@outlook.com"), JSON.stringify(ctx.calls));
+    ok("no secret field is required", !/secret/i.test(ctx.calls.filter(c => c.startsWith("alert")).join(" ")), JSON.stringify(ctx.calls));
+    ok("no secret is written to sessionStorage", ctx.sessionStorage.getItem("nexa_admin_secret") === null);
+    ok("dashboard revealed", ctx.els.dashboard.classList.contains("hidden") === false);
+    ok("dashboard initialised", ctx.calls.includes("initDashboard"), JSON.stringify(ctx.calls));
+
+    // A non-admin account with a perfectly good password must not get in.
+    const other = makeEnv({});
+    vm.runInContext(grab("handleLogin"), other);
+    other.auth.signInWithEmailAndPassword = async (e) => { other.calls.push("signIn:" + e); other.auth.currentUser = { email: e }; return { user: { email: e } }; };
+    other.els.emailInput.value = "someone@else.com";
+    other.els.passwordInput.value = "the-password";
+    await other.handleLogin({ preventDefault() {} });
+    await new Promise(r => setTimeout(r, 20));
+    ok("a non-admin account is rejected", other.calls.some(c => /not the admin/i.test(c)), JSON.stringify(other.calls));
+    ok("a non-admin account is signed back out", other.calls.includes("signOut"), JSON.stringify(other.calls));
+    ok("a non-admin account never sees the dashboard", other.els.dashboard.classList.contains("hidden") !== false);
+
+    // Missing inputs are refused before any network call.
+    const blank = makeEnv({});
+    vm.runInContext(grab("handleLogin"), blank);
+    await blank.handleLogin({ preventDefault() {} });
+    ok("empty form is refused without a sign-in attempt", !blank.calls.some(c => c.startsWith("signIn")), JSON.stringify(blank.calls));
+  }
+
+  console.log("\n10) the markup is wired");
   {
     ok("setup panel exists", /id="setupPanel"/.test(html));
     ok("create handler bound", /onsubmit="handleCreateAdminAccount\(event\)"/.test(html));
     ok("status check runs on open", /^checkAdminAccountSetup\(\);/m.test(html));
     ok("login form has an id", /id="loginForm"/.test(html));
     ok("password fields are new-password", (html.match(/autocomplete="new-password"/g) || []).length === 2);
+    // The login form is email + password ONLY. The secret still exists, but
+    // solely on the one-shot create form.
+    ok("login form has no admin-secret field", !/id="secretInput"/.test(html));
+    ok("the create form still has its secret field", /id="setupSecret"/.test(html));
+    ok("no secret is read back out of sessionStorage", !/sessionStorage\.getItem\(\s*["']nexa_admin_secret/.test(html));
   }
 
   console.log("\n" + (fail === 0 ? `\u2713 PASSED \u2014 ${pass} passed, 0 failed` : `\u2717 FAILED \u2014 ${pass} passed, ${fail} failed`));

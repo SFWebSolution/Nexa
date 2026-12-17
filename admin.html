@@ -1932,17 +1932,6 @@ tbody tr .actions { cursor: default; }
           autocomplete="current-password"
         >
       </div>
-      <div class="form-group">
-        <label class="form-label">Admin Secret</label>
-        <input
-          id="secretInput"
-          type="password"
-          class="form-input"
-          placeholder="Enter admin secret"
-          required
-          autocomplete="off"
-        >
-      </div>
       <button type="submit" class="login-btn" id="loginBtn">Login</button>
       <div class="login-forgot">
         <a href="#" onclick="handleForgotPassword(event)">Forgot password?</a>
@@ -2241,27 +2230,33 @@ const ADMIN_API_BASE = window.location.hostname === "localhost" || window.locati
   ? "http://localhost:3000"
   : "https://nexa-backend-e6pq.onrender.com";
 
-// The shared secret the backend checks via the X-Admin-Secret header.
-// SECURITY: it is NO LONGER hardcoded here — anyone could read this page's
-// source (view-source works without logging in) and steal it to call the
-// admin backend directly. Instead the admin enters it at login and it lives
-// only in memory for the session. The backend's copy stays in an env var.
-let ADMIN_SECRET = sessionStorage.getItem("nexa_admin_secret") || "";
+// The admin panel authenticates with the admin EMAIL + PASSWORD alone. The
+// backend authorizes every admin call on the verified Firebase ID token: it
+// checks the token's identity against ADMIN_UIDS (or ADMIN_EMAIL) and only then
+// lets the request through. There is deliberately NO shared secret in the login
+// path — no long-lived bearer string is stored in the page or in sessionStorage,
+// so nothing can leak, go stale, or need rotating out of a restored tab.
+//
+// The backend's ADMIN_SECRET env var still exists, but it now guards exactly one
+// thing: the one-shot /api/admin/create-account bootstrap, which has to run
+// before any admin identity exists. That secret is typed on the setup form, used
+// for that single request, and never kept.
 
 // The admin's Firebase ID token. The backend verifies it and checks the
-// identity against its own allowlist (ADMIN_UIDS, else ADMIN_EMAIL), so the
-// shared secret is a second lock rather than the only one: a leaked secret
-// alone no longer reaches ban/delete.
+// identity against its own allowlist (ADMIN_UIDS, else ADMIN_EMAIL). That
+// identity check is the ONLY authorization gate: no shared secret is sent with
+// a normal admin call, so there is no long-lived bearer string to leak, rotate
+// or expire out of sessionStorage.
 async function adminAuthHeader() {
   const user = auth.currentUser;
   if (!user) throw new Error("Not signed in — please log in again.");
   const token = await user.getIdToken();
-  return { Authorization: "Bearer " + token, "X-Admin-Secret": ADMIN_SECRET };
+  return { Authorization: "Bearer " + token };
 }
 
 async function adminFetch(path, body) {
-  if (!ADMIN_SECRET) {
-    return Promise.reject(new Error("Admin secret not set — please log in again."));
+  if (!auth.currentUser) {
+    return Promise.reject(new Error("Not signed in — please log in again."));
   }
   const headers = await adminAuthHeader();
   return fetch(ADMIN_API_BASE + path, {
@@ -2272,8 +2267,8 @@ async function adminFetch(path, body) {
 }
 
 async function adminFetchGet(path) {
-  if (!ADMIN_SECRET) {
-    return Promise.reject(new Error("Admin secret not set — please log in again."));
+  if (!auth.currentUser) {
+    return Promise.reject(new Error("Not signed in — please log in again."));
   }
   const headers = await adminAuthHeader();
   return fetch(ADMIN_API_BASE + path, { headers });
@@ -2293,12 +2288,10 @@ let userListenerUnsubscribe = null;
 let adminManualLogin = false; // true while handleLogin() is signing in
 
 // AUTO-LOGIN LISTENER FOR ADMIN
-// Firebase auth (LOCAL persistence) outlives the tab, but the admin secret
-// lives in sessionStorage, which the browser clears when the tab closes. So a
-// restored session can arrive with NO secret — reveal the dashboard only when
-// the secret is actually present, otherwise sign out and fall back to the login
-// form (which asks for it). Without this the dashboard opens and every action
-// fails with "Admin secret not set".
+// Firebase auth (LOCAL persistence) outlives the tab, so a restored session is
+// enough to reopen the panel: the backend authorizes each call on the verified
+// ID token, and nothing secret needs to survive the tab any more. The identity
+// check below is what keeps a normal Nexa account out.
 // "Prompt creation on opening": ask whether the account exists as soon as the
 // page loads, so a fresh install lands on the setup form and a configured one
 // lands on the login form. Runs once per open; the backend refuses a second
@@ -2311,16 +2304,11 @@ auth.onAuthStateChanged(user => {
   if (!user || isDashboardInitialized) return;
   // A restored session must be the ADMIN account. Any other Firebase user who
   // happened to sign in on this browser (a normal Nexa account) must never see
-  // the panel, even if a stale secret is still in sessionStorage.
+  // the panel.
   const email = String(user.email || "").toLowerCase();
   if (email !== ADMIN_EMAIL.toLowerCase()) {
     auth.signOut();
     log("That account is not an admin.", "warning");
-    return;
-  }
-  if (!ADMIN_SECRET) {
-    auth.signOut();
-    log("Admin session restored but the secret expired — please log in again.", "warning");
     return;
   }
   currentUser = user;
@@ -2403,10 +2391,8 @@ async function handleCreateAdminAccount(e) {
       if (btn) { btn.disabled = false; btn.textContent = "Create admin account"; }
       return;
     }
-    // Created. Carry the secret into the session so the operator lands straight
-    // in the panel, then sign in with the credentials they just chose.
-    ADMIN_SECRET = secret;
-    sessionStorage.setItem("nexa_admin_secret", secret);
+    // Created. The secret was only ever needed for this one call and is not
+    // retained; normal admin calls authorize on the ID token.
     adminManualLogin = true;
     await auth.signInWithEmailAndPassword(ADMIN_EMAIL, pw);
     currentUser = auth.currentUser;
@@ -2446,31 +2432,25 @@ async function handleForgotPassword(e) {
 
 /* =====================================================
    LOGIN
+   Email + password only. The backend authorizes every admin call on the
+   verified Firebase ID token, so the panel no longer asks for the shared
+   secret — that is now used solely by the one-time account bootstrap.
    ===================================================== */
 function handleLogin(e) {
   e.preventDefault();
   const email = document.getElementById("emailInput").value.trim();
   const password = document.getElementById("passwordInput").value;
-  const secret = document.getElementById("secretInput").value.trim();
   const btn = document.getElementById("loginBtn");
 
-  if (email !== ADMIN_EMAIL) {
-    alert("❌ Access Denied - Invalid admin email");
+  if (!email) {
+    alert("❌ Enter the admin email");
     return;
   }
   if (!password) {
     alert("❌ Enter the admin account password");
     return;
   }
-  if (!secret) {
-    alert("❌ Enter the admin secret");
-    return;
-  }
 
-  // Store the secret for this session only (memory + sessionStorage, cleared
-  // when the tab closes). It is never written to the repo or page source.
-  ADMIN_SECRET = secret;
-  sessionStorage.setItem("nexa_admin_secret", secret);
   adminManualLogin = true;
 
   btn.disabled = true;
@@ -2481,7 +2461,20 @@ function handleLogin(e) {
   // the public web API key), so the panel needs an identity Google will vouch
   // for. The password never leaves Firebase's own auth endpoint.
   auth.signInWithEmailAndPassword(email, password).then(() => {
-    currentUser = auth.currentUser;
+    const user = auth.currentUser;
+    const signedIn = String((user && user.email) || "").toLowerCase();
+    // The panel is for the admin account only. Any other Nexa account must not
+    // see it even with a valid password — the backend would refuse its calls
+    // anyway, but there is no reason to show it the dashboard first.
+    if (signedIn !== ADMIN_EMAIL.toLowerCase()) {
+      auth.signOut();
+      adminManualLogin = false;
+      btn.disabled = false;
+      btn.textContent = "Login";
+      alert("❌ Access Denied - that account is not the admin");
+      return;
+    }
+    currentUser = user;
     document.getElementById("loginContainer").classList.add("hidden");
     document.getElementById("dashboard").classList.remove("hidden");
     initDashboard();
@@ -2489,10 +2482,7 @@ function handleLogin(e) {
   }).catch(err => {
     console.error(err);
     alert("❌ Authentication Error: " + err.message);
-    // Don't keep a secret from a failed sign-in around.
     adminManualLogin = false;
-    ADMIN_SECRET = "";
-    sessionStorage.removeItem("nexa_admin_secret");
     btn.disabled = false;
     btn.textContent = "Login";
   });
@@ -2506,13 +2496,10 @@ function handleLogout() {
   auth.signOut().then(() => {
     isDashboardInitialized = false;
     if (userListenerUnsubscribe) userListenerUnsubscribe();
-    // Clear the admin secret from memory + session storage on logout.
-    ADMIN_SECRET = "";
-    sessionStorage.removeItem("nexa_admin_secret");
     document.getElementById("dashboard").classList.add("hidden");
     document.getElementById("loginContainer").classList.remove("hidden");
     document.getElementById("emailInput").value = "";
-    document.getElementById("secretInput").value = "";
+    document.getElementById("passwordInput").value = "";
     // The account exists by now, so this shows the login form.
     showLoginForm();
     users = [];
@@ -3261,7 +3248,7 @@ function toggleBan(uid, currentState) {
     }
   })
   .catch(err => {
-    alert("❌ Ban/unban failed: " + err.message + " (is the admin backend deployed with ADMIN_SECRET set?)");
+    alert("❌ Ban/unban failed: " + err.message + " (is this account on the backend admin allowlist — ADMIN_UIDS / ADMIN_EMAIL?)");
     log(`Failed to toggle ban for ${uid}: ${err.message}`, "error");
     if (u) { u.banned = currentState; render(); }
   });
@@ -3289,7 +3276,7 @@ function deleteUser(uid) {
     }
   })
   .catch(err => {
-    alert("❌ Delete user failed: " + err.message + " (is the admin backend deployed with ADMIN_SECRET set?)");
+    alert("❌ Delete user failed: " + err.message + " (is this account on the backend admin allowlist — ADMIN_UIDS / ADMIN_EMAIL?)");
     log(`Failed to delete user ${uid}: ${err.message}`, "error");
     users = oldUsers;
     render();
