@@ -573,7 +573,40 @@
       .auth-card { animation: none; }
       .btn-submit::after { display: none; }
     }
-  </style>
+  
+    /* Add-account mode banner (?addAccount=1). These pages do NOT load
+       styles.css — every auth page carries its own inline <style>, so this
+       rule must live here or the banner renders unstyled. */
+    .add-account-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 0 4px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(11, 87, 208, 0.08);
+      border: 1px solid rgba(11, 87, 208, 0.20);
+      color: var(--nx-primary);
+      font-size: 12.5px;
+      line-height: 1.45;
+      font-weight: 600;
+    }
+
+    .add-account-banner-text { flex: 1; min-width: 0; }
+
+    .add-account-cancel {
+      flex-shrink: 0;
+      color: var(--nx-primary-dk);
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .add-account-cancel:hover { text-decoration: underline; }
+</style>
   <link rel="stylesheet" href="maintenance.css">
   <script src="maintenance.js"></script>
 </head>
