@@ -2686,6 +2686,56 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - **Real legal pages exist**: `privacy.html`, `terms.html`, `cookies.html` (self-contained, dark-themed, matching the app; authored by `/tmp/gen_legal.py`). They are linked from `index.html` footer + FAQ, from `login.html` / `signup.html` footers (`.auth-legal` links), and from the dashboard's Settings → About sub-page via `openLegalPage('privacy'|'terms'|'cookies')` (app-main.js, opens `NEXA_LEGAL_PAGES`). Do NOT go back to `href="#"` placeholders for Privacy/Terms/Cookies. Contact email used on the pages: `neuro_stack@outlook.com`.
 - **Firebase Hosting rewrite caveat:** `firebase.json` rewrites `**` → `/index.html`. Static files (`privacy.html`, etc.) are still served because Firebase checks for a matching file BEFORE applying the rewrite, but confirm after deploy that `https://<site>/privacy.html` returns the page and not the landing page.
 
+## Video views + device account switcher (2026-11)
+- **A video view counts ONCE PER PERSON, not once per session.** `bumpView()`
+  (`nexa-videos.js`) writes `videos/{id}/views/{uid}` — the same marker shape as
+  `/likes` and `/shares` — and does the marker `set` + the parent
+  `views: increment(1)` inside ONE `runTransaction`. The old code bumped
+  `views` behind a session-only `Set`, so re-opening a video after a reload (or
+  on a second device) added another view. Do NOT go back to a plain
+  `update({views: increment(1)})`.
+- The marker is mirrored to `localStorage['nexa_vv_<uid>_<id>']` so a re-open
+  this device already counted costs zero reads; `state.viewed` stays as the
+  in-session fast guard. Your own video is still never a view.
+- `deleteVideo()` calls `purgeSub(ref, 'views')` alongside comments/likes/shares,
+  and it must stay BEFORE `ref.delete()` — the marker delete rule does a
+  `get()` on the parent video doc to confirm the author, so purging after the
+  delete would be denied.
+- **Firestore rules** (`match /videos/{videoId}/views/{uid}`): read any real
+  user; `create` only your own uid; `update: if false` (create-or-nothing);
+  `delete` = the marker owner OR the video's author. Deploy with
+  `firebase deploy --only firestore:rules`.
+- **Settings → Account has a device-local account switcher.** `app-main.js`
+  keeps `nexa_saved_accounts` (uid/email/name/photo/at, newest first, cap
+  `NEXA_ACCOUNTS_MAX`) via `getSavedAccounts`/`saveAccounts`/`rememberAccount`/
+  `forgetAccount`/`updateSavedAccountProfile`. `rememberAccount(user)` runs from
+  the auth-ready branch (right after the `nexa_last_uid` write) so every
+  sign-in is recorded automatically, and `_refreshMyProfile()` refreshes the
+  label/avatar once the users snapshot lands. **No password or token is ever
+  stored** — switching means signing in again.
+- `startAccountSwitch(uid)` is the single entry point for both "Switch" and
+  "Add account". It drops the device-wide keys that are NOT uid-scoped
+  (`nexa_latest_msg_time`, `nexa_latest_msg_text`, `seenStories`) plus
+  `nexaCacheClearAll()`, then navigates to
+  `login.html?addAccount=1&next=dashboard.html`. Put new non-uid-scoped caches
+  in that list or one account's chat order/story receipts bleed into the next.
+- **`?addAccount=1` suppresses the auto-login bounce** in BOTH `login.html` and
+  `signup.html` (`if (NEXA_ADD_ACCOUNT) return;` at the top of the
+  `onAuthStateChanged` callback). Without it the restored session bounced the
+  user straight back to the dashboard and the form was unusable. The pages show
+  `#addAccountBanner` (`.add-account-banner` in `styles.css`) with a Cancel
+  link back to `dashboard.html`.
+- The switcher renders through `renderAccountSwitcher()`, called from
+  `openSettingsSubPage` when `name === 'account'`. Rows reuse `.settings-row`;
+  the switcher-only bits are `.acct-row` / `.acct-avatar` /
+  `.acct-avatar-initial` / `.acct-active-badge` / `.acct-remove-btn` at the end
+  of `dashboard.css`. uids interpolated into the inline `onclick`s go through
+  `safeId()` (never `escapeHtml`, which is HTML-safe but not JS-string-safe).
+- `tests/views-and-accounts.test.js` drives the real `bumpView`/account
+  functions in a `vm` (43 assertions). `tests/settings-card-style.test.js`
+  counts settings rows — it is now 29 rows / 23 groups, so adding a settings row
+  means bumping those numbers.
+
 ## Smoothness pass (dashboard.css — "SMOOTH & EASY 2026")
 - **The app had 100+ `backdrop-filter` blurs, including on the surfaces that are on screen and scrolling the whole time** (`.sidebar`, `.chat-header`, `.input-area`/`.input-wrap`, `.stories-bar`, `.search-wrap input`, `.mobile-bottom-nav`) and on **every received message bubble** (`.msg.them .bubble`) and reply quote. Each blur re-samples + blurs the page behind that element on every scroll frame — the single biggest cause of heavy/janky scrolling. The appended "SMOOTH & EASY 2026" block in dashboard.css turns the blur OFF on those persistent surfaces and gives them a clean solid surface (`var(--bg-1)`/`var(--bg-2)`) + soft elevation instead. Frosted glass is now reserved for TRANSIENT overlays (modals, sheets, toasts) where it actually reads as glass. Do NOT re-add `backdrop-filter` to the persistent chrome — if you want frost on a new overlay, that's fine, but not on the sidebar/header/composer/bubbles.
 - **`.app { padding-bottom: 0 }`** — `.app` had a blanket `padding-bottom: 56px` left over from a legacy bottom nav, so on DESKTOP the composer floated ~56px above the viewport bottom. The real mobile nav is `.mobile-bottom-nav` (62px, inside the 768px media query, with its own reserved space). Verified at 390/1000/1920px: `.input-area` bottom == viewport bottom, no horizontal overflow. Do NOT reintroduce a blanket `.app` bottom padding.
