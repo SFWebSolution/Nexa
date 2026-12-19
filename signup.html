@@ -606,6 +606,13 @@
 
     .add-account-cancel:hover { text-decoration: underline; }
 </style>
+  <!-- Seasonal skin. nexa-season.js MUST be synchronous: it stamps
+       data-season on <html> before first paint, so a page never flashes
+       normal-then-decorated. With no active phase it writes nothing and
+       every rule in nexa-season.css stops matching. -->
+  <link rel="stylesheet" href="nexa-season.css">
+  <script src="nexa-season.js"></script>
+  <script defer src="nexa-season-ui.js"></script>
 </head>
 
 <body>
@@ -624,6 +631,7 @@
     </div>
     <h1 class="brand-title">Nexa</h1>
     <p class="brand-sub">Create your account to get started.</p>
+    <div data-season-slot="greeting"></div>
     <div id="addAccountBanner" class="add-account-banner" style="display:none;">
       <span class="add-account-banner-text">Creating another account on this device.</span>
       <a href="dashboard.html" class="add-account-cancel">Cancel</a>

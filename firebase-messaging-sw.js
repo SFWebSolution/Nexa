@@ -258,7 +258,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v20-accounts';
+const CACHE_NAME = 'nexa-v21-season';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -271,6 +271,9 @@ const ASSETS_TO_CACHE = [
   '/nexa-voice-room.js',
   '/nexa-videos.css',
   '/nexa-videos.js',
+  '/nexa-season.css',
+  '/nexa-season.js',
+  '/nexa-season-ui.js',
   '/watch.html',
   '/firebase.js',
   '/manifest.json',

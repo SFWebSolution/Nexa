@@ -413,6 +413,13 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:56px 0
       window.location.href = "login.html";
     });
   </script>
+  <!-- Seasonal skin. nexa-season.js MUST be synchronous: it stamps
+       data-season on <html> before first paint, so a page never flashes
+       normal-then-decorated. With no active phase it writes nothing and
+       every rule in nexa-season.css stops matching. -->
+  <link rel="stylesheet" href="nexa-season.css">
+  <script src="nexa-season.js"></script>
+  <script defer src="nexa-season-ui.js"></script>
 </head>
 <body>
 
@@ -455,6 +462,7 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:56px 0
     <div class="hero-inner">
       <div class="hero-content">
         <div class="hero-badge"><span class="pulse-dot"></span> Your people. Your story.</div>
+        <div data-season-slot="greeting"></div>
         <h1>Big apps bury you.<br><span class="accent">Nexa puts you first.</span></h1>
         <p class="lede">The crowded apps were built for reach — everyone, all at once, and you somewhere in the middle of it. Nexa is built around you: your people, your story, your moments. Message, post a Moment, share a short video, build a profile people can follow, and go live — in one calm place that actually knows who you are.</p>
         <div class="hero-cta">

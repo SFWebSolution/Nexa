@@ -66,6 +66,13 @@
     @media (max-width: 560px) { .wrap { padding: 20px 15px 60px; } .hero { padding: 20px 17px; } }
 
   </style>
+  <!-- Seasonal skin. nexa-season.js MUST be synchronous: it stamps
+       data-season on <html> before first paint, so a page never flashes
+       normal-then-decorated. With no active phase it writes nothing and
+       every rule in nexa-season.css stops matching. -->
+  <link rel="stylesheet" href="nexa-season.css">
+  <script src="nexa-season.js"></script>
+  <script defer src="nexa-season-ui.js"></script>
 </head>
 <body>
   <div class="wrap">

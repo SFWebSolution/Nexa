@@ -609,6 +609,13 @@
 </style>
   <link rel="stylesheet" href="maintenance.css">
   <script src="maintenance.js"></script>
+  <!-- Seasonal skin. nexa-season.js MUST be synchronous: it stamps
+       data-season on <html> before first paint, so a page never flashes
+       normal-then-decorated. With no active phase it writes nothing and
+       every rule in nexa-season.css stops matching. -->
+  <link rel="stylesheet" href="nexa-season.css">
+  <script src="nexa-season.js"></script>
+  <script defer src="nexa-season-ui.js"></script>
 </head>
 
 <body>
@@ -627,6 +634,7 @@
     </div>
     <h1 class="brand-title">Nexa</h1>
     <p class="brand-sub">Welcome back. Sign in to your workspace.</p>
+    <div data-season-slot="greeting"></div>
   </div>
 
   <div id="addAccountBanner" class="add-account-banner" style="display:none;">

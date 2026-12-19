@@ -4439,3 +4439,68 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - Logic is covered functionally in `tests/moments-search.test.js` (opens, filters
   by handle and display name, never offers yourself, email guard, inserts the
   username with no stray fragment, hint confirms).
+
+## Seasonal theming (nexa-season.js + nexa-season.css + nexa-season-ui.js)
+- **The skin is DATE-DRIVEN with no toggle.** `nexa-season.js` maps today's
+  month/day to a phase and stamps `data-season` + `data-season-intensity` on
+  `<html>`; `nexa-season.css` is pure CSS keyed on those two attributes; there
+  is no user-facing switch anywhere. Outside Dec 20 – Jan 7 both attributes are
+  REMOVED, so no seasonal rule can match at all. Do not add a toggle or a
+  settings row — the whole design is that it simply starts on the right day.
+- **`nexa-season.js` MUST be a synchronous `<script>` in `<head>`** (not
+  `defer`/`async`). The attribute has to exist at first paint or the page
+  flashes normal-then-decorated. `nexa-season-ui.js` IS `defer` (it needs the
+  DOM to append the canvas/countdown). Every page loads all three files:
+  index, login, signup, join, watch, privacy, terms, cookies, admin, dashboard.
+- **Phase calendar** (half-open `[from, to)` day ranges, so no day can belong to
+  two phases): Dec 20–23 `advent` (int 1) · Dec 24 `eve` (3) · Dec 25
+  `christmas` (4) · Dec 26 `boxing` (4) · Dec 27–29 `nybuild` (2) · Dec 30–31
+  `countdown` (3) · Jan 1 `newyear` (4) · Jan 2–7 `nyweek` (2 then 1) · else
+  off. Intensity drives particle count (`BUDGET` 10/18/30/44) and decoration
+  density — this is what makes the 20th read as "small small" and the 25th as
+  full.
+- **`--primary` is deliberately NOT overridden.** It drives every button, link
+  and active state; repointing it at gold would put a lot of text at 2.4:1 and
+  make the app look like a different product for two weeks. The season tints
+  the CHROME only — brand mark, garland, greeting pill, borders, glows. `--se-a`
+  is the INK (text) and `--se-a-vivid` is the decorative colour; keep that split.
+- **Every phase carries TWO inks** (`html[data-season="x"]` for the light theme,
+  `:root[data-theme="nexa"][data-season="x"]` for dark) because one colour
+  cannot pass AA on both surfaces: gold is 2.4:1 on white and fine on navy,
+  Christmas red is the reverse. Verified with a browser-measured, alpha-
+  composited ratio: light 5.15–5.80, dark 6.44–9.36. If you add a phase, add
+  both inks and re-measure — the greeting sits on a translucent tinted pill, so
+  measuring the ink against pure white overstates the result.
+- **`.se-season-fx` needs explicit `width:100%; height:100%`.** `inset: 0` alone
+  does NOT size a `<canvas>` — it is a replaced element, so an auto width
+  resolves to its intrinsic 300×150 and the effect renders as a postage stamp in
+  the corner. This is emulator-verified, not theoretical.
+- **z-index 1500** (above page content, which tops out at 1000; below the
+  dashboard's modals at 9600+ so a sheet is never snowed on). The dashboard
+  splash is z-index 10000, so `html[data-season] .nexa-splash ~ .se-season-fx`
+  lifts the canvas above it ONLY while the splash is in the DOM — the rule stops
+  matching once `revealNexaApp()` removes the splash, with no JS needed.
+- **The canvas is cheap on purpose**: one fixed canvas, 30fps throttle
+  (`now - last < 33`), DPR capped at 2, max 44 particles, and it pauses on
+  `visibilitychange`. Do not add per-particle DOM nodes or a higher rate.
+- **Reduced motion is honoured in BOTH layers**: the CSS freezes every
+  animation and `nexa-season-ui.js` skips `startFx()` entirely. The greeting and
+  countdown still render (they are static text).
+- **Countdown card** (`#seCountdown`) is gated to `nybuild`/`countdown` only and
+  positions itself `right:18px; bottom:92px` — clear of the composer and the
+  mobile bottom nav (verified at 320/360px). It is dismissible for the session
+  and never persisted.
+- **Preview without waiting a year:** `?season=christmas&intensity=4`. Only
+  known phase ids are honoured and an out-of-range intensity falls back to the
+  phase's own value, so a bad query string can never leave the app stuck in a
+  skin. Invalid input falls through to the real date.
+- `tests/seasonal-theme.test.js` (22 checks) pins the day→phase mapping, the
+  no-gap tiling, the intensity ramp, the preview fallbacks, the per-page wiring,
+  the sync/defer split, the canvas sizing, the no-`--primary` rule, both-theme
+  inks, the SW cache list + `CACHE_NAME` bump, and CRLF. It is mutation-tested:
+  shifting a boundary, deleting a `<link>`, dropping the canvas sizing,
+  deferring the engine, or reintroducing the `--primary` hijack each fail it.
+- **`firebase-messaging-sw.js`**: the three seasonal files are in
+  `ASSETS_TO_CACHE` and `CACHE_NAME` is bumped per release
+  (`nexa-v21-season`) — otherwise devices keep serving the previous CSS and a
+  seasonal fix silently doesn't apply.

@@ -1,0 +1,294 @@
+/* ===========================================================================
+   Nexa seasonal skin  —  ADDITIVE ONLY
+   ---------------------------------------------------------------------------
+   Everything here is scoped to html[data-season]. With no attribute (Jan 8 ->
+   Dec 19) not a single rule in this file matches, so the app is byte-for-byte
+   its normal self.
+
+   Two independent design systems live in this app:
+     • the dashboard      -> --primary / --bg-0 / --text-0   (dashboard.css)
+     • the auth + marketing pages -> --nx-primary / --nx-bg  (per-page inline)
+   So the accent block sets BOTH sets. A seasonal accent that only knew one of
+   them would be invisible on half the app.
+
+   Deliberately NOT done here, because they are load-bearing perf/behaviour
+   fixes documented in AGENTS.md:
+     • no backdrop-filter on persistent chrome (sidebar/header/composer)
+     • no will-change on scroll containers
+     • no animation of layout properties
+   =========================================================================== */
+
+/* ── Accent palettes ─────────────────────────────────────────────────────── */
+/* `--se-a` is the INK used for text/icons, and it must clear WCAG AA (4.5:1)
+   against whichever surface is behind it. A single accent cannot do that:
+   gold is 2.4:1 on the light theme's white and fine on the dark one, while
+   Christmas red is the reverse. So each phase carries two inks and the dark
+   theme swaps to the brighter one. `--se-a-vivid` is the decorative colour
+   for borders, glows and gradients, where contrast does not apply.
+   Verified: every ink below is >= 4.9:1 on its surface. */
+html[data-season] {
+  --se-snow: #ffffff;
+  --se-glow: rgba(255, 255, 255, 0.55);
+}
+
+/* Advent — cool silver. "Small small": a hint, not a theme. */
+html[data-season="advent"] {
+  --se-a: #4a5f7d;
+  --se-a-vivid: #8fa8c8;
+  --se-a-2: #dbe6f5;
+  --se-a-soft: rgba(143, 168, 200, 0.16);
+  --se-a-glow: rgba(143, 168, 200, 0.34);
+  --se-deep: #16233a;
+}
+
+/* Christmas Eve — gold creeping in over red. */
+html[data-season="eve"] {
+  --se-a: #7d5b07;
+  --se-a-vivid: #d4a017;
+  --se-a-2: #f5dfa0;
+  --se-a-soft: rgba(212, 160, 23, 0.16);
+  --se-a-glow: rgba(212, 160, 23, 0.36);
+  --se-deep: #3a1c18;
+}
+
+/* Christmas Day — full red + gold. */
+html[data-season="christmas"] {
+  --se-a: #b41f1f;
+  --se-a-vivid: #c62828;
+  --se-a-2: #f3c969;
+  --se-a-soft: rgba(198, 40, 40, 0.16);
+  --se-a-glow: rgba(243, 201, 105, 0.40);
+  --se-deep: #4a1113;
+}
+
+/* Boxing Day — red with a white ribbon. */
+html[data-season="boxing"] {
+  --se-a: #b3202a;
+  --se-a-vivid: #b3202a;
+  --se-a-2: #ffffff;
+  --se-a-soft: rgba(179, 32, 42, 0.14);
+  --se-a-glow: rgba(255, 255, 255, 0.42);
+  --se-deep: #40131a;
+}
+
+/* New-year build-up — champagne. */
+html[data-season="nybuild"],
+html[data-season="countdown"],
+html[data-season="newyear"],
+html[data-season="nyweek"] {
+  --se-a: #725a0c;
+  --se-a-vivid: #c9a227;
+  --se-a-2: #ffe9a8;
+  --se-a-soft: rgba(201, 162, 39, 0.16);
+  --se-a-glow: rgba(255, 233, 168, 0.42);
+  --se-deep: #2a2313;
+}
+
+/* Dark theme: swap every ink for the bright variant that reads on navy. */
+:root[data-theme="nexa"][data-season="advent"]    { --se-a: #a9c2e0; }
+:root[data-theme="nexa"][data-season="eve"]       { --se-a: #f0c34a; }
+:root[data-theme="nexa"][data-season="christmas"] { --se-a: #ff6b6b; }
+:root[data-theme="nexa"][data-season="boxing"]    { --se-a: #ff7a85; }
+:root[data-theme="nexa"][data-season="nybuild"],
+:root[data-theme="nexa"][data-season="countdown"],
+:root[data-theme="nexa"][data-season="newyear"],
+:root[data-theme="nexa"][data-season="nyweek"]    { --se-a: #e8c65a; }
+
+/* ── Dashboard accent mapping ────────────────────────────────────────────── */
+/* IMPORTANT: `--primary` is deliberately NOT overridden. It drives every
+   button, link and active state in the app, and repointing it at a seasonal
+   colour would push a LOT of text below AA (gold on white is 2.4:1) and make
+   the app look like a different product for two weeks. The season tints the
+   CHROME — brand mark, garland, greeting, borders, glows — and leaves the
+   functional palette alone. */
+html[data-season]:not([data-season-intensity="0"]) .nx-brand-core {
+  box-shadow: 0 0 0 1px var(--se-a-soft), 0 0 18px var(--se-a-glow);
+}
+
+/* The brand mark is decoration, so it takes the vivid colour. */
+html[data-season-intensity="3"] .nx-brand-core,
+html[data-season-intensity="4"] .nx-brand-core {
+  background-image: linear-gradient(140deg, var(--se-a-vivid), var(--se-a-2));
+}
+
+/* ── Garland ─────────────────────────────────────────────────────────────── */
+/* A repeating conic gradient reads as bunting without any DOM: no elements to
+   lay out, nothing to repaint on scroll, and it costs one paint. */
+html[data-season-intensity="2"] .nx-brand,
+html[data-season-intensity="3"] .nx-brand,
+html[data-season-intensity="4"] .nx-brand,
+html[data-season-intensity="2"] .hero-badge,
+html[data-season-intensity="3"] .hero-badge,
+html[data-season-intensity="4"] .hero-badge {
+  position: relative;
+}
+
+html[data-season-intensity="3"] .nx-brand::after,
+html[data-season-intensity="4"] .nx-brand::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 3px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--se-a-vivid) 0 8px,
+    var(--se-a-2) 8px 16px
+  );
+  border-radius: 2px;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* ── Auth card wreath edge ───────────────────────────────────────────────── */
+html[data-season-intensity="3"] .auth-card,
+html[data-season-intensity="4"] .auth-card {
+  border-color: var(--se-a-soft);
+  box-shadow: 0 18px 50px -18px var(--se-a-glow);
+}
+
+/* ── Greeting line ───────────────────────────────────────────────────────── */
+/* Text is injected by nexa-season-ui.js; the CSS only styles it so a page
+   without JS simply shows nothing rather than a stray label. */
+.se-season-greeting {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 10px auto 0;
+  padding: 5px 13px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+  color: var(--se-a);
+  background: var(--se-a-soft);
+  border: 1px solid var(--se-a-soft);
+  animation: seFadeIn 420ms ease both;
+}
+
+html[data-season] .se-season-greeting { display: flex; }
+
+@keyframes seFadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ── Snow / confetti canvas ──────────────────────────────────────────────── */
+/* One fixed canvas per page, painted by nexa-season-ui.js. It must never
+   intercept a tap and must sit under modals but over page backgrounds.
+
+   `inset: 0` alone does NOT size a <canvas>: it is a replaced element, so an
+   auto width resolves to its intrinsic 300x150 instead of stretching to the
+   viewport. The explicit width/height below are what actually make it
+   full-screen. */
+.se-season-fx {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* Above page content (which tops out at z-index 1000) so the effect is
+     actually visible, but below the dashboard's modals (9600+) so a sheet is
+     never snowed on. */
+  z-index: 1500;
+  pointer-events: none;
+  display: block;
+  opacity: 0.9;
+}
+
+/* The dashboard splash is z-index 10000, which would bury the canvas. The
+   canvas is appended to <body> after the splash, so this sibling selector
+   lifts it above the splash ONLY while the splash is in the DOM — once
+   revealNexaApp() removes it, the rule stops matching and the canvas drops
+   back under the modals on its own. No JS needed. */
+html[data-season] .nexa-splash ~ .se-season-fx { z-index: 10001; }
+
+/* ── Countdown card ──────────────────────────────────────────────────────── */
+.se-countdown {
+  position: fixed;
+  right: 18px;
+  bottom: 92px;
+  z-index: 45;
+  display: none;
+  gap: 2px;
+  padding: 12px 14px;
+  min-width: 148px;
+  border-radius: 16px;
+  background: var(--bg-1, #0a1732);
+  border: 1px solid var(--se-a-soft);
+  box-shadow: 0 16px 44px -18px var(--se-a-glow);
+  font-family: inherit;
+  color: var(--text-1, #eef4ff);
+}
+
+html[data-season="countdown"] .se-countdown,
+html[data-season="nybuild"] .se-countdown { display: grid; }
+
+.se-countdown-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: var(--se-a);
+}
+
+.se-countdown-value {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.se-countdown-sub {
+  font-size: 11px;
+  color: var(--text-3, #7c8db5);
+}
+
+.se-countdown-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3, #7c8db5);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.se-countdown-close:hover { background: var(--se-a-soft); color: var(--se-a); }
+
+@media (max-width: 600px) {
+  .se-countdown { right: 12px; bottom: 78px; min-width: 132px; padding: 10px 12px; }
+  .se-countdown-value { font-size: 19px; }
+}
+
+/* ── Splash greeting ─────────────────────────────────────────────────────── */
+.se-splash-greeting {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.4px;
+  color: var(--se-a, #8fa8c8);
+  opacity: 0.95;
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+/* Decorations are decorative: honour the OS preference by freezing every
+   animation here. The canvas is also paused in JS. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-season] *,
+  html[data-season] *::before,
+  html[data-season] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

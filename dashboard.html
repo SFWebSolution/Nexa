@@ -431,6 +431,13 @@
     }
   })();
 </script>
+  <!-- Seasonal skin. nexa-season.js MUST be synchronous: it stamps
+       data-season on <html> before first paint, so a page never flashes
+       normal-then-decorated. With no active phase it writes nothing and
+       every rule in nexa-season.css stops matching. -->
+  <link rel="stylesheet" href="nexa-season.css">
+  <script src="nexa-season.js"></script>
+  <script defer src="nexa-season-ui.js"></script>
 </head>
 
 <body>
@@ -456,6 +463,7 @@
       </div>
       <div class="nexa-splash-name">Nexa</div>
       <div class="nexa-splash-tag">Chat · Moments · Video · Live</div>
+      <div class="se-splash-greeting" data-season-slot="greeting"></div>
       <!-- No percentage and no bar: the motion carries the wait, and the label
            below only ever says what is happening. Reveal timing still comes from
            the real init milestones (nexaBoot*() in app-main.js). -->
