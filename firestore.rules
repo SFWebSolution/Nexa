@@ -594,6 +594,23 @@ service cloud.firestore {
         allow update: if false;
       }
 
+      // Per-user view marker — a view counts ONCE per person, so re-opening a
+      // video on another device or after a reload must not add another view.
+      // The viewer writes only their own marker, and the parent `views`
+      // increment travels in the same transaction. Marker docs are never
+      // updated (the write is create-or-nothing), so update is denied.
+      // Delete is allowed for the author (video deletion cleans the
+      // subcollection) as well as the viewer who owns the marker.
+      match /views/{uid} {
+        allow read: if isRealUser();
+        allow create: if isRealUser() && request.auth.uid == uid;
+        allow update: if false;
+        allow delete: if isRealUser() && (
+          request.auth.uid == uid
+          || get(/databases/$(database)/documents/videos/$(videoId)).data.uid == request.auth.uid
+        );
+      }
+
       // Comments — anyone signed in may read; the author owns their comment.
       // Anyone may bump `likes` (mirrors the parent video's views/likes rule);
       // everything else is author-only. The affectedKeys().hasOnly guard is what

@@ -596,6 +596,11 @@
     <p class="brand-sub">Welcome back. Sign in to your workspace.</p>
   </div>
 
+  <div id="addAccountBanner" class="add-account-banner" style="display:none;">
+    <span class="add-account-banner-text">Signing in to another account on this device.</span>
+    <a href="dashboard.html" class="add-account-cancel">Cancel</a>
+  </div>
+
   <div class="input-group">
     <label class="input-label" for="email">Email Address</label>
     <div class="input-field-wrap">
@@ -724,9 +729,22 @@ try {
   if (ref) localStorage.setItem("nexa_referral", ref.trim().toLowerCase());
 } catch (e) {}
 
+// ADD-ACCOUNT MODE (?addAccount=1): the device already has a session and the
+// user tapped "Add account"/"Switch" in Settings. The form must stay usable, so
+// the auto-login bounce is suppressed; signing in below simply replaces the
+// session. A Cancel link returns to the dashboard without touching it.
+const NEXA_ADD_ACCOUNT = urlParams.get("addAccount") === "1";
+if (NEXA_ADD_ACCOUNT) {
+  const banner = document.getElementById("addAccountBanner");
+  if (banner) banner.style.display = "flex";
+  const emailField = document.getElementById("email");
+  if (emailField) setTimeout(() => { try { emailField.focus(); } catch (e) {} }, 300);
+}
+
 // AUTO-LOGIN LISTENER
 let isAutoLoggingIn = false;
 onAuthStateChanged(auth, async (user) => {
+  if (NEXA_ADD_ACCOUNT) return; // never bounce away from the add-account form
   if (user && !isAutoLoggingIn) {
     isAutoLoggingIn = true;
     try {

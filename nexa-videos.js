@@ -1127,14 +1127,39 @@
     applySound();
   }
 
-  // Bump a view ONCE per session per video (protects the write quota — scrolling
-  // back and forth must not write on every pass).
+  // Count a view ONCE PER PERSON, not once per session.
+  //
+  // `views` used to be bumped behind a session-only Set, so the same person
+  // watching again after a reload added another view. The truth now lives in
+  // videos/{id}/views/{uid} — the same shape as /likes and /shares — and the
+  // marker plus the denormalised counter move together in one transaction, so a
+  // repeat view finds the marker and writes nothing.
+  //
+  // The marker is also mirrored into localStorage, so re-opening a video this
+  // device has already counted costs zero reads.
+  function viewedKey(id) { return 'nexa_vv_' + myUid() + '_' + id; }
+  function seenViewLocally(id) {
+    try { return localStorage.getItem(viewedKey(id)) === '1'; } catch (e) { return false; }
+  }
+  function rememberViewLocally(id) {
+    try { localStorage.setItem(viewedKey(id), '1'); } catch (e) {}
+  }
+
   function bumpView(id, uid) {
+    // state.viewed keeps a fast in-session guard so scrolling past the same card
+    // repeatedly does not even reach the transaction.
     if (!id || state.viewed.has(id)) return;
-    if (uid && uid === myUid()) return; // don't count your own view
+    if (uid && uid === myUid()) return; // your own view is not a view
+    if (seenViewLocally(id)) { state.viewed.add(id); return; }
     state.viewed.add(id);
     try {
-      window.db.collection('videos').doc(id).update({ views: fv().increment(1) }).catch(() => {});
+      const vidRef = window.db.collection('videos').doc(id);
+      const markRef = vidRef.collection('views').doc(myUid());
+      window.db.runTransaction(tx => tx.get(markRef).then(d => {
+        if (d.exists) return; // this person has already been counted
+        tx.set(markRef, { at: Date.now() });
+        tx.update(vidRef, { views: fv().increment(1) });
+      })).then(() => rememberViewLocally(id)).catch(() => {});
     } catch (e) {}
   }
 
@@ -1843,6 +1868,7 @@
       await purgeSub(ref, 'comments');
       await purgeSub(ref, 'likes');
       await purgeSub(ref, 'shares');
+      await purgeSub(ref, 'views');
       await ref.delete();
       state.videos = state.videos.filter(v => v.id !== id);
       state.myVideos = state.myVideos.filter(v => v.id !== id);

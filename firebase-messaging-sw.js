@@ -258,7 +258,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v19-system-font';
+const CACHE_NAME = 'nexa-v20-accounts';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

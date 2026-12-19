@@ -347,6 +347,149 @@ function nexaCacheClearAll() {
   } catch (e) {}
 }
 
+/* ── Saved accounts (device-local account switcher) ────────────────────────
+   Keeps a small list of the accounts that have signed in on THIS device, so
+   Settings → Account can offer them for a one-tap switch.
+
+   SECURITY: this is a directory, not a credential store. We keep only the uid,
+   the email and a display name — never a password, never a token. Firebase owns
+   the actual sessions, and switching goes back through sign-in, so nothing here
+   can be used to sign in as someone else. The list is deliberately NOT wiped on
+   sign-out (that is the whole point), while every nexa_cache_* entry still is. */
+const NEXA_ACCOUNTS_KEY = "nexa_saved_accounts";
+const NEXA_ACCOUNTS_MAX = 6;
+
+function getSavedAccounts() {
+  try {
+    const raw = localStorage.getItem(NEXA_ACCOUNTS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter(a => a && a.uid) : [];
+  } catch (e) { return []; }
+}
+
+function saveAccounts(list) {
+  try { localStorage.setItem(NEXA_ACCOUNTS_KEY, JSON.stringify(list.slice(0, NEXA_ACCOUNTS_MAX))); } catch (e) {}
+}
+
+// Remember the signed-in account. Called on every successful sign-in, so the
+// account someone just used is always present without them doing anything.
+function rememberAccount(user, name) {
+  if (!user || !user.uid) return;
+  const list = getSavedAccounts();
+  const existing = list.find(a => a.uid === user.uid);
+  const entry = {
+    uid: user.uid,
+    email: user.email || (existing && existing.email) || "",
+    name: name || (existing && existing.name) || (user.displayName || ""),
+    photo: (existing && existing.photo) || user.photoURL || "",
+    at: Date.now()
+  };
+  // Newest first; drop the previous copy of this uid.
+  saveAccounts([entry].concat(list.filter(a => a.uid !== user.uid)));
+}
+
+function forgetAccount(uid) {
+  saveAccounts(getSavedAccounts().filter(a => a.uid !== uid));
+}
+
+// Refresh the label/avatar of the active account once its profile is known, so
+// the switcher shows "Ada" rather than a bare email.
+function updateSavedAccountProfile(uid, name, photo) {
+  if (!uid) return;
+  const list = getSavedAccounts();
+  const i = list.findIndex(a => a.uid === uid);
+  if (i === -1) return;
+  if (name) list[i].name = name;
+  if (photo) list[i].photo = photo;
+  saveAccounts(list);
+}
+
+// Which account a switch is aiming at. Session-scoped on purpose: it must not
+// survive the tab, so a later visit never auto-signs-in to a different account.
+const NEXA_PENDING_SWITCH_KEY = "nexa_pending_switch";
+
+function startAccountSwitch(uid) {
+  // Both "switch" and "add" land here, and both replace the session, so the
+  // device-wide caches are dropped here rather than in the caller. They are
+  // keyed without a uid (chat ordering, seen stories), so leaving them would
+  // hand the previous account's state to the next one.
+  try {
+    localStorage.removeItem("nexa_latest_msg_time");
+    localStorage.removeItem("nexa_latest_msg_text");
+    localStorage.removeItem("seenStories");
+  } catch (e) {}
+  nexaCacheClearAll();
+  try { sessionStorage.setItem(NEXA_PENDING_SWITCH_KEY, uid || ""); } catch (e) {}
+  const next = encodeURIComponent("dashboard.html");
+  window.location.href = "login.html?addAccount=1&next=" + next;
+}
+
+function cancelAccountSwitch() {
+  try { sessionStorage.removeItem(NEXA_PENDING_SWITCH_KEY); } catch (e) {}
+}
+
+// Paint the account switcher. The signed-in account is always listed (and
+// pinned first) even if it somehow never made it into the saved list, so the
+// panel can never show an empty switcher while you are signed in.
+function renderAccountSwitcher() {
+  const host = document.getElementById('accountSwitcherList');
+  if (!host) return;
+  const me = currentUser;
+  let list = getSavedAccounts();
+  if (me && me.uid && !list.some(a => a.uid === me.uid)) {
+    rememberAccount(me);
+    list = getSavedAccounts();
+  }
+  if (!list.length) {
+    host.innerHTML = '<div class="settings-empty">No accounts saved yet.</div>';
+    return;
+  }
+  host.innerHTML = list.map(a => {
+    const active = !!me && a.uid === me.uid;
+    const label = a.name || a.email || 'Account';
+    const sub = active ? 'Signed in' : (a.email || 'Tap to switch');
+    const initial = escapeHtml(String(label).trim().charAt(0).toUpperCase() || '?');
+    const pic = safeMediaUrl(a.photo || '');
+    const safeUid = safeId(a.uid);
+    const avatar = pic
+      ? '<img src="' + pic + '" alt="" class="acct-avatar-img">'
+      : '<span class="acct-avatar-initial">' + initial + '</span>';
+    return '<div class="settings-row acct-row' + (active ? ' acct-row-active' : '') + '"'
+      + (active ? '' : ' role="button" tabindex="0" onclick="switchToAccount(\'' + safeUid + '\')"')
+      + '>'
+      + '<span class="settings-row-icon acct-avatar">' + avatar + '</span>'
+      + '<span class="settings-row-text">'
+      + '<span class="settings-row-title">' + escapeHtml(label) + '</span>'
+      + '<span class="settings-row-sub">' + escapeHtml(sub) + '</span>'
+      + '</span>'
+      + (active
+          ? '<span class="acct-active-badge"><i data-lucide="check" style="width:13px;height:13px;"></i></span>'
+          : '<button class="acct-remove-btn" title="Remove from this device" aria-label="Remove from this device"'
+            + ' onclick="event.stopPropagation(); removeSavedAccount(\'' + safeUid + '\')">'
+            + '<i data-lucide="x" style="width:14px;height:14px;"></i></button>')
+      + '</div>';
+  }).join('');
+  if (window.lucide) lucide.createIcons();
+}
+
+// Switch = go sign in as that account. We never store passwords, so the user
+// re-authenticates.
+function switchToAccount(uid) {
+  const acct = getSavedAccounts().find(a => a.uid === uid);
+  startAccountSwitch(uid);
+  if (acct) showNotifToast('Sign in to ' + (acct.name || acct.email || 'that account') + ' to switch', 'info');
+}
+
+function removeSavedAccount(uid) {
+  forgetAccount(uid);
+  renderAccountSwitcher();
+  showNotifToast('Account removed from this device', 'info');
+}
+
+function openAddAccount() {
+  startAccountSwitch('');
+}
+
 function linkify(text) {
   if (!text) return "";
   // Matches, in order: full URLs (http/https), bare www. links, and bare
@@ -800,6 +943,9 @@ auth.onAuthStateChanged(async (user) => {
     localStorage.setItem("nexa_signed_in", "1");
     localStorage.setItem("nexa_last_uid", user.uid);
   } catch (e) {}
+  // Keep this account in the device's account list, so Settings → Account can
+  // offer it again after a switch or a sign-out without any extra step.
+  try { rememberAccount(user); } catch (e) {}
   console.log("👤 User:", user.email);
   nexaBootStep('auth');
   listenCurrentAccountStatus(user.uid);
@@ -1957,6 +2103,9 @@ function _refreshMyProfile() {
     const me = allUsersData.find(u => u.uid === currentUser.uid);
     if (me) window.profileObj = me;
     if (me && typeof renderProfileTab === 'function') renderProfileTab();
+    // Keep the saved-account label in step with the profile name/photo, so the
+    // Account switcher shows a person rather than a bare email.
+    if (me) updateSavedAccountProfile(currentUser.uid, me.name || me.displayName, me.photo || me.photoURL);
   } catch (e) {}
 }
 let unreadMessages = {};
@@ -4018,6 +4167,7 @@ function openSettingsSubPage(name) {
   if (name === 'account') {
     const em = document.getElementById('accountEmail');
     if (em) em.textContent = (currentUser && currentUser.email) || 'No email';
+    renderAccountSwitcher();
   }
   if (name === 'storage') renderStorageUsage();
   if (name === 'about') renderAboutInfo();

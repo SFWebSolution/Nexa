@@ -1066,6 +1066,19 @@
           </div>
           <div class="settings-subpage-body">
             <div class="settings-group">
+              <div class="settings-group-title"><i data-lucide="users" style="width: 15px; height: 15px;"></i> Accounts on this device</div>
+              <div id="accountSwitcherList"></div>
+              <button class="settings-row" id="accountAddBtn" onclick="openAddAccount()">
+                <span class="settings-row-icon"><i data-lucide="user-plus" style="width: 17px; height: 17px;"></i></span>
+                <span class="settings-row-text">
+                  <span class="settings-row-title">Add account</span>
+                  <span class="settings-row-sub">Sign in to another account and keep it here</span>
+                </span>
+                <i data-lucide="chevron-right" class="settings-row-chev"></i>
+              </button>
+              <div class="settings-note">Switch between accounts saved on this device. You sign in each time — Nexa never stores your password.</div>
+            </div>
+            <div class="settings-group">
               <div class="settings-group-title"><i data-lucide="circle-check" style="width: 15px; height: 15px;"></i> Status</div>
               <div class="settings-row settings-row-static">
                 <span class="settings-row-icon"><i data-lucide="mail" style="width: 17px; height: 17px;"></i></span>

@@ -591,6 +591,10 @@
     </div>
     <h1 class="brand-title">Nexa</h1>
     <p class="brand-sub">Create your account to get started.</p>
+    <div id="addAccountBanner" class="add-account-banner" style="display:none;">
+      <span class="add-account-banner-text">Creating another account on this device.</span>
+      <a href="dashboard.html" class="add-account-cancel">Cancel</a>
+    </div>
     <div class="referral-banner" id="referralBanner" style="display:none;">
       🎉 Invited by <strong id="referralByName"></strong>
     </div>
@@ -761,7 +765,15 @@ try {
 } catch (e) {}
 
 // AUTO-LOGIN CHECK: If already logged in, redirect to dashboard
+// In add-account mode the user is deliberately signed in already and wants to
+// create a second account, so the bounce is suppressed and the form stays up.
+const NEXA_ADD_ACCOUNT = new URLSearchParams(window.location.search).get("addAccount") === "1";
+if (NEXA_ADD_ACCOUNT) {
+  const banner = document.getElementById("addAccountBanner");
+  if (banner) banner.style.display = "flex";
+}
 onAuthStateChanged(auth, (user) => {
+  if (NEXA_ADD_ACCOUNT) return;
   if (user && !isCreatingAccount) {
     window.location.replace(nexaSignupNextTarget("dashboard.html"));
   }
