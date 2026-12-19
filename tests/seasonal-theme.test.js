@@ -273,7 +273,10 @@ test('the service worker caches the seasonal assets', () => {
   // A new release must bump CACHE_NAME or devices keep the old copy.
   const m = sw.match(/const CACHE_NAME = '([^']+)'/);
   assert.ok(m, 'CACHE_NAME not found');
-  assert.ok(/season/.test(m[1]), 'CACHE_NAME should be bumped for this release');
+  // Assert the cache name is VERSIONED, not that it mentions this particular
+  // release. Pinning it to a word ("season") made the check fail on the very
+  // next release even though the cache name had been correctly bumped.
+  assert.ok(/^nexa-v\d+-/.test(m[1]), 'CACHE_NAME must be versioned (nexa-v<N>-<tag>)');
 });
 
 test('CSP allows the self-hosted seasonal assets', () => {

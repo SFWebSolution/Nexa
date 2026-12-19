@@ -8,13 +8,13 @@
   <meta name="description" content="Nexa Messenger - Premium Chat & Stories Platform with Music Integration">
   <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Nexa Messenger">
   <meta name="mobile-web-app-capable" content="yes">
   
   <link rel="icon" type="image/png" href="icon-192.png" sizes="192x192">
   <link rel="icon" type="image/png" href="icon-512.png" sizes="512x512">
-  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180.png">
   <link rel="manifest" href="manifest.json">
   
   <title>Nexa Messenger - Premium Edition</title>
@@ -363,6 +363,9 @@
        handler) and app-main.js is deferred, so it still runs after them. -->
 <link rel="stylesheet" href="maintenance.css">
 <script src="maintenance.js"></script>
+<!-- iOS installs via Safari's Add to Home Screen, not an APK. Shared sheet. -->
+<link rel="stylesheet" href="nexa-ios-install.css">
+<script src="nexa-ios-install.js"></script>
 <script>
   // Dashboard sign-out for the maintenance screen: drop the Firebase
   // session, then return to login.
@@ -890,7 +893,7 @@
                   <span class="settings-row-sub" id="installAppSub">Get the Android app</span>
                 </span>
                 <span class="app-update-dot" id="installAppDot" style="display:none;"></span>
-                <i data-lucide="external-link" class="settings-row-chev"></i>
+                <i data-lucide="external-link" class="settings-row-chev" id="installAppChev"></i>
               </button>
               <button class="settings-row" onclick="openSettingsSubPage('about')">
                 <span class="settings-row-icon"><i data-lucide="info" style="width: 17px; height: 17px;"></i></span>
@@ -1388,9 +1391,9 @@
               <button class="settings-action-btn" id="installAppBtn" onclick="openInstallAppPage()">
                 <span><i data-lucide="download" style="width: 16px; height: 16px;"></i> Install the Nexa app</span>
                 <span class="app-update-dot" id="installAppBtnDot" style="display:none;"></span>
-                <i data-lucide="external-link" style="width: 15px; height: 15px; flex-shrink: 0;"></i>
+                <i data-lucide="external-link" id="installAppBtnIcon" style="width: 15px; height: 15px; flex-shrink: 0;"></i>
               </button>
-              <div class="settings-note" style="margin-top:10px;">Download the Nexa app for Android for the best experience. You can keep using Nexa in your browser too.</div>
+              <div class="settings-note" id="installAppNote" style="margin-top:10px;">Download the Nexa app for Android for the best experience. You can keep using Nexa in your browser too.</div>
             </div>
             <div class="settings-group" style="margin-top:14px;">
               <div class="settings-group-title"><i data-lucide="scale" style="width: 15px; height: 15px;"></i> Legal</div>

@@ -60,12 +60,12 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="/icon-512.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png">
   <link rel="shortcut icon" href="/icon-192.png">
 
 <meta name="apple-mobile-web-app-title" content="Nexa Messenger">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="/manifest.json">
 
@@ -407,6 +407,11 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:56px 0
   </style>
   <link rel="stylesheet" href="maintenance.css">
   <script src="maintenance.js"></script>
+  <!-- iOS has no APK equivalent: "install" there means Safari's Add to Home
+       Screen. This sheet explains that instead of handing an iPhone an .apk it
+       cannot open. Android and desktop never load it. -->
+  <link rel="stylesheet" href="nexa-ios-install.css">
+  <script src="nexa-ios-install.js"></script>
   <script>
     window.NexaMaintenance && (window.NexaMaintenance.signOut = function () {
       try { firebase.auth().signOut(); } catch (e) {}
@@ -652,8 +657,8 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:56px 0
         <div class="faq-item"><div class="faq-question"><span>How is Nexa different from the big apps?</span><div class="faq-toggle">+</div></div><div class="faq-answer"><p>The big apps are built for reach: everyone, all at once, ranked by an algorithm that decides who sees you. Nexa is built the other way round. You connect first, then you talk — so the people who see your moments are people who actually chose you. No strangers in your feed, no chasing a follower count to be noticed.</p></div></div>
         <div class="faq-item"><div class="faq-question"><span>Will anyone see my posts if I'm just starting out?</span><div class="faq-toggle">+</div></div><div class="faq-answer"><p>Yes — and that's the point. On Nexa you don't need an audience to be seen. Your connections see what you share because they're your connections, not because an algorithm decided you were worth promoting. Start with five people and it still works.</p></div></div>
         <div class="faq-item"><div class="faq-question"><span>What can I do on Nexa?</span><div class="faq-toggle">+</div></div><div class="faq-answer"><p>Everything you'd expect from a modern social app — 1:1 and group chats, voice notes, Moments, a profile with your own @username, short videos you can like, comment on and share, channels, and live voice or video rooms where you can talk with several people at once. All free.</p></div></div>
-        <div class="faq-item"><div class="faq-question"><span>Which devices and platforms are supported?</span><div class="faq-toggle">+</div></div><div class="faq-answer"><p>Nexa is available on the web (all modern browsers), with native Android support and iOS coming soon. Access it from your desktop, tablet, or phone seamlessly.</p></div></div>
-        <div class="faq-item"><div class="faq-question"><span>Do you have a mobile app?</span><div class="faq-toggle">+</div></div><div class="faq-answer"><p>Yes — download the Nexa app for Android from our <a href="https://nexa-install.onrender.com" rel="noopener" style="color:inherit;text-decoration:underline;">install page</a>. You can also use Nexa instantly in any modern browser with no install needed.</p></div></div>
+        <div class="faq-item"><div class="faq-question"><span>Which devices and platforms are supported?</span><div class="faq-toggle">+</div></div><div class="faq-answer"><p>Nexa runs on the web in all modern browsers, has a native Android app, and installs on iPhone and iPad straight from Safari via <b>Add to Home Screen</b>. Your chats stay in sync across every device you sign in on.</p></div></div>
+        <div class="faq-item"><div class="faq-question"><span>Do you have a mobile app?</span><div class="faq-toggle">+</div></div><div class="faq-answer"><p>Yes. On <b>Android</b> you can download the Nexa app from our <a href="https://nexa-install.onrender.com" rel="noopener" style="color:inherit;text-decoration:underline;">install page</a>. On <b>iPhone and iPad</b> Nexa installs straight from Safari — tap <b>Share</b>, then <b>Add to Home Screen</b> — and it runs full screen with notifications (iOS 16.4 or newer). You can also use Nexa instantly in any modern browser with no install needed.</p></div></div>
       </div>
     </div>
   </section>
@@ -730,7 +735,7 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:56px 0
         <div class="footer-bottom-links">
           <a href="privacy.html">Privacy</a>
           <a href="terms.html">Terms</a>
-          <a href="https://nexa-install.onrender.com" rel="noopener">Get the app</a>
+          <a href="https://nexa-install.onrender.com" rel="noopener" id="footerGetApp">Get the app</a>
         </div>
       </div>
     </div>
@@ -889,7 +894,47 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:56px 0
     const NEXA_APP_INSTALL_URL = 'https://nexa-install.onrender.com';
     const installBtn = document.getElementById('installBtn');
     const installStatus = document.getElementById('installStatus');
-    if (installBtn) {
+
+    // iOS cannot open an .apk and Apple gives no way to install from a page, so
+    // sending an iPhone to the download page is a dead end. Show the Add to
+    // Home Screen steps in place instead. Android and desktop are untouched.
+    const iosInstall = window.NexaIosInstall;
+    const isIOSVisitor = !!(iosInstall && iosInstall.canInstall());
+
+    if (isIOSVisitor) {
+      const section = document.getElementById('download');
+      if (section) {
+        const h2 = section.querySelector('h2');
+        const p = section.querySelector('.download-inner > p');
+        if (h2) h2.textContent = 'Add Nexa to your Home Screen';
+        if (p) p.textContent = 'Nexa runs as a full app on iPhone straight from Safari — no App Store, no download. Add it once and it opens full screen with notifications.';
+      }
+      if (installBtn) {
+        installBtn.innerHTML = '<i data-lucide="plus-square" style="width:18px;height:18px;"></i> How to install';
+        installBtn.setAttribute('href', '#');
+        installBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          iosInstall.show();
+        });
+      }
+      if (installStatus) {
+        installStatus.textContent = 'Works on iPhone and iPad with iOS 16.4 or newer. Use Safari — other browsers on iOS cannot add to the Home Screen.';
+      }
+      // The footer "Get the app" link would also dead-end an iPhone on the APK
+      // page, so it opens the same sheet.
+      const footerLink = document.getElementById('footerGetApp');
+      if (footerLink) {
+        footerLink.setAttribute('href', '#');
+        footerLink.addEventListener('click', (e) => {
+          e.preventDefault();
+          iosInstall.show();
+        });
+      }
+      // Refresh the icon we just swapped in (lucide was already run once).
+      try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+    }
+
+    if (installBtn && !isIOSVisitor) {
       installBtn.setAttribute('href', NEXA_APP_INSTALL_URL);
       installBtn.addEventListener('click', () => {
         if (installStatus) {

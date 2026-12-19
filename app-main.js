@@ -2002,14 +2002,75 @@ function isAndroidDevice() {
   try { return /Android/i.test(navigator.userAgent || ''); } catch (e) { return false; }
 }
 
-// Hide the Android-app install entry points on anything that is not Android
-// (i.e. desktop). "Get app" / "Install Nexa app" do not apply on PC.
+// iOS installs through Safari's Add to Home Screen — there is no .apk path and
+// no beforeinstallprompt. Detection lives in nexa-ios-install.js so the
+// landing page and the dashboard agree; this is a thin, safe wrapper.
+function isIOSDevice() {
+  try {
+    if (window.NexaIosInstall && typeof window.NexaIosInstall.isIOS === 'function') {
+      return window.NexaIosInstall.isIOS();
+    }
+    var ua = navigator.userAgent || '';
+    if (/iPad|iPhone|iPod/.test(ua)) return true;
+    return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  } catch (e) { return false; }
+}
+
+// Already running from the home screen? Then there is nothing to install.
+function isIOSInstalled() {
+  try {
+    if (window.NexaIosInstall && typeof window.NexaIosInstall.isStandalone === 'function') {
+      return window.NexaIosInstall.isStandalone();
+    }
+    return isStandaloneApp();
+  } catch (e) { return false; }
+}
+
+// The iOS home-screen app paints the status bar over the page. `black-translucent`
+// renders WHITE text, which vanishes on the light default theme, while `default`
+// renders DARK text, which vanishes on the deep-blue theme. So the value has to
+// follow the theme. Only the installed app is affected — Safari ignores this.
+function syncIOSStatusBar(themeName) {
+  try {
+    const m = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (!m) return;
+    const dark = (themeName || currentTheme) === 'nexa';
+    m.setAttribute('content', dark ? 'black-translucent' : 'default');
+  } catch (e) {}
+}
+
+// Hide the app-install entry points on platforms that have no install path.
+// Android -> APK page; iOS -> Add to Home Screen sheet; desktop -> hidden
+// ("Get app" does not apply on PC). Already-installed iOS is hidden too.
 function applyPlatformVisibility() {
   const android = isAndroidDevice();
+  const ios = isIOSDevice() && !isIOSInstalled();
   ['installAppRow', 'installAppGroup'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.style.display = android ? '' : 'none';
+    if (el) el.style.display = (android || ios) ? '' : 'none';
   });
+  // The copy is platform-specific: "Get the Android app" is wrong on iPhone.
+  const sub = document.getElementById('installAppSub');
+  if (sub) {
+    sub.textContent = android ? 'Get the Android app' : 'Add to your Home Screen';
+  }
+  const note = document.getElementById('installAppNote');
+  if (note) {
+    note.textContent = android
+      ? 'Download the Nexa app for Android for the best experience. You can keep using Nexa in your browser too.'
+      : 'Add Nexa to your iPhone or iPad Home Screen for a full-screen app with notifications. No App Store needed.';
+  }
+  // On iOS the install sheet opens in-app, so the "opens an external page"
+  // glyphs would be a lie. Swap them for a download / plus glyph.
+  if (!android && ios) {
+    ['installAppChev', 'installAppBtnIcon'].forEach(id => {
+      const icon = document.getElementById(id);
+      if (!icon) return;
+      icon.setAttribute('data-lucide', 'plus-square');
+      icon.removeAttribute('id'); // let lucide re-render replace it cleanly
+    });
+    try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+  }
 }
 
 function initPWA() {
@@ -2039,6 +2100,9 @@ function initPWA() {
 
   // Hide the Android-app install rows on desktop (the browser app is the app).
   applyPlatformVisibility();
+
+  // iOS status bar must match the CURRENT theme (see syncIOSStatusBar).
+  try { syncIOSStatusBar(currentTheme); } catch (e) {}
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/firebase-messaging-sw.js')
@@ -5730,7 +5794,12 @@ function updateAppUpdateDot() {
   const row = document.getElementById('installAppRow');
   if (row) row.classList.toggle('settings-row-highlight', highlight);
   const sub = document.getElementById('installAppSub');
-  if (sub) sub.textContent = show ? 'Update available — tap to update' : 'Get the Android app';
+  if (sub) {
+    // Platform-aware: "Get the Android app" is wrong on iPhone. A pending APK
+    // update only ever applies to Android/native, so it wins where relevant.
+    sub.textContent = show ? 'Update available — tap to update'
+      : (isAndroidDevice() ? 'Get the Android app' : 'Add to your Home Screen');
+  }
   const btn = document.getElementById('installAppBtn');
   if (btn) btn.classList.toggle('settings-action-btn-highlight', highlight);
 }
@@ -5790,6 +5859,14 @@ function openInstallAppPage() {
   if (isNexaNativeApp() && isAppUpdatePending() &&
       window.NexaAndroid && typeof window.NexaAndroid.installUpdate === 'function') {
     try { window.NexaAndroid.installUpdate(); return; } catch (e) {}
+  }
+  // iOS has no APK: the install path there is Safari's Add to Home Screen, so
+  // show the steps instead of dead-ending the user on an Android download.
+  if (isIOSDevice() && !isIOSInstalled()) {
+    if (window.NexaIosInstall && typeof window.NexaIosInstall.show === 'function') {
+      window.NexaIosInstall.show();
+      return;
+    }
   }
   window.open(NEXA_APP_INSTALL_URL, '_blank', 'noopener');
 }
@@ -10239,6 +10316,10 @@ function setTheme(themeName) {
   }
   const tc = document.querySelector('meta[name="theme-color"]');
   if (tc) tc.setAttribute('content', themeName === 'nexa' ? '#060c1e' : '#ffffff');
+  // Keep the iOS standalone status bar readable. `black-translucent` paints
+  // WHITE text over the page, so on the light default theme it was invisible —
+  // the bar looked empty. Match it to the theme instead of hardcoding it.
+  syncIOSStatusBar(themeName);
   savePrefs();
   // Tell the native APK shell (if we're running inside it) so its window
   // background / status bar match the theme — otherwise the first frame is a

@@ -1,0 +1,209 @@
+/* =========================================================================
+   Nexa — iOS "Add to Home Screen" instruction sheet
+   Self-contained (own variables + font stack) so it renders identically on the
+   landing page and inside the dashboard, and so it needs no design tokens.
+   ========================================================================= */
+
+html.nx-ios-lock,
+html.nx-ios-lock body { overflow: hidden; }
+
+.nx-ios-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483600; /* above every modal, splash and the maintenance screen */
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: rgba(6, 10, 20, 0.62);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color: #0d1526;
+  -webkit-font-smoothing: antialiased;
+}
+
+.nx-ios-overlay.is-open { opacity: 1; }
+
+.nx-ios-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #ffffff;
+  border-radius: 22px 22px 0 0;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.35);
+  transform: translateY(18px);
+  opacity: 0;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.nx-ios-overlay.is-open .nx-ios-card { transform: translateY(0); opacity: 1; }
+
+/* On a wide screen this is a centred card, not a bottom sheet. */
+@media (min-width: 620px) {
+  .nx-ios-overlay { align-items: center; padding: 24px; }
+  .nx-ios-card { border-radius: 22px; padding-bottom: 22px; }
+}
+
+.nx-ios-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.nx-ios-appicon {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 22px;
+  color: #fff;
+  background: linear-gradient(145deg, #2b8fff, #166fe5 60%, #0d54b8);
+  box-shadow: 0 6px 16px rgba(22, 111, 229, 0.35);
+}
+
+.nx-ios-titles { flex: 1 1 auto; min-width: 0; }
+
+.nx-ios-title {
+  font-size: 1.06rem;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  line-height: 1.25;
+}
+
+.nx-ios-sub {
+  font-size: 0.82rem;
+  color: #5b6a85;
+  margin-top: 2px;
+}
+
+.nx-ios-close {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5fb;
+  color: #5b6a85;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nx-ios-close:hover { background: #e6edf8; color: #0d1526; }
+
+.nx-ios-warn {
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: #7a4a05;
+  background: #fff6e5;
+  border: 1px solid #ffe0ad;
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-bottom: 14px;
+}
+
+.nx-ios-steps {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nx-ios-step {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.nx-ios-stepnum {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #eaf2ff;
+  color: #166fe5;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.nx-ios-stepbody { min-width: 0; }
+
+.nx-ios-steptitle {
+  font-size: 0.92rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.nx-ios-stepbody-t {
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: #5b6a85;
+  margin-top: 2px;
+}
+
+.nx-ios-note {
+  font-size: 0.79rem;
+  line-height: 1.5;
+  color: #5b6a85;
+  background: #f5f8fd;
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-top: 16px;
+}
+
+.nx-ios-note b { color: #0d1526; }
+
+.nx-ios-copy,
+.nx-ios-done {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 13px 16px;
+  border: 0;
+  border-radius: 13px;
+  font-size: 0.93rem;
+  font-weight: 650;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.nx-ios-copy {
+  background: #eef4ff;
+  color: #166fe5;
+}
+
+.nx-ios-copy.is-copied { background: #e6f7ed; color: #12805c; }
+
+.nx-ios-done {
+  background: #166fe5;
+  color: #fff;
+  box-shadow: 0 8px 20px -8px rgba(22, 111, 229, 0.7);
+}
+
+.nx-ios-done:hover { background: #0d54b8; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-ios-overlay,
+  .nx-ios-card { transition: none; }
+  .nx-ios-card { transform: none; }
+}

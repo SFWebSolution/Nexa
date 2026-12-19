@@ -4504,3 +4504,52 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `ASSETS_TO_CACHE` and `CACHE_NAME` is bumped per release
   (`nexa-v21-season`) — otherwise devices keep serving the previous CSS and a
   seasonal fix silently doesn't apply.
+
+## iOS install — PWA only, no APK (do NOT send iPhones to the download page)
+- **There is no iOS app and no APK path.** Apple does not allow installing an
+  app from a web page outside the EU, so `Nexa-Messenger.apk` is meaningless on
+  an iPhone. iOS installs as a **home-screen PWA**: Safari → Share → **Add to
+  Home Screen**. That gives a real standalone app AND web push (iOS 16.4+),
+  which a wrapped WKWebView app would NOT have. A native iOS app would need a
+  Mac + Xcode + $99/yr and would deliver worse push — do not build one.
+- **Hard Apple constraints to respect in any copy:** the install gesture cannot
+  be triggered by code (no `beforeinstallprompt`); it must be done **in Safari**
+  (Chrome/Firefox/Edge on iOS cannot add to the home screen at all); and
+  notifications only work once installed.
+- **`nexa-ios-install.js` + `nexa-ios-install.css`** (shared, dependency-free,
+  LF like `maintenance.*`) expose `window.NexaIosInstall`:
+  `isIOS()` (includes iPadOS 13+ desktop-UA detection via `MacIntel` +
+  `maxTouchPoints > 1`), `isSafari()`, `isStandalone()`, `canInstall()`,
+  `needsSafari()`, `show()`, `hide()`. `show()` builds the instruction sheet
+  (`.nx-ios-*`, z-index above the maintenance screen), is idempotent, and adds
+  a copy-link fallback for iOS browsers that cannot install. Loaded by
+  `index.html` and `dashboard.html`.
+- **Landing page (`index.html`)**: on iOS the install CTA becomes "How to
+  install" and opens the sheet instead of navigating; the footer "Get the app"
+  link does the same; the download copy is rewritten. Android and desktop still
+  go to `NEXA_APP_INSTALL_URL`. Do NOT route iOS to the APK page.
+- **Dashboard (`app-main.js`)**: `applyPlatformVisibility()` now shows the
+  install rows for **Android OR iOS** (desktop stays hidden) and swaps the
+  copy (`Get the Android app` vs `Add to your Home Screen`) plus the
+  `external-link` glyphs, because on iOS the sheet is in-app. `openInstallAppPage()`
+  checks iOS **before** the APK redirect. `updateAppUpdateDot()` must keep the
+  platform-aware sub-copy — do not hardcode the Android string again.
+- **iOS status bar:** `apple-mobile-web-app-status-bar-style` is now `default`
+  and `syncIOSStatusBar(theme)` flips it to `black-translucent` only on the dark
+  theme. `black-translucent` paints WHITE text, which was invisible on the light
+  default app; `default` paints dark text, which would be invisible on the deep
+  blue theme. Call it from `setTheme()` and `initPWA()`.
+- **`apple-touch-icon-180.png`** is a real 180×180 opaque icon (generated from
+  `icon-512.png`, flattened onto `#060c1e` because iOS composites alpha onto
+  black). Both pages point at it; `index.html` previously declared `180x180`
+  while serving the 512 file.
+- **The install page is a SEPARATE public repo** (`SFWebSolution/Nexa-Install`,
+  served at `nexa-install.onrender.com`). It now swaps the APK card for an
+  Add-to-Home-Screen panel on iOS (`#iosPanel`, `.ios-*`), shows an
+  "open in Safari" warning for non-Safari iOS browsers, and hides the Android
+  card outright. Fixes there deploy from that repo, not this one.
+- `tests/ios-install.test.js` (71 checks) loads the REAL module with spoofed
+  UAs and pins the gating matrix (iPhone Safari / iPhone Chrome / iPad /
+  iPad-desktop-UA / Android / desktop / already-installed), the sheet content,
+  both pages' wiring, the status-bar rule, the icon dimensions, the SW cache
+  list, and that the Android path is untouched. Mutation-tested.
