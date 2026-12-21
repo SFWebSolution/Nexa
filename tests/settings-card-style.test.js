@@ -39,9 +39,9 @@ console.log('\n1. Markup was NOT restructured');
   ok('the restyle block exists', blockStart !== -1);
   // Every settings row is still a real element with its own handler/markup.
   const rows = (pane.match(/class="settings-row[" ]/g) || []).length;
-  ok('all 29 settings rows are still present', rows === 29);
+  ok('all 28 settings rows are still present', rows === 28);
   const groups = (pane.match(/class="settings-group"/g) || []).length;
-  ok('all 23 settings groups are still present', groups === 23);
+  ok('all 22 settings groups are still present', groups === 22);
   // If someone "converts" markup again, these classes would appear on the
   // pages that were converted. Personal Info legitimately owns nx-row markup
   // (it is the source of the design), so exclude it from the check.
@@ -52,10 +52,9 @@ console.log('\n1. Markup was NOT restructured');
     others.indexOf('class="nx-row') === -1);
   // The old inner wrappers are what the CSS hooks target; if a rewrite drops
   // them the styling silently stops applying.
-  ok('rows still carry .settings-row-icon', (pane.match(/settings-row-icon/g) || []).length === 29);
-  ok('rows still carry .settings-row-text', (pane.match(/settings-row-text/g) || []).length === 29);
-  ok('rows still carry .settings-row-title', (pane.match(/settings-row-title/g) || []).length === 29);
-  ok('rows still carry .settings-row-sub', (pane.match(/settings-row-sub/g) || []).length === 29);
+  for (const cls of ['settings-row-icon', 'settings-row-text', 'settings-row-title', 'settings-row-sub']) {
+    ok('rows still carry .' + cls, (pane.match(new RegExp(cls, 'g')) || []).length === rows);
+  }
 }
 
 console.log('\n2. The card matches .nx-rows, not just resembles it');

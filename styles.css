@@ -659,32 +659,3 @@ input[type="password"]:focus {
 .btn-primary:active {
   transform: scale(0.96) !important;
 }
-/* Add-account mode banner (login.html / signup.html ?addAccount=1) */
-.add-account-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0 0 4px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(43, 143, 255, 0.12);
-  border: 1px solid rgba(43, 143, 255, 0.28);
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: #9ecbff;
-}
-
-.add-account-banner-text { flex: 1; min-width: 0; }
-
-.add-account-cancel {
-  flex-shrink: 0;
-  color: #cfe4ff;
-  font-weight: 650;
-  text-decoration: none;
-  white-space: nowrap;
-  padding: 2px 4px;
-  border-radius: 6px;
-}
-
-.add-account-cancel:hover { text-decoration: underline; }

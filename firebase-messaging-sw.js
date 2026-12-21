@@ -258,7 +258,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v27-identity-edit';
+const CACHE_NAME = 'nexa-v28-no-account-switcher';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

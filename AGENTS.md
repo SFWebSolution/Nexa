@@ -2773,7 +2773,7 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
 - **Real legal pages exist**: `privacy.html`, `terms.html`, `cookies.html` (self-contained, dark-themed, matching the app; authored by `/tmp/gen_legal.py`). They are linked from `index.html` footer + FAQ, from `login.html` / `signup.html` footers (`.auth-legal` links), and from the dashboard's Settings → About sub-page via `openLegalPage('privacy'|'terms'|'cookies')` (app-main.js, opens `NEXA_LEGAL_PAGES`). Do NOT go back to `href="#"` placeholders for Privacy/Terms/Cookies. Contact email used on the pages: `neuro_stack@outlook.com`.
 - **Firebase Hosting rewrite caveat:** `firebase.json` rewrites `**` → `/index.html`. Static files (`privacy.html`, etc.) are still served because Firebase checks for a matching file BEFORE applying the rewrite, but confirm after deploy that `https://<site>/privacy.html` returns the page and not the landing page.
 
-## Video views + device account switcher (2026-11)
+## Video views + account switcher removal (2026-11)
 - **A video view counts ONCE PER PERSON, not once per session.** `bumpView()`
   (`nexa-videos.js`) writes `videos/{id}/views/{uid}` — the same marker shape as
   `/likes` and `/shares` — and does the marker `set` + the parent
@@ -2792,34 +2792,30 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   user; `create` only your own uid; `update: if false` (create-or-nothing);
   `delete` = the marker owner OR the video's author. Deploy with
   `firebase deploy --only firestore:rules`.
-- **Settings → Account has a device-local account switcher.** `app-main.js`
-  keeps `nexa_saved_accounts` (uid/email/name/photo/at, newest first, cap
-  `NEXA_ACCOUNTS_MAX`) via `getSavedAccounts`/`saveAccounts`/`rememberAccount`/
-  `forgetAccount`/`updateSavedAccountProfile`. `rememberAccount(user)` runs from
-  the auth-ready branch (right after the `nexa_last_uid` write) so every
-  sign-in is recorded automatically, and `_refreshMyProfile()` refreshes the
-  label/avatar once the users snapshot lands. **No password or token is ever
-  stored** — switching means signing in again.
-- `startAccountSwitch(uid)` is the single entry point for both "Switch" and
-  "Add account". It drops the device-wide keys that are NOT uid-scoped
-  (`nexa_latest_msg_time`, `nexa_latest_msg_text`, `seenStories`) plus
-  `nexaCacheClearAll()`, then navigates to
-  `login.html?addAccount=1&next=dashboard.html`. Put new non-uid-scoped caches
-  in that list or one account's chat order/story receipts bleed into the next.
-- **`?addAccount=1` suppresses the auto-login bounce** in BOTH `login.html` and
-  `signup.html` (`if (NEXA_ADD_ACCOUNT) return;` at the top of the
-  `onAuthStateChanged` callback). Without it the restored session bounced the
-  user straight back to the dashboard and the form was unusable. The pages show
-  `#addAccountBanner` (`.add-account-banner` in `styles.css`) with a Cancel
-  link back to `dashboard.html`.
-- The switcher renders through `renderAccountSwitcher()`, called from
-  `openSettingsSubPage` when `name === 'account'`. Rows reuse `.settings-row`;
-  the switcher-only bits are `.acct-row` / `.acct-avatar` /
-  `.acct-avatar-initial` / `.acct-active-badge` / `.acct-remove-btn` at the end
-  of `dashboard.css`. uids interpolated into the inline `onclick`s go through
-  `safeId()` (never `escapeHtml`, which is HTML-safe but not JS-string-safe).
-- `tests/views-and-accounts.test.js` drives the real `bumpView`/account
-  functions in a `vm` (43 assertions). `tests/settings-card-style.test.js`
+- **The device account switcher is REMOVED (2026-11) — do NOT re-add it.**
+  Settings → Account used to list accounts saved on the device (`nexa_saved_accounts`)
+  and offer "Switch"/"Add account". It is gone at the owner's request: no saved list, no
+  `rememberAccount`/`getSavedAccounts`/`updateSavedAccountProfile`, no
+  `renderAccountSwitcher`, no `switchToAccount`/`openAddAccount`/`startAccountSwitch`,
+  no `.acct-*` CSS, and no `#accountSwitcherList`/`#accountAddBtn` rows.
+- **The `?addAccount=1` sign-in mode went with it.** `login.html` and `signup.html` no
+  longer have `NEXA_ADD_ACCOUNT` or `#addAccountBanner` (nor `.add-account-banner` /
+  `.add-account-cancel`). Nothing generated that URL any more, and leaving the guard in
+  front of `onAuthStateChanged` was a live hazard: it sat between the listener and the
+  auto-login bounce, so a mistake there silently stopped auto-login for everyone. The
+  listeners are now the plain `if (user && !isAutoLoggingIn)` / `if (user && !isCreatingAccount)`
+  forms — keep them that way.
+- **The Account sub-page itself SURVIVES** (Settings → Account): it still shows the
+  signed-in email (`#accountEmail`, painted from `openSettingsSubPage('account')`) and the
+  Sign Out button. Only the switcher group was removed. Do not delete the whole sub-page.
+- Sign-out (`handleLogout`) still calls `nexaCacheClearAll()` — with the switcher gone that
+  is the ONLY thing scrubbing `nexa_cache_*` between accounts on a shared device, so it
+  must stay.
+- `tests/views-and-accounts.test.js` asserts the removal in both directions: that every
+  switcher symbol/markup/CSS rule is gone, AND that the Account sub-page, its email row,
+  Sign Out, and both auth pages' auto-login bounces still work.
+
+- `tests/views-and-accounts.test.js` drives the real `bumpView` functions in a `vm`. `tests/settings-card-style.test.js`
   counts settings rows — it is now 29 rows / 23 groups, so adding a settings row
   means bumping those numbers.
 

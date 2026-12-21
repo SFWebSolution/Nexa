@@ -574,38 +574,6 @@
       .btn-submit::after { display: none; }
     }
   
-    /* Add-account mode banner (?addAccount=1). These pages do NOT load
-       styles.css — every auth page carries its own inline <style>, so this
-       rule must live here or the banner renders unstyled. */
-    .add-account-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin: 0 0 4px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: rgba(11, 87, 208, 0.08);
-      border: 1px solid rgba(11, 87, 208, 0.20);
-      color: var(--nx-primary);
-      font-size: 12.5px;
-      line-height: 1.45;
-      font-weight: 600;
-    }
-
-    .add-account-banner-text { flex: 1; min-width: 0; }
-
-    .add-account-cancel {
-      flex-shrink: 0;
-      color: var(--nx-primary-dk);
-      font-weight: 700;
-      text-decoration: none;
-      white-space: nowrap;
-      padding: 2px 6px;
-      border-radius: 6px;
-    }
-
-    .add-account-cancel:hover { text-decoration: underline; }
 </style>
   <link rel="stylesheet" href="maintenance.css">
   <script src="maintenance.js"></script>
@@ -635,11 +603,6 @@
     <h1 class="brand-title">Nexa</h1>
     <p class="brand-sub">Welcome back. Sign in to your workspace.</p>
     <div data-season-slot="greeting"></div>
-  </div>
-
-  <div id="addAccountBanner" class="add-account-banner" style="display:none;">
-    <span class="add-account-banner-text">Signing in to another account on this device.</span>
-    <a href="dashboard.html" class="add-account-cancel">Cancel</a>
   </div>
 
   <div class="input-group">
@@ -770,22 +733,9 @@ try {
   if (ref) localStorage.setItem("nexa_referral", ref.trim().toLowerCase());
 } catch (e) {}
 
-// ADD-ACCOUNT MODE (?addAccount=1): the device already has a session and the
-// user tapped "Add account"/"Switch" in Settings. The form must stay usable, so
-// the auto-login bounce is suppressed; signing in below simply replaces the
-// session. A Cancel link returns to the dashboard without touching it.
-const NEXA_ADD_ACCOUNT = urlParams.get("addAccount") === "1";
-if (NEXA_ADD_ACCOUNT) {
-  const banner = document.getElementById("addAccountBanner");
-  if (banner) banner.style.display = "flex";
-  const emailField = document.getElementById("email");
-  if (emailField) setTimeout(() => { try { emailField.focus(); } catch (e) {} }, 300);
-}
-
 // AUTO-LOGIN LISTENER
 let isAutoLoggingIn = false;
 onAuthStateChanged(auth, async (user) => {
-  if (NEXA_ADD_ACCOUNT) return; // never bounce away from the add-account form
   if (user && !isAutoLoggingIn) {
     isAutoLoggingIn = true;
     try {

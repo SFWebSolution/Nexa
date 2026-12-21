@@ -573,38 +573,6 @@
       .btn-submit::after { display: none; }
     }
   
-    /* Add-account mode banner (?addAccount=1). These pages do NOT load
-       styles.css — every auth page carries its own inline <style>, so this
-       rule must live here or the banner renders unstyled. */
-    .add-account-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin: 0 0 4px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: rgba(11, 87, 208, 0.08);
-      border: 1px solid rgba(11, 87, 208, 0.20);
-      color: var(--nx-primary);
-      font-size: 12.5px;
-      line-height: 1.45;
-      font-weight: 600;
-    }
-
-    .add-account-banner-text { flex: 1; min-width: 0; }
-
-    .add-account-cancel {
-      flex-shrink: 0;
-      color: var(--nx-primary-dk);
-      font-weight: 700;
-      text-decoration: none;
-      white-space: nowrap;
-      padding: 2px 6px;
-      border-radius: 6px;
-    }
-
-    .add-account-cancel:hover { text-decoration: underline; }
 </style>
   <!-- Seasonal skin. nexa-season.js MUST be synchronous: it stamps
        data-season on <html> before first paint, so a page never flashes
@@ -632,10 +600,6 @@
     <h1 class="brand-title">Nexa</h1>
     <p class="brand-sub">Create your account to get started.</p>
     <div data-season-slot="greeting"></div>
-    <div id="addAccountBanner" class="add-account-banner" style="display:none;">
-      <span class="add-account-banner-text">Creating another account on this device.</span>
-      <a href="dashboard.html" class="add-account-cancel">Cancel</a>
-    </div>
     <div class="referral-banner" id="referralBanner" style="display:none;">
       🎉 Invited by <strong id="referralByName"></strong>
     </div>
@@ -806,15 +770,7 @@ try {
 } catch (e) {}
 
 // AUTO-LOGIN CHECK: If already logged in, redirect to dashboard
-// In add-account mode the user is deliberately signed in already and wants to
-// create a second account, so the bounce is suppressed and the form stays up.
-const NEXA_ADD_ACCOUNT = new URLSearchParams(window.location.search).get("addAccount") === "1";
-if (NEXA_ADD_ACCOUNT) {
-  const banner = document.getElementById("addAccountBanner");
-  if (banner) banner.style.display = "flex";
-}
 onAuthStateChanged(auth, (user) => {
-  if (NEXA_ADD_ACCOUNT) return;
   if (user && !isCreatingAccount) {
     window.location.replace(nexaSignupNextTarget("dashboard.html"));
   }

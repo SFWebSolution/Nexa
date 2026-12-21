@@ -145,116 +145,72 @@ const flush = () => new Promise(r => setTimeout(r, 0));
   await flush();
   eq("a first-time video counts once", viewIncrements.length, 3);
 
-  console.log("\n2. Saved accounts on the device");
+  console.log("\n2. Account switching is REMOVED (device-saved accounts)");
 
-  const store = new Map();
-  const acctSandbox = {
-    console, Date, Number, String, Object, Promise, JSON, Array,
-    localStorage: {
-      getItem: k => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: k => store.delete(k)
-    },
-    sessionStorage: (() => {
-      const m = new Map();
-      return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), _dump: () => m };
-    })(),
-    escapeHtml: (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
-    safeMediaUrl: (u) => u,
-    lucide: { createIcons() {} },
-    showNotifToast: () => {},
-    window: {},
-  };
-  acctSandbox.window = acctSandbox;
-  acctSandbox.currentUser = { uid: "u1", email: "one@example.com" };
-  acctSandbox.document = { getElementById: () => null };
-  acctSandbox.nexaCacheClearAll = () => {};
+  /* The device account switcher was removed on request. These assertions are
+     the inverse of the old ones: they fail if any of it comes back. The
+     interesting cases are the subtle leftovers — a settings row that still
+     renders, an ?addAccount=1 sign-in mode nothing generates any more, or a
+     localStorage key still being written on sign-in. */
+  const appSrc2 = fs.readFileSync(path.join(ROOT, "app-main.js"), "utf8");
+  const dashSrc2 = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8");
+  const cssSrc2 = fs.readFileSync(path.join(ROOT, "dashboard.css"), "utf8");
+  const loginSrc2 = fs.readFileSync(path.join(ROOT, "login.html"), "utf8");
+  const signupSrc2 = fs.readFileSync(path.join(ROOT, "signup.html"), "utf8");
 
-  const acctCode = [
-    'const NEXA_ACCOUNTS_KEY = "nexa_saved_accounts";',
-    'const NEXA_ACCOUNTS_MAX = 6;',
-    grab(appSrc, "getSavedAccounts"),
-    grab(appSrc, "saveAccounts"),
-    grab(appSrc, "rememberAccount"),
-    grab(appSrc, "forgetAccount"),
-    grab(appSrc, "updateSavedAccountProfile"),
-    grab(appSrc, "startAccountSwitch"),
-    grab(appSrc, "switchToAccount"),
-    grab(appSrc, "openAddAccount")
-  ].join("\n");
-  vm.createContext(acctSandbox);
-  vm.runInContext(acctCode, acctSandbox, { filename: "accounts.js" });
+  const gone = (label, re, src) => ok(label, !re.test(src));
 
-  eq("no saved accounts to start with", acctSandbox.getSavedAccounts(), []);
+  /* The key name legitimately survives in the one-time cleanup write, so this
+     checks for a STORE (a const, a read, a write) rather than the bare string. */
+  gone("no saved-account store in app-main.js",
+    /NEXA_ACCOUNTS_KEY|localStorage\.setItem\("nexa_saved_accounts"|localStorage\.getItem\("nexa_saved_accounts"/, appSrc2);
+  gone("no account-list helpers", /function (getSavedAccounts|rememberAccount|forgetAccount|updateSavedAccountProfile)\b/, appSrc2);
+  gone("no switcher renderer", /function renderAccountSwitcher\b/, appSrc2);
+  gone("no switch / add-account entry points",
+    /function (switchToAccount|removeSavedAccount|openAddAccount|startAccountSwitch|cancelAccountSwitch)\b/, appSrc2);
+  gone("nothing writes the account list on sign-in", /rememberAccount\s*\(/, appSrc2);
+  gone("no pending-switch session key", /nexa_pending_switch\s*[,)]/, appSrc2);
+  /* Devices that used the switcher still hold a list of other people's
+     uids/emails in localStorage. Nothing reads it now, but it must be swept:
+     a stale directory of accounts on the device is the thing being removed. */
+  ok("the stale account list is purged when signed out",
+    /localStorage\.removeItem\("nexa_saved_accounts"\)/.test(appSrc2));
+  ok("and the stale pending-switch key too",
+    /sessionStorage\.removeItem\("nexa_pending_switch"\)/.test(appSrc2));
 
-  acctSandbox.rememberAccount({ uid: "u1", email: "one@example.com" }, "Ada");
-  eq("signing in records the account automatically", acctSandbox.getSavedAccounts().length, 1);
-  eq("with its email and name", [acctSandbox.getSavedAccounts()[0].email, acctSandbox.getSavedAccounts()[0].name], ["one@example.com", "Ada"]);
+  gone("Settings > Account has no switcher list", /id="accountSwitcherList"/, dashSrc2);
+  gone("Settings > Account has no Add-account row", /id="accountAddBtn"/, dashSrc2);
+  gone("Settings > Account has no device-accounts group", /Accounts on this device/, dashSrc2);
+  gone("no switcher CSS left behind", /\.acct-(row|avatar|active-badge|remove-btn)/, cssSrc2);
 
-  // No password/token must ever be stored.
-  const raw = store.get("nexa_saved_accounts");
-  ok("nothing credential-shaped is persisted", !/password|token|secret/i.test(raw));
+  gone("login.html has no add-account banner", /addAccountBanner/, loginSrc2);
+  gone("login.html has no add-account mode flag", /NEXA_ADD_ACCOUNT/, loginSrc2);
+  gone("signup.html has no add-account banner", /addAccountBanner/, signupSrc2);
+  gone("signup.html has no add-account mode flag", /NEXA_ADD_ACCOUNT/, signupSrc2);
 
-  acctSandbox.rememberAccount({ uid: "u2", email: "two@example.com" }, "Bo");
-  const list = acctSandbox.getSavedAccounts();
-  eq("a second account is kept", list.length, 2);
-  eq("the newest is first", list[0].uid, "u2");
+  console.log("\n3. What must SURVIVE the removal");
 
-  // Re-signing in must not duplicate.
-  acctSandbox.rememberAccount({ uid: "u1", email: "one@example.com" }, "Ada");
-  eq("signing in again does not duplicate the account", acctSandbox.getSavedAccounts().length, 2);
-  eq("and moves it to the top", acctSandbox.getSavedAccounts()[0].uid, "u1");
+  /* The Account sub-page itself stays — only the switcher went. Deleting the
+     whole page would take the email row and Sign Out with it. */
+  ok("the Account sub-page still exists", /id="subpageAccount"/.test(dashSrc2));
+  ok("it still shows the signed-in email", /id="accountEmail"/.test(dashSrc2));
+  ok("it still offers Sign Out", /handleLogout\(\)/.test(dashSrc2));
+  ok("it is still reachable from the root settings list", /openSettingsSubPage\('account'\)/.test(dashSrc2));
+  ok("the email row is still painted when the sub-page opens",
+    /if \(name === 'account'\)[\s\S]{0,200}?accountEmail/.test(appSrc2));
 
-  acctSandbox.updateSavedAccountProfile("u1", "Ada Lovelace", "https://x/a.png");
-  const u1 = acctSandbox.getSavedAccounts().find(a => a.uid === "u1");
-  eq("the profile name refreshes the label", u1.name, "Ada Lovelace");
-  eq("and the avatar", u1.photo, "https://x/a.png");
+  // Auto-login must still bounce a signed-in visitor off the auth pages; the
+  // add-account guard used to sit in front of it and could mask a regression.
+  ok("login.html still auto-logs a signed-in visitor in",
+    /onAuthStateChanged\(auth, async \(user\) => \{\s*if \(user && !isAutoLoggingIn\)/.test(loginSrc2));
+  ok("signup.html still bounces a signed-in visitor",
+    /onAuthStateChanged\(auth, \(user\) => \{\s*if \(user && !isCreatingAccount\)/.test(signupSrc2));
 
-  acctSandbox.forgetAccount("u2");
-  eq("removing one account leaves the other", acctSandbox.getSavedAccounts().map(a => a.uid), ["u1"]);
+  // Sign-out must still scrub device caches, now that nothing else does.
+  ok("sign-out still clears cached device data",
+    /async function handleLogout[\s\S]{0,400}?nexaCacheClearAll\(\)/.test(appSrc2));
 
-  // Switching must not carry one account's device-wide state into the next.
-  store.set("nexa_latest_msg_time", "{}");
-  store.set("nexa_latest_msg_text", "{}");
-  store.set("seenStories", "{}");
-  let navigatedTo = null;
-  acctSandbox.window.location = { set href(v) { navigatedTo = v; }, get href() { return navigatedTo; } };
-  acctSandbox.switchToAccount("u1");
-  eq("switching sends the user to the add-account sign-in", navigatedTo, "login.html?addAccount=1&next=dashboard.html");
-  ok("the previous account's chat order is dropped", !store.has("nexa_latest_msg_time"));
-  ok("the previous account's seen-stories are dropped", !store.has("seenStories"));
-  ok("the account list itself survives a switch", store.has("nexa_saved_accounts"));
-
-  // "Add account" must clean up exactly like a switch — it also replaces the
-  // session, so it must not carry the old account's device-wide state over.
-  store.set("nexa_latest_msg_time", "{}");
-  store.set("seenStories", "{}");
-  navigatedTo = null;
-  acctSandbox.openAddAccount();
-  eq("Add account opens the same sign-in flow", navigatedTo, "login.html?addAccount=1&next=dashboard.html");
-  ok("Add account also drops the previous chat order", !store.has("nexa_latest_msg_time"));
-  ok("Add account also drops seen-stories", !store.has("seenStories"));
-
-  console.log("\n3. Add-account mode wiring");
-
-  const loginSrc = fs.readFileSync(path.join(ROOT, "login.html"), "utf8");
-  const signupSrc = fs.readFileSync(path.join(ROOT, "signup.html"), "utf8");
-  ok("login.html suppresses the auto-login bounce in add-account mode",
-    /onAuthStateChanged\(auth, async \(user\) => \{\s*if \(NEXA_ADD_ACCOUNT\) return;/.test(loginSrc));
-  ok("login.html shows a Cancel route back to the dashboard",
-    /id="addAccountBanner"[\s\S]{0,300}?href="dashboard\.html"[\s\S]{0,80}?Cancel/.test(loginSrc));
-  ok("signup.html suppresses the auto-login bounce in add-account mode",
-    /onAuthStateChanged\(auth, \(user\) => \{\s*if \(NEXA_ADD_ACCOUNT\) return;/.test(signupSrc));
-
-  console.log("\n4. Account sub-page + rules");
-
-  const dashSrc = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8");
-  ok("Settings > Account has the switcher list", /id="accountSwitcherList"/.test(dashSrc));
-  ok("and an Add account row", /id="accountAddBtn"[\s\S]{0,200}?onclick="openAddAccount\(\)"/.test(dashSrc));
-  ok("the sub-page is reachable from the root settings list", /openSettingsSubPage\('account'\)/.test(dashSrc));
-  ok("renderAccountSwitcher is called when the sub-page opens",
-    /if \(name === 'account'\)[\s\S]{0,220}?renderAccountSwitcher\(\);/.test(appSrc));
-  ok("sign-in records the account", /rememberAccount\(user\)/.test(appSrc));
+  console.log("\n4. Views + rules");
 
   const rules = fs.readFileSync(path.join(ROOT, "firestore.rules"), "utf8");
   ok("rules define the per-user view marker", /match \/views\/\{uid\}/.test(rules));
