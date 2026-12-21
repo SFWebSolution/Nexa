@@ -233,7 +233,12 @@ console.log('\n7. Service worker');
   ok('SW caches the iOS module', /'\/nexa-ios-install\.js'/.test(sw));
   ok('SW caches the iOS styles', /'\/nexa-ios-install\.css'/.test(sw));
   ok('SW caches the apple touch icon', /'\/apple-touch-icon-180\.png'/.test(sw));
-  ok('CACHE_NAME was bumped for this release', /nexa-v22-ios/.test(sw));
+  // Assert the cache is VERSIONED, not pinned to one release's name. Pinning
+  // meant every future release failed this test spuriously even when the bump
+  // was correct (same trap the seasonal-theme test had).
+  ok('CACHE_NAME is a versioned release tag', /CACHE_NAME\s*=\s*'nexa-v\d+-[a-z0-9-]+'/.test(sw),
+    (sw.match(/CACHE_NAME\s*=\s*'([^']+)'/) || [])[1]);
+  ok('CACHE_NAME is not the pre-iOS version', !/nexa-v21-season/.test(sw));
 }
 
 /* ── 8. No regression to the Android path ───────────────────────────────── */

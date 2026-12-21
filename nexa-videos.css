@@ -351,9 +351,21 @@
 .nv-comment-like.liked svg { fill: var(--primary, #166fe5); }
 .nv-comment-likes-n { font-variant-numeric: tabular-nums; }
 .nv-comment-del:hover { color: #ff6b6b; }
-/* Replies are indented under their parent comment. */
+/* Replies are indented under their parent comment. A reply to a reply keeps
+   stepping in, but the indent is CAPPED at depth 4 (nv-comment-d4) - an
+   uncapped chain on a phone would squeeze the text into a 2-character column.
+   Depth 4 and beyond share the same indent. */
 .nv-comment-child { margin-left: 40px; }
 .nv-comment-child .nv-comment-pic { width: 26px; height: 26px; }
+.nv-comment-d2 { margin-left: 26px; }
+.nv-comment-d3 { margin-left: 20px; }
+/* Margins ACCUMULATE down the chain (each reply nests in its parent's
+   container), so depth 4+ must add NOTHING or a long chain keeps walking right
+   and squeezes the text to a sliver on a phone. Depth 4 and beyond all sit at
+   the same indent, which is the usual cap for threaded comments. */
+.nv-comment-d4 { margin-left: 0; }
+.nv-comment-d3 .nv-comment-pic,
+.nv-comment-d4 .nv-comment-pic { width: 22px; height: 22px; }
 /* Collapsible thread: a "View N replies" toggle keeps a busy thread from
    burying the rest of the comments. A parent comment + its toggle + replies
    are wrapped in .nv-thread so the list gap sits BETWEEN threads. */
@@ -370,6 +382,9 @@
 .nv-comment-viewreplies:active { transform: scale(0.97); }
 .nv-comment-viewreplies-arrow { font-size: 10px; line-height: 1; }
 .nv-comment-replies { display: flex; flex-direction: column; gap: 12px; }
+/* Replies nested inside a reply. No extra indent of its own - the child
+   comment carries the margin - so a chain does not double-shift per level. */
+.nv-comment-replies-nested { gap: 10px; margin-top: 10px; }
 .nv-comment-replyto { color: var(--primary, #4a94f0); font-weight: 600; }
 /* "Replying to @name" chip above the input. */
 .nv-comment-reply-chip {

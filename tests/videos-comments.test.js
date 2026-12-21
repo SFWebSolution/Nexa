@@ -302,6 +302,105 @@ setTimeout(() => {
     ok("toggling an unknown thread id is a no-op", (() => { sandbox.window.nexaVideosToggleReplies("nope"); return true; })());
     sandbox.window.nexaVideosCancelCommentReply();
 
+    // ── 5c. reply to a REPLY must render (the "hidden reply has no children"
+    //        bug). The old renderer painted exactly one level, so anything
+    //        replying to a reply existed in Firestore and was never shown.
+    sandbox.window.nexaVideosCancelCommentReply();
+    commentsSnapCb(commentSnap([
+      { id: "c1", uid: "other1", name: "Ada", photo: "p", text: "nice one", createdAt: Date.now() - 9000, likes: 0 },
+      { id: "c3", uid: "me", name: "Me", photo: "p", text: "agreed!", createdAt: Date.now() - 8000, likes: 0, replyTo: "c1", replyToName: "Ada" },
+      { id: "c4", uid: "other2", name: "Bo", photo: "p", text: "deep reply", createdAt: Date.now() - 7000, likes: 0, replyTo: "c3", replyToName: "Me" },
+      { id: "c5", uid: "other1", name: "Ada", photo: "p", text: "deeper still", createdAt: Date.now() - 6000, likes: 0, replyTo: "c4", replyToName: "Bo" },
+    ]));
+    const listEl2 = document.getElementById("nvCommentsList");
+    const q2 = (sel) => listEl2.querySelector(sel);
+    sandbox.window.nexaVideosToggleReplies("c1");
+    if (q2('.nv-comment-viewreplies[data-thread="c1"]').getAttribute("aria-expanded") !== "true") {
+      sandbox.window.nexaVideosToggleReplies("c1");
+    }
+    ok("a reply to a reply is rendered", !!q2('.nv-comment[data-id="c4"]'));
+    ok("a third-level reply is rendered", !!q2('.nv-comment[data-id="c5"]'));
+    ok("nested reply tags its real parent (@Me), not the thread root",
+      /@Me/.test(q2('.nv-comment[data-id="c4"] .nv-comment-replyto').textContent));
+    ok("deepest reply tags its real parent (@Bo)",
+      /@Bo/.test(q2('.nv-comment[data-id="c5"] .nv-comment-replyto').textContent));
+    ok("nested replies get a capped depth class",
+      q2('.nv-comment[data-id="c4"]')._classes.has("nv-comment-d2"));
+    // Indentation must PLATEAU: margins accumulate down the chain, so the
+    // deepest levels have to add zero or long threads squeeze the text away.
+    (function () {
+      const css = require("fs").readFileSync(path.join(ROOT, "nexa-videos.css"), "utf8");
+      const px = (cls) => {
+        const m = new RegExp("\\." + cls + "\\s*\\{[^}]*margin-left:\\s*(-?\\d+)(?:px)?").exec(css);
+        return m ? Number(m[1]) : null;
+      };
+      const d2 = px("nv-comment-d2"), d3 = px("nv-comment-d3"), d4 = px("nv-comment-d4");
+      ok("depth 2/3/4 indents are defined", d2 !== null && d3 !== null && d4 !== null,
+        JSON.stringify({ d2, d3, d4 }));
+      ok("depth 4 adds no further indent", d4 === 0, "d4=" + d4);
+      ok("indent never exceeds the depth-1 margin", (d2 + d3 + 40) < 120,
+        "cumulative=" + (40 + d2 + d3 + d4));
+    })();
+    // Collapsing the root hides the entire chain, nested replies included, and
+    // the collapsed label must advertise ALL three replies, not just c3.
+    sandbox.window.nexaVideosToggleReplies("c1");
+    ok("collapsing the root hides the nested chain too",
+      /display:\s*none/.test(q2(".nv-comment-replies").getAttribute("style") || ""));
+    ok("the collapsed toggle counts the whole chain (3 replies)",
+      /View 3 replies/.test(q2('.nv-comment-viewreplies[data-thread="c1"]').textContent),
+      q2('.nv-comment-viewreplies[data-thread="c1"]').textContent);
+    // Toggling with a NESTED id must collapse the same root thread.
+    sandbox.window.nexaVideosToggleReplies("c1");
+    sandbox.window.nexaVideosToggleReplies("c4");
+    ok("toggling from a nested reply id collapses the root thread",
+      q2('.nv-comment-viewreplies[data-thread="c1"]').getAttribute("aria-expanded") === "false");
+    // Restore a simple single-reply thread for the sections that follow.
+    commentsSnapCb(commentSnap([
+      { id: "c1", uid: "other1", name: "Ada", photo: "p", text: "nice one", createdAt: Date.now() - 5000, likes: 2 },
+      { id: "c3", uid: "me", name: "Me", photo: "p", text: "agreed!", createdAt: Date.now() - 1000, likes: 0, replyTo: "c1", replyToName: "Ada" },
+    ]));
+
+    // ── 5d. liking a COMMENT notifies its author (not yourself, not on unlike)
+    sandbox.window.nexaVideosCancelCommentReply();
+    commentsSnapCb(commentSnap([
+      { id: "c1", uid: "other1", name: "Ada", photo: "p", text: "nice one", createdAt: Date.now() - 5000, likes: 0 },
+    ]));
+    // Fresh ids: c1 was already liked earlier in this file, so reusing it would
+    // make this an UNLIKE and the assertion would be testing the wrong branch.
+    pushes.length = 0;
+    commentsSnapCb(commentSnap([
+      { id: "cA", uid: "other1", name: "Ada", photo: "p", text: "nice one", createdAt: Date.now() - 5000, likes: 0 },
+    ]));
+    sandbox.window.nexaVideosLikeComment("cA");
+    setTimeout(() => {
+      ok("liking a comment notifies its author",
+        pushes.some(p => p[2] === "other1" && /liked your comment/.test(p[1])),
+        JSON.stringify(pushes.map(p => [p[1], p[2]])));
+      // Liking your OWN comment must stay silent.
+      commentsSnapCb(commentSnap([
+        { id: "cB", uid: "me", name: "Me", photo: "p", text: "mine", createdAt: Date.now() - 100, likes: 0 },
+      ]));
+      pushes.length = 0;
+      sandbox.window.nexaVideosLikeComment("cB");
+      setTimeout(() => {
+        ok("liking your own comment sends nothing", pushes.length === 0,
+          JSON.stringify(pushes.map(p => [p[1], p[2]])));
+        // Unliking must not notify either: like cC first (which pushes), then
+        // unlike it and assert the unlike itself is silent.
+        commentsSnapCb(commentSnap([
+          { id: "cC", uid: "other1", name: "Ada", photo: "p", text: "again", createdAt: Date.now() - 5000, likes: 0 },
+        ]));
+        sandbox.window.nexaVideosLikeComment("cC");
+        setTimeout(() => {
+          pushes.length = 0;
+          commentsSnapCb(commentSnap([
+            { id: "cC", uid: "other1", name: "Ada", photo: "p", text: "again", createdAt: Date.now() - 5000, likes: 1 },
+          ]));
+          sandbox.window.nexaVideosLikeComment("cC");   // already liked -> unlike
+          setTimeout(() => {
+            ok("unliking a comment sends nothing", pushes.length === 0,
+              JSON.stringify(pushes.map(p => [p[1], p[2]])));
+
     // ── 6. top-level comment notifies the VIDEO author ──────────────────────
     pushes.length = 0;
     sandbox.window.nexaVideosCancelCommentReply();
@@ -316,6 +415,10 @@ setTimeout(() => {
         ok("delete removes the comment doc", !docs.comments["c2"]);
         console.log("\n" + (fail ? "\u2717 FAILED" : "\u2713 PASSED") + " — " + pass + " passed, " + fail + " failed\n");
         process.exit(fail ? 1 : 0);
+      }, 20);
+    }, 20);
+          }, 20);
+        }, 20);
       }, 20);
     }, 20);
   }, 20);

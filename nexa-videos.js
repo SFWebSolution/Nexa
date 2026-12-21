@@ -2031,7 +2031,35 @@
       if (parent && byId[parent]) { (replies[parent] = replies[parent] || []).push(c); }
       else { top.push(c); }   // orphaned replies fall back to top level
     });
-    return { top, replies };
+    return { top, replies, byId };
+  }
+
+  // Total replies anywhere below `cid`, so the thread toggle advertises every
+  // reply it will reveal. Guarded against a malformed cycle.
+  function countThreadReplies(tree, cid) {
+    let total = 0;
+    const stack = (tree.replies[cid] || []).slice();
+    const seen = {};
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || seen[node.id]) continue;
+      seen[node.id] = true;
+      total++;
+      (tree.replies[node.id] || []).forEach(k => stack.push(k));
+    }
+    return total;
+  }
+
+  // Render one reply and, recursively, everything replied to it. `depth` only
+  // drives the CSS indent cap - there is no nesting limit on the data.
+  function renderCommentBranch(node, tree, depth) {
+    const kids = tree.replies[node.id] || [];
+    const body = commentHtml(node, tree.byId ? tree.byId[node.replyTo] : null, depth);
+    if (!kids.length) return body;
+    // A nested thread stays open: the outer toggle already decided visibility,
+    // so a reply to a reply must not need a second tap to be seen.
+    return body + '<div class="nv-comment-replies nv-comment-replies-nested">' +
+      kids.map(k => renderCommentBranch(k, tree, depth + 1)).join('') + '</div>';
   }
 
   function renderComments(scroll) {
@@ -2047,14 +2075,20 @@
       // doesn't bury the rest of the comments. Expansion is per-thread and
       // resets on open (state.expandedThreads).
       const open = !!state.expandedThreads[c.id];
-      const count = reps.length;
+      // Count the WHOLE descendant chain, not just direct children. A reply to a
+      // reply is still part of this thread; counting only one level reported
+      // "View 1 reply" for a thread of five and made the rest unreachable.
+      const count = countThreadReplies(tree, c.id);
       const toggle =
         '<button class="nv-comment-viewreplies" data-thread="' + esc(c.id) + '" onclick="nexaVideosToggleReplies(\'' + esc(c.id) + '\')" aria-expanded="' + (open ? 'true' : 'false') + '">' +
           '<span class="nv-comment-viewreplies-arrow">' + (open ? '\u25BE' : '\u25B8') + '</span>' +
           '<span class="nv-comment-viewreplies-label">' + (open ? 'Hide replies' : 'View ' + count + (count === 1 ? ' reply' : ' replies')) + '</span>' +
         '</button>';
+      // Render the entire reply subtree. Nested replies go inside their own
+      // reply container, so indentation and collapse state follow the real
+      // chain instead of being flattened into a single level.
       const kids = '<div class="nv-comment-replies"' + (open ? '' : ' style="display:none;"') + '>' +
-        reps.map(r => commentHtml(r, c)).join('') + '</div>';
+        reps.map(r => renderCommentBranch(r, tree, 1)).join('') + '</div>';
       return '<div class="nv-thread">' + commentHtml(c) + toggle + kids + '</div>';
     }).join('');
     listEl.innerHTML = html;
@@ -2065,8 +2099,17 @@
   // Expand / collapse a thread's replies (per-thread, in-memory for this open).
   function toggleReplies(cid) {
     if (!cid) return;
-    if (state.expandedThreads[cid]) delete state.expandedThreads[cid];
-    else state.expandedThreads[cid] = true;
+    // Resolve to the thread root. Threads collapse per ROOT, so a nested reply
+    // id would otherwise create a second, meaningless expansion key.
+    const items = state.commentItems || [];
+    const byId = {};
+    items.forEach(x => { byId[x.id] = x; });
+    let root = cid, guard = 0;
+    while (byId[root] && byId[root].replyTo && byId[byId[root].replyTo] && guard++ < 50) {
+      root = byId[root].replyTo;
+    }
+    if (state.expandedThreads[root]) delete state.expandedThreads[root];
+    else state.expandedThreads[root] = true;
     renderComments(false);
   }
 
@@ -2076,14 +2119,15 @@
     return '<span class="nv-comment-likes-n">' + n + '</span>';
   }
 
-  function commentHtml(c, parent) {
+  function commentHtml(c, parent, depth) {
     const mine = c.uid === myUid();
     const liked = !!state.likedComments[c.id];
     const likes = Number(c.likes) || 0;
     const reply = parent
       ? '<span class="nv-comment-replyto">@' + esc(parent.name || 'user') + '</span> '
       : '';
-    return '<div class="nv-comment' + (parent ? ' nv-comment-child' : '') + '" data-id="' + esc(c.id) + '">' +
+    const lvl = Math.min(Number(depth) || 1, 4);
+    return '<div class="nv-comment' + (parent ? ' nv-comment-child nv-comment-d' + lvl : '') + '" data-id="' + esc(c.id) + '">' +
       '<img class="nv-comment-pic" src="' + esc(safeUrl(c.photo || 'https://i.imgur.com/HeIi0wU.png')) + '" alt="">' +
       '<div class="nv-comment-body">' +
         '<div class="nv-comment-top"><span class="nv-comment-name">' + esc(c.name || 'user') + '</span>' +
@@ -2149,7 +2193,23 @@
       const cur = Number(doc.data().likes) || 0;
       tx.update(ref, { likes: liked ? Math.max(0, cur - 1) : cur + 1 });
       if (liked) tx.delete(likeRef); else tx.set(likeRef, { uid: myUid(), cid: cid, at: Date.now() });
-    })).catch(err => {
+    })).then(() => {
+      // Tell the comment's author someone liked it. Only on LIKE (not unlike),
+      // never yourself, and never on the rollback path. Liking a video already
+      // notifies its author, so leaving comment likes silent was the odd one
+      // out - people had no way to know a comment landed well.
+      if (liked || !c.uid || c.uid === myUid()) return;
+      const flags = { isVideo: true, isVideoComment: true, isVideoCommentLike: true,
+        chatUid: myUid(), videoId: id };
+      try {
+        if (typeof window.nexaNotifyEvent === 'function') {
+          window.nexaNotifyEvent(myName(), 'liked your comment',
+            { type: 'video', id: String(id) }, flags, c.uid);
+        } else if (window.sendPushNotification) {
+          window.sendPushNotification(myName(), 'liked your comment', c.uid, flags);
+        }
+      } catch (e) { /* non-fatal */ }
+    }).catch(err => {
       console.warn('comment like failed', err);
       c.likes = liked ? (Number(c.likes) || 0) + 1 : Math.max(0, (Number(c.likes) || 0) - 1);
       if (liked) state.likedComments[cid] = true; else delete state.likedComments[cid];

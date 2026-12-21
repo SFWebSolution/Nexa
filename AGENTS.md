@@ -2951,6 +2951,61 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   pass-through/rethrow — 19/19 in the authored suite.
 
 
+## Video comments: nested reply chains (do NOT regress)
+- **A reply to a reply MUST render.** The comment tree (`buildCommentTree` in
+  `nexa-videos.js`) has always supported arbitrary depth, but `renderComments`
+  painted exactly ONE level: `reps.map(r => commentHtml(r, c))`. Anything
+  replying to a reply therefore existed in Firestore and was NEVER shown — not
+  collapsed, not behind a toggle, simply invisible in the comment section. The
+  fix is `renderCommentBranch(node, tree, depth)`, which renders a reply and
+  recurses into everything replied to it. Do NOT flatten back to a single
+  `commentHtml` map.
+- **The thread toggle counts the WHOLE chain.** `countThreadReplies(tree, cid)`
+  walks all descendants, so a thread with a reply-to-a-reply reads
+  "View 3 replies" instead of "View 1 reply". Counting only `reps.length`
+  under-reports and makes the hidden chain look like it does not exist.
+- **`buildCommentTree` returns `{top, replies, byId}`.** `byId` is what lets a
+  nested reply resolve its ACTUAL parent for the `@name` prefix. Without it a
+  deep reply either shows no `@` or shows the thread root, which is wrong.
+- **Nested replies stay open inside an expanded thread.** Visibility is decided
+  once by the ROOT toggle; a reply-to-a-reply must not need a second tap.
+  `toggleReplies` resolves any id up to its root before flipping
+  `state.expandedThreads`, so a nested id never creates a dead expansion key.
+- **Indent is capped at depth 4** (`.nv-comment-d2`/`-d3`/`-d4`, 26/20/14px).
+  Uncapped chains squeeze the text into a 2-character column on a phone. Depth
+  5+ shares the d4 indent. `.nv-comment-replies-nested` adds no indent of its
+  own — the child comment carries the margin — so a chain does not double-shift.
+- **Orphaned replies (parent deleted / not in the snapshot) fall back to top
+  level** so they stay visible instead of vanishing. `countThreadReplies`
+  guards against a malformed cycle.
+- **Liking a COMMENT notifies its author** (`liked your comment`, flags
+  `isVideo`/`isVideoComment`/`isVideoCommentLike`), fired in the transaction's
+  `.then()` so it only runs on a successful LIKE — never on unlike, never on
+  your own comment, never on the rollback path. Liking a video already
+  notified its author; comment likes were the silent odd one out.
+
+## Notification coverage audit (`tests/notification-coverage.test.js`)
+- Run `node tests/notification-coverage.test.js`. It evaluates the REAL
+  `sendPushNotification` / `nexaNotifyEvent` / `recordNotificationHistory` from
+  `app-main.js` in a vm with a `fetch` spy, then drives every category gate,
+  every tagging path, hide-preview, call suppression, dedupe tags and history
+  writes. It also structurally asserts that all 17 notifiable surfaces still
+  have a push call site (video like/share/comment, comment reply/@mention/like,
+  follow, connect request/accept, group add/@mention/@all, story post/reply/
+  answer, 1:1 message, group invite, channel invite).
+- **`videos` IS a notification category** (`NEXA_NOTIF_TYPES` includes it, and
+  both Settings surfaces have `tabNotifVideos` + `notifVideos`). `videos: true`
+  is in the `notificationSettings` defaults. If video notifications ever go
+  silent, check that flag before anything else — `sendPushNotification` returns
+  early when `isVideo && !notificationSettings.videos`.
+- **`extractFn` must be PAREN-AWARE.** A default parameter such as
+  `extraData = {}` contains braces; jumping straight to the first `{` lands
+  inside the parameter list and truncates the extracted function into a syntax
+  error. Match the parameter list first, then the body.
+- `notif-history.browser.test.js` needs Playwright, which is NOT installed in
+  this environment — it fails on a clean tree too. Ignore it; every other suite
+  runs with plain `node`.
+
 ## Group & Channel invite links + join.html landing (do NOT regress)
 - **Share links point at `join.html`, not the dashboard.** `nexaJoinUrl(param, code)`
   (app-main.js) builds `${origin}/join.html?joinGroup=<code>` or `?joinChannel=<code>`.
