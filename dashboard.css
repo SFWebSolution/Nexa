@@ -5860,193 +5860,331 @@ body.community-tab-active #headerVideoCallBtn {
 }
 
 /* =========================================================================
-   MODERN NEXA VOICE NOTE PLAYER  (2026 refresh)
-   Compact glassy pill with a gradient play button and a "live" waveform:
-   played bars glow/appear, unplayed bars sit faint, and while playing the
-   bars gently breathe for a feeling of life.
+   NEXA VOICE NOTE PLAYER
+   A single rounded capsule: gradient play button, a waveform that fills
+   smoothly behind a playhead, and a meta line carrying elapsed / total time
+   and the speed chip.
+
+   The colours are per-surface, not global. The old player hardcoded white bars
+   and white text, which is invisible on the WHITE received bubble that the
+   default (light) theme uses — received voice notes read as an empty grey pill.
+   `--vn-*` is therefore set from the bubble each player sits in:
+     .msg.me   → the blue gradient bubble, so light-on-blue
+     .msg.them → the surface bubble, so ink-on-surface
+     .channel-post-audio → the dark channel card, so light-on-dark
    ========================================================================= */
 .nexa-vn-player {
+  --vn-ink: #ffffff;
+  --vn-ink-soft: rgba(255, 255, 255, 0.68);
+  --vn-bar: rgba(255, 255, 255, 0.32);
+  --vn-fill: 0%;
+  --vn-accent: #ffffff;
+  --vn-surface: rgba(255, 255, 255, 0.10);
+  --vn-surface-line: rgba(255, 255, 255, 0.14);
+  --vn-play-bg: linear-gradient(140deg, #ffffff 0%, #e8f1ff 100%);
+  --vn-play-ink: #0f2040;
+  --vn-play-shadow: rgba(0, 0, 0, 0.22);
+
   display: flex;
   align-items: center;
-  gap: 10px;
-  background: rgba(10, 15, 30, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 22px;
-  padding: 6px 12px 6px 7px;
+  gap: 11px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 208px;
+  max-width: 292px;
+  padding: 7px 12px 7px 8px;
   margin-top: 6px;
-  min-width: 236px;
-  max-width: 300px;
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  border-radius: var(--radius-xl, 22px);
+  background: var(--vn-surface);
+  border: 1px solid var(--vn-surface-line);
+  color: var(--vn-ink);
   user-select: none;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  -webkit-tap-highlight-color: transparent;
   transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.nexa-vn-player:hover {
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
-}
-
-.msg.me .nexa-vn-player {
-  background: rgba(0, 229, 255, 0.10);
-  border-color: rgba(0, 229, 255, 0.22);
-}
-
-.msg.me .nexa-vn-player:hover {
-  border-color: rgba(0, 229, 255, 0.4);
-}
-
+/* The received bubble is a surface (white in light, navy in dark), so the
+   player reads as ink on that surface rather than as a second card. */
 .msg.them .nexa-vn-player {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.1);
+  --vn-ink: var(--text-0);
+  --vn-ink-soft: var(--text-3);
+  --vn-bar: color-mix(in srgb, var(--text-0) 34%, transparent);
+  --vn-accent: var(--primary);
+  --vn-surface: color-mix(in srgb, var(--text-0) 5%, transparent);
+  --vn-surface-line: color-mix(in srgb, var(--text-0) 9%, transparent);
+  --vn-play-bg: linear-gradient(140deg, var(--primary-lt, #4a94f0) 0%, var(--primary) 55%, var(--primary-dk, #0b5bd3) 100%);
+  --vn-play-ink: #ffffff;
+  --vn-play-shadow: var(--primary-glow, rgba(22, 111, 229, 0.4));
 }
 
+/* My own bubble is the blue gradient, so the button inverts for contrast. */
+.msg.me .nexa-vn-player {
+  --vn-ink: #ffffff;
+  --vn-ink-soft: rgba(255, 255, 255, 0.66);
+  --vn-bar: rgba(255, 255, 255, 0.45);
+  --vn-accent: #ffffff;
+  --vn-surface: rgba(0, 0, 0, 0.14);
+  --vn-surface-line: rgba(255, 255, 255, 0.20);
+  --vn-play-bg: linear-gradient(140deg, #ffffff 0%, #e8f1ff 100%);
+  --vn-play-ink: var(--primary-dk, #0b5bd3);
+  --vn-play-shadow: rgba(0, 0, 0, 0.26);
+}
+
+.nexa-vn-player:hover {
+  border-color: color-mix(in srgb, var(--vn-ink) 22%, transparent);
+}
+
+/* ── play / pause ───────────────────────────────────────────────────────── */
 .vn-btn-play {
   position: relative;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: none;
-  background: linear-gradient(135deg, #2b8fff 0%, #1a6fe0 55%, #0e54b5 100%);
-  color: #fff;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--vn-play-bg);
+  color: var(--vn-play-ink);
   cursor: pointer;
-  flex-shrink: 0;
-  box-shadow: 0 3px 10px rgba(22, 111, 229, 0.42);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 3px 10px var(--vn-play-shadow);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
 .vn-btn-play:hover {
-  transform: scale(1.07);
-  box-shadow: 0 5px 16px rgba(22, 111, 229, 0.55);
+  transform: scale(1.06);
+  filter: brightness(1.04);
 }
 
 .vn-btn-play:active {
   transform: scale(0.94);
 }
 
-.vn-btn-play svg {
-  width: 17px;
-  height: 17px;
-  fill: currentColor;
-  stroke: currentColor;
+.vn-btn-play:focus-visible {
+  outline: 2px solid var(--vn-accent);
+  outline-offset: 2px;
 }
 
-/* Soft pulsing halo while buffering/starting */
+.vn-btn-play svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+/* The play triangle is optically left-of-centre in its box; nudge it back. */
+.vn-icon-play { margin-left: 2px; }
+
 .vn-btn-play.vn-loading {
   animation: vnPulse 0.9s ease-in-out infinite;
-  opacity: 0.9;
 }
 @keyframes vnPulse {
-  0%, 100% { box-shadow: 0 3px 10px rgba(22, 111, 229, 0.42); transform: scale(1); }
-  50% { box-shadow: 0 3px 22px rgba(22, 111, 229, 0.75); transform: scale(1.09); }
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50%      { transform: scale(1.07); filter: brightness(1.16); }
 }
 
+/* ── waveform ───────────────────────────────────────────────────────────── */
 .vn-body {
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  padding-right: 2px;
 }
 
 .vn-waveform-wrap {
+  position: relative;
+  display: block;
+  height: 26px;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: 8px;
+}
+
+.vn-waveform-wrap:focus-visible {
+  outline: 2px solid var(--vn-accent);
+  outline-offset: 3px;
+}
+
+.vn-bars {
   display: flex;
   align-items: center;
-  gap: 2.5px;
-  height: 24px;
-  cursor: pointer;
-  border: none;
-  background: transparent;
-  padding: 0;
+  gap: 2px;
+  height: 100%;
   width: 100%;
-  --vn-bar-base: rgba(255, 255, 255, 0.26);
-  --vn-bar-played: #ffffff;
 }
 
-.msg.me .vn-waveform-wrap {
-  --vn-bar-base: rgba(220, 244, 255, 0.4);
-  --vn-bar-played: #ffffff;
-}
-
+/* Two-tone bars. The bar paints its own fill from --vn-fill, so progress moves
+   continuously instead of stepping one whole bar at a time. */
 .vn-bar {
-  flex: 1;
-  height: 25%;
-  background: var(--vn-bar-base);
-  border-radius: 3px;
-  transition: height 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.2s ease;
-  transform-origin: center;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--vn-bar);
+  overflow: hidden;
+  transform: scaleY(1);
+  transition: transform 0.18s ease;
 }
 
-.vn-bar.played {
-  background: var(--vn-bar-played);
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+.vn-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: var(--vn-fill, 0%);
+  border-radius: inherit;
+  background: var(--vn-accent);
 }
 
-.msg.me .vn-bar.played {
-  box-shadow: 0 0 7px rgba(255, 255, 255, 0.7);
+.vn-waveform-wrap:hover .vn-bar {
+  transform: scaleY(1.08);
 }
 
-/* While playing, bars gently breathe */
-.nexa-vn-player.vn-playing .vn-bar:not(.played) {
-  animation: vnBreathe 1.35s ease-in-out infinite;
+/* Buffered-but-unplayed reads as a faint lift behind the fill. */
+.vn-buffer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 1px;
+  width: 0;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--vn-ink) 30%, transparent);
+  opacity: 0.5;
+  pointer-events: none;
+  transition: width 0.3s ease;
 }
-.nexa-vn-player.vn-playing .vn-bar.played {
-  animation: vnGlow 1.35s ease-in-out infinite;
+
+/* The playhead only appears while playing or scrubbing, so an idle player
+   stays calm. */
+.vn-playhead {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--vn-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
 }
+
+.nexa-vn-player.vn-playing .vn-playhead,
+.nexa-vn-player .vn-waveform-wrap.vn-scrubbing .vn-playhead,
+.vn-waveform-wrap.vn-scrubbing .vn-playhead {
+  opacity: 1;
+}
+
+/* Bars breathe gently while the clip plays, so the player looks alive. */
+.nexa-vn-player.vn-playing .vn-bar {
+  animation: vnBreathe 1.5s ease-in-out infinite;
+}
+.nexa-vn-player.vn-playing .vn-bar:nth-child(3n)   { animation-delay: -0.35s; }
+.nexa-vn-player.vn-playing .vn-bar:nth-child(3n+1) { animation-delay: -0.70s; }
+
 @keyframes vnBreathe {
   0%, 100% { transform: scaleY(1); }
-  50% { transform: scaleY(0.72); }
-}
-@keyframes vnGlow {
-  0%, 100% { transform: scaleY(1); opacity: 1; }
-  50% { transform: scaleY(1.18); opacity: 0.85; }
+  50%      { transform: scaleY(0.82); }
 }
 
+/* ── meta line ──────────────────────────────────────────────────────────── */
 .vn-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.72);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0.2px;
-  font-family: inherit;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--vn-ink);
+}
+
+.vn-dur {
+  color: var(--vn-ink-soft);
+  font-weight: 500;
 }
 
 .vn-meta-spacer {
   flex: 1;
 }
 
-/* When idle show duration; when playing show current time (JS swaps text) */
-.vn-time.vn-time-idle {
-  color: rgba(255, 255, 255, 0.5);
-}
-
 .vn-speed-btn {
-  background: rgba(255, 255, 255, 0.10);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.92);
+  min-width: 30px;
+  padding: 3px 7px;
+  border: 1px solid var(--vn-surface-line);
+  border-radius: var(--radius-full, 999px);
+  background: transparent;
+  color: var(--vn-ink-soft);
+  font-family: inherit;
   font-size: 9.5px;
   font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.16s ease;
   line-height: 1.1;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
 .vn-speed-btn:hover {
-  background: rgba(43, 143, 255, 0.28);
-  border-color: rgba(43, 143, 255, 0.5);
-  color: #fff;
-  box-shadow: 0 0 8px rgba(43, 143, 255, 0.35);
-}/* =========================================================================
+  background: color-mix(in srgb, var(--vn-ink) 12%, transparent);
+  color: var(--vn-ink);
+}
+
+.vn-speed-btn:focus-visible {
+  outline: 2px solid var(--vn-accent);
+  outline-offset: 2px;
+}
+
+/* A non-1x speed is a state worth seeing at a glance. */
+.vn-speed-btn.vn-speed-active {
+  background: var(--vn-accent);
+  border-color: transparent;
+  color: var(--vn-play-ink);
+}
+
+/* Channel posts host the player on a dark card at full width. */
+.channel-post-audio .nexa-vn-player {
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  margin-top: 0;
+  --vn-ink: #ffffff;
+  --vn-ink-soft: rgba(255, 255, 255, 0.66);
+  --vn-bar: rgba(255, 255, 255, 0.30);
+  --vn-accent: #ffffff;
+  --vn-surface: rgba(255, 255, 255, 0.07);
+  --vn-surface-line: rgba(255, 255, 255, 0.12);
+  --vn-play-bg: linear-gradient(140deg, #ffffff 0%, #e8f1ff 100%);
+  --vn-play-ink: #0f2040;
+}
+
+/* Phones: the capsule can use the width the bubble gives it. */
+@media (max-width: 480px) {
+  .nexa-vn-player {
+    max-width: min(268px, 100%);
+    gap: 9px;
+  }
+  .vn-btn-play {
+    width: 36px;
+    height: 36px;
+    flex-basis: 36px;
+  }
+}
+
+/* Honour a reduced-motion preference: no breathing, no pulsing. */
+@media (prefers-reduced-motion: reduce) {
+  .nexa-vn-player,
+  .vn-bar,
+  .vn-btn-play,
+  .vn-buffer,
+  .vn-playhead {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* =========================================================================
    WHATSAPP-STYLE STORY REPLY PREVIEW CARD
    ========================================================================= */
 .whatsapp-story-reply-card {
@@ -10666,11 +10804,11 @@ input:user-valid {
   width: 100%;
   margin: 2px 0;
 }
+/* Sizing only - the surface/ink tokens are set by the .channel-post-audio rule
+   next to the player's own block, so the two don't disagree. */
 .channel-post-audio .nexa-vn-player {
   max-width: 100%;
   width: 100%;
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.12);
   margin-top: 0;
 }
 

@@ -7433,173 +7433,262 @@ function renderVoiceNotePlayer(msgId, audioUrl, durationMs, fromMe) {
   container.className = "nexa-vn-player";
   container.dataset.vnId = msgId;
 
-  const barCount = 18;
+  const BAR_COUNT = 24;
   let seed = 0;
   for (let i = 0; i < (msgId || "").length; i++) seed += msgId.charCodeAt(i);
-  
+
+  // Deterministic pseudo-waveform: the same clip always draws the same shape,
+  // so a re-render or a scroll never reshuffles the bars.
   let barsHtml = "";
-  for (let i = 0; i < barCount; i++) {
-    const h = 25 + Math.abs(Math.sin(seed + i * 0.8) * 70);
-    barsHtml += `<div class="vn-bar" data-bar-idx="${i}" style="height: ${h.toFixed(1)}%;"></div>`;
+  for (let i = 0; i < BAR_COUNT; i++) {
+    const h = 22 + Math.abs(Math.sin(seed + i * 0.7) * 74);
+    barsHtml += `<span class="vn-bar" data-bar-idx="${i}" style="height:${h.toFixed(1)}%"></span>`;
   }
 
   container.innerHTML = `
-    <button type="button" class="vn-btn-play" title="Play voice note">
-      <svg class="vn-icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
-      <svg class="vn-icon-pause" viewBox="0 0 24 24" fill="currentColor" style="display: none;"><rect x="5" y="4" width="5.5" height="16" rx="1.6"/><rect x="13.5" y="4" width="5.5" height="16" rx="1.6"/></svg>
+    <button type="button" class="vn-btn-play" aria-label="Play voice note" title="Play voice note">
+      <svg class="vn-icon-play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="8 5 19 12 8 19 8 5"/></svg>
+      <svg class="vn-icon-pause" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><rect x="6" y="5" width="4.4" height="14" rx="1.6"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.6"/></svg>
     </button>
     <div class="vn-body">
-      <button type="button" class="vn-waveform-wrap" aria-label="Seek in voice note">${barsHtml}</button>
+      <div class="vn-waveform-wrap" role="slider" tabindex="0"
+           aria-label="Seek in voice note" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="vn-bars">${barsHtml}</div>
+        <div class="vn-buffer" aria-hidden="true"></div>
+        <div class="vn-playhead" aria-hidden="true"></div>
+      </div>
       <div class="vn-meta">
         <span class="vn-time">0:00</span>
+        <span class="vn-dur"></span>
         <span class="vn-meta-spacer"></span>
-        <button type="button" class="vn-speed-btn" title="Playback speed">1×</button>
+        <button type="button" class="vn-speed-btn" title="Playback speed" aria-label="Playback speed">1&times;</button>
       </div>
     </div>
   `;
 
   const audio = new Audio(audioUrl);
-  // Preload the whole clip so the FIRST tap plays instantly — no wait for the
+  // Preload the whole clip so the FIRST tap plays instantly - no wait for the
   // stream to buffer. Voice notes are small, so eager loading is cheap.
   audio.preload = "auto";
   try { audio.load(); } catch (e) {}
+
   let playbackRate = 1.0;
+  let rafId = 0;
+  let lastFullBar = -1;
+  let scrubbing = false;
 
   const playBtn = container.querySelector(".vn-btn-play");
   const playIcon = container.querySelector(".vn-icon-play");
   const pauseIcon = container.querySelector(".vn-icon-pause");
   const timeEl = container.querySelector(".vn-time");
+  const durEl = container.querySelector(".vn-dur");
   const speedBtn = container.querySelector(".vn-speed-btn");
   const bars = container.querySelectorAll(".vn-bar");
   const waveWrap = container.querySelector(".vn-waveform-wrap");
+  const bufferEl = container.querySelector(".vn-buffer");
+  const playheadEl = container.querySelector(".vn-playhead");
 
   function fmtVnTime(sec) {
-    if (isNaN(sec) || !isFinite(sec)) return "0:00";
+    if (isNaN(sec) || !isFinite(sec) || sec < 0) return "0:00";
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
     return `${m}:${s.toString().padStart(2, "0")}`;
   }
 
+  // A captured duration is authoritative: a streamed clip reports Infinity/NaN
+  // until fully buffered, which used to blank the label back to "0:00".
   const knownSec = (durationMs && durationMs > 0 && durationMs < 3600000) ? durationMs / 1000 : 0;
+  let totalSec = knownSec;
 
-  if (knownSec > 0) {
-    timeEl.textContent = fmtVnTime(knownSec);
-    timeEl.title = `Duration ${fmtVnTime(knownSec)}`;
+  function paintTotal() {
+    if (!(totalSec > 0)) return;
+    durEl.textContent = "/ " + fmtVnTime(totalSec);
+    durEl.title = "Duration " + fmtVnTime(totalSec);
+    waveWrap.setAttribute("aria-valuetext", "0:00 of " + fmtVnTime(totalSec));
   }
 
-  audio.addEventListener("loadedmetadata", () => {
-    // Never clobber a good duration with the media element's own value: a
-    // streamed clip reports Infinity/NaN until fully buffered, which used to
-    // overwrite the captured duration with "0:00".
-    const meta = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
-    const best = knownSec || meta;
-    if (best > 0) {
-      timeEl.textContent = fmtVnTime(best);
-      timeEl.title = `Duration ${fmtVnTime(best)}`;
+  if (knownSec > 0) {
+    timeEl.textContent = fmtVnTime(0);
+    paintTotal();
+  }
+
+  /* Paint progress at the precision of the BARS, plus a fractional fill on the
+     bar currently under the playhead. `timeupdate` only fires ~4x/sec, which
+     made the old bar-stepping look jerky, so playback drives this from rAF. */
+  function paintProgress() {
+    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : totalSec;
+    if (!dur) return;
+    const progress = Math.max(0, Math.min(1, audio.currentTime / dur));
+    const exact = progress * BAR_COUNT;
+    const full = Math.floor(exact);
+    const frac = exact - full;
+
+    if (full !== lastFullBar) {
+      bars.forEach((b, idx) => b.classList.toggle("played", idx < full));
+      lastFullBar = full;
     }
+    bars.forEach((b, idx) => {
+      const fill = idx < full ? 100 : (idx === full ? frac * 100 : 0);
+      b.style.setProperty("--vn-fill", fill.toFixed(1) + "%");
+    });
+
+    if (playheadEl) playheadEl.style.left = (progress * 100).toFixed(2) + "%";
+    if (!scrubbing) timeEl.textContent = fmtVnTime(audio.currentTime);
+    waveWrap.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+  }
+
+  function tick() {
+    if (audio.paused) { rafId = 0; return; }
+    paintProgress();
+    rafId = requestAnimationFrame(tick);
+  }
+  function startTick() { if (!rafId) rafId = requestAnimationFrame(tick); }
+  function stopTick() { if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } }
+
+  audio.addEventListener("loadedmetadata", () => {
+    const meta = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
+    if (!totalSec && meta > 0) { totalSec = meta; paintTotal(); }
+    paintProgress();
   });
 
-  // Force the element to resolve a real duration for streamed/Infinity media by
-  // seeking past the end; the browser then corrects audio.duration. Only used
-  // when we have no captured duration to fall back on.
+  // Streamed media reports Infinity until seeked past the end; the browser then
+  // corrects audio.duration. Only needed when we have no captured duration.
   if (!knownSec) {
     const fixStreamDuration = () => {
-      if (audio.duration === Infinity) {
-        audio.currentTime = 1e101;
-        const onSeeked = () => {
-          audio.removeEventListener("seeked", onSeeked);
-          audio.currentTime = 0;
-          if (isFinite(audio.duration) && audio.duration > 0) timeEl.textContent = fmtVnTime(audio.duration);
-        };
-        audio.addEventListener("seeked", onSeeked);
-      }
+      if (audio.duration !== Infinity) return;
+      audio.currentTime = 1e101;
+      const onSeeked = () => {
+        audio.removeEventListener("seeked", onSeeked);
+        audio.currentTime = 0;
+        if (isFinite(audio.duration) && audio.duration > 0) {
+          totalSec = audio.duration;
+          paintTotal();
+        }
+      };
+      audio.addEventListener("seeked", onSeeked);
     };
     audio.addEventListener("loadedmetadata", fixStreamDuration);
   }
 
-  audio.addEventListener("timeupdate", () => {
-    if (!audio.duration) return;
-    const progress = audio.currentTime / audio.duration;
-    timeEl.textContent = fmtVnTime(audio.currentTime);
-
-    const playedBars = Math.floor(progress * barCount);
-    bars.forEach((b, idx) => {
-      if (idx <= playedBars) {
-        b.classList.add("played");
-      } else {
-        b.classList.remove("played");
-      }
-    });
+  audio.addEventListener("progress", () => {
+    if (!bufferEl) return;
+    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : totalSec;
+    if (!dur || !audio.buffered || !audio.buffered.length) return;
+    const end = audio.buffered.end(audio.buffered.length - 1);
+    bufferEl.style.width = Math.max(0, Math.min(100, (end / dur) * 100)).toFixed(2) + "%";
   });
 
-  audio.addEventListener("pause", () => {
-    playIcon.style.display = "block";
-    pauseIcon.style.display = "none";
-    timeEl.classList.add("vn-time-idle");
+  audio.addEventListener("timeupdate", paintProgress);
+
+  function showPaused() {
     container.classList.remove("vn-playing");
-  });
+    playIcon.style.display = "";
+    pauseIcon.style.display = "none";
+    playBtn.setAttribute("aria-label", "Play voice note");
+  }
+
+  audio.addEventListener("pause", () => { stopTick(); showPaused(); });
 
   audio.addEventListener("play", () => {
-    timeEl.classList.remove("vn-time-idle");
-  });
-
-  window.addEventListener("nexa-audio-pause", (e) => {
-    if (e.detail?.audio !== audio && !audio.paused) {
-      audio.pause();
-    }
+    container.classList.add("vn-playing");
+    playIcon.style.display = "none";
+    pauseIcon.style.display = "";
+    playBtn.setAttribute("aria-label", "Pause voice note");
+    startTick();
   });
 
   audio.addEventListener("ended", () => {
-    container.classList.remove("vn-playing");
-    playIcon.style.display = "block";
-    pauseIcon.style.display = "none";
-    bars.forEach(b => b.classList.remove("played"));
-    if (audio.duration) timeEl.textContent = fmtVnTime(audio.duration);
+    stopTick();
+    showPaused();
+    lastFullBar = -1;
+    bars.forEach(b => { b.classList.remove("played"); b.style.setProperty("--vn-fill", "0%"); });
+    if (playheadEl) playheadEl.style.left = "0%";
+    timeEl.textContent = fmtVnTime(0);
+    waveWrap.setAttribute("aria-valuenow", "0");
     if (activeAudioPlayer === audio) activeAudioPlayer = null;
   });
 
-  playBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
+  function toggle() {
     if (audio.paused) {
-      window.dispatchEvent(new CustomEvent("nexa-audio-pause", { detail: { audio } }));
+      // One clip at a time: the module-level active player is paused here, so
+      // no per-player window listener is needed (that listener leaked on every
+      // re-render, retaining an Audio element each time).
       if (activeAudioPlayer && activeAudioPlayer !== audio) {
-        try { activeAudioPlayer.pause(); } catch(err) {}
+        try { activeAudioPlayer.pause(); } catch (err) {}
       }
       activeAudioPlayer = audio;
       audio.playbackRate = playbackRate;
-      // Show a buffering hint so the first tap on a remote clip doesn't feel
-      // frozen while it streams in.
       playBtn.classList.add("vn-loading");
       audio.play().then(() => {
-        container.classList.add("vn-playing");
         playBtn.classList.remove("vn-loading");
-        playIcon.style.display = "none";
-        pauseIcon.style.display = "block";
       }).catch(err => {
         playBtn.classList.remove("vn-loading");
         console.log("Audio play error:", err);
       });
     } else {
       audio.pause();
-      container.classList.remove("vn-playing");
-      playIcon.style.display = "block";
-      pauseIcon.style.display = "none";
       if (activeAudioPlayer === audio) activeAudioPlayer = null;
     }
-  });
+  }
 
-  // Clear the buffering hint the moment playback actually starts or stalls out.
-  audio.addEventListener("playing", () => { playBtn.classList.remove("vn-loading"); container.classList.add("vn-playing"); });
+  playBtn.addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
+
+  audio.addEventListener("playing", () => { playBtn.classList.remove("vn-loading"); startTick(); });
   audio.addEventListener("waiting", () => { if (!audio.paused) playBtn.classList.add("vn-loading"); });
 
-  waveWrap.addEventListener("click", (e) => {
-    e.stopPropagation();
+  function seekToClientX(clientX) {
     const rect = waveWrap.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, clickX / rect.width));
-    if (audio.duration) {
-      audio.currentTime = pct * audio.duration;
-    }
+    if (!rect.width) return;
+    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : totalSec;
+    if (!dur) return;
+    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    audio.currentTime = pct * dur;
+    if (!scrubbing) timeEl.textContent = fmtVnTime(pct * dur);
+    paintProgress();
+  }
+
+  // Drag to scrub, tap to jump - both land on the same math.
+  waveWrap.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    if (e.button !== undefined && e.button !== 0) return;
+    scrubbing = true;
+    waveWrap.classList.add("vn-scrubbing");
+    try { waveWrap.setPointerCapture(e.pointerId); } catch (err) {}
+    seekToClientX(e.clientX);
+  });
+  waveWrap.addEventListener("pointermove", (e) => {
+    if (!scrubbing) return;
+    e.stopPropagation();
+    seekToClientX(e.clientX);
+  });
+  const endScrub = (e) => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    waveWrap.classList.remove("vn-scrubbing");
+    if (e && e.clientX) seekToClientX(e.clientX);
+    if (audio.paused) { paintProgress(); }
+  };
+  waveWrap.addEventListener("pointerup", endScrub);
+  waveWrap.addEventListener("pointercancel", endScrub);
+
+  // Keyboard: arrows nudge, Home/End jump, Space toggles. The wrapper is a
+  // slider, so it has to answer the keys a slider answers.
+  waveWrap.addEventListener("keydown", (e) => {
+    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : totalSec;
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); toggle(); return; }
+    if (!dur) return;
+    let t = null;
+    if (e.key === "ArrowRight") t = Math.min(dur, audio.currentTime + 5);
+    else if (e.key === "ArrowLeft") t = Math.max(0, audio.currentTime - 5);
+    else if (e.key === "Home") t = 0;
+    // Seek to just shy of the end: assigning exactly `duration` fires `ended`,
+    // which resets the player, so the key would look like it did nothing.
+    else if (e.key === "End") t = Math.max(0, dur - 0.05);
+    if (t === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    audio.currentTime = t;
+    paintProgress();
   });
 
   speedBtn.addEventListener("click", (e) => {
@@ -7607,11 +7696,32 @@ function renderVoiceNotePlayer(msgId, audioUrl, durationMs, fromMe) {
     if (playbackRate === 1.0) playbackRate = 1.5;
     else if (playbackRate === 1.5) playbackRate = 2.0;
     else playbackRate = 1.0;
-    speedBtn.textContent = playbackRate + "×";
+    speedBtn.textContent = playbackRate + "\u00d7";
+    speedBtn.classList.toggle("vn-speed-active", playbackRate !== 1.0);
     audio.playbackRate = playbackRate;
   });
 
+  // A player removed from the DOM must stop playing and stop its frame loop,
+  // or a re-render would leave an orphaned clip running with no UI to stop it.
+  container.addEventListener("nexa-vn-teardown", () => {
+    stopTick();
+    try { audio.pause(); } catch (e) {}
+    if (activeAudioPlayer === audio) activeAudioPlayer = null;
+  });
+
+  showPaused();
+  paintProgress();
   return container;
+}
+
+/* A voice-note player owns a live <audio> element and a rAF loop, so it has to
+   be told before its subtree is discarded — otherwise a clip keeps playing with
+   no UI left to stop it. Called from every path that drops message nodes. */
+function teardownVoiceNotePlayers(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll(".nexa-vn-player").forEach((p) => {
+    p.dispatchEvent(new Event("nexa-vn-teardown"));
+  });
 }
 
 // Coalesce message-list renders: the two-direction listeners (A & B) can both
@@ -7740,6 +7850,7 @@ function renderMessageList() {
   // Remove deleted messages
   box.querySelectorAll(".msg").forEach(el => {
     if (el.dataset.msgId && !currentMsgIds.has(el.dataset.msgId)) {
+      teardownVoiceNotePlayers(el);
       el.remove();
     }
   });
@@ -7747,6 +7858,7 @@ function renderMessageList() {
   // Handle empty chat container
   const emptyChatEl = box.querySelector(".empty-chat");
   if (!allMessages.length) {
+    teardownVoiceNotePlayers(box);
     if (isSelfChat()) {
       box.innerHTML = '<div class="empty-chat"><div class="empty-chat-icon">📝</div><div style="font-size: 16px; font-weight: 600; margin-bottom: 6px;">Message yourself</div><div style="font-size: 13px; color: var(--text-3);">Jot down notes, links, or reminders — only you can see this.</div></div>';
     } else {

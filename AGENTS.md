@@ -1193,6 +1193,53 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   tapped mid-recording (previously it only reset state, leaving the mic
   capturing in the background).
 
+## Voice note PLAYER — per-surface colours + smooth progress (do NOT regress)
+- **The player's colours are per-surface CSS variables, never global white.**
+  The old player hardcoded white bars, white text and white "played" bars. The
+  DEFAULT theme is light, and `.msg.them .bubble` is `#ffffff !important` — so a
+  RECEIVED voice note was a white waveform on a white bubble. Browser-verified
+  before the fix: **0 of 165 waveform columns had any visible ink** (contrast
+  0.0). Received voice notes looked like an empty grey pill; only your own (blue)
+  bubbles worked.
+- `--vn-ink` / `--vn-ink-soft` / `--vn-bar` / `--vn-accent` / `--vn-surface` /
+  `--vn-play-bg` / `--vn-play-ink` are set per host, NOT on the base class:
+  `.msg.me` → white-on-blue, `.msg.them` → `var(--text-0)` ink on the surface
+  (works in both themes because `--text-0` flips with the theme),
+  `.channel-post-audio` → light-on-dark. The base `.nexa-vn-player` block only
+  carries a light-on-dark default. Do NOT reintroduce a literal `#fff` bar or
+  text colour — it silently breaks the light theme, which is the default.
+- The "played" bar is a `::after` fill driven by `--vn-fill` (a per-bar
+  percentage), not a `.played` class toggle. `timeupdate` only fires ~4x/sec,
+  which made the old whole-bar stepping look jerky; progress is now painted from
+  a `requestAnimationFrame` loop (`startTick`/`stopTick`) so the fill and the
+  playhead move continuously.
+- Bars are `<span class="vn-bar">` inside `.vn-bars`; the seek target is
+  `.vn-waveform-wrap` (`role="slider"`, `tabindex=0`). Seek supports pointer
+  TAP and DRAG (`pointerdown/move/up` + `setPointerCapture`) plus keyboard
+  (←/→ 5s, Home, End, Space). **`End` seeks to `dur - 0.05`, not `dur`** —
+  assigning exactly `duration` fires `ended`, which resets the player, so the key
+  would appear to do nothing.
+- **Exclusive playback is driven by the module-level `activeAudioPlayer`**, and
+  each player only pauses the previous one. The old code added a
+  `window.addEventListener("nexa-audio-pause")` per player and never removed it,
+  so every message render leaked a listener retaining a whole `Audio` element.
+  Do NOT re-add a per-player window listener.
+- **A removed player must be torn down.** `renderMessageList` re-renders
+  wholesale, so a player dropped from the DOM could keep playing with no UI to
+  stop it. Dispatch `new Event("nexa-vn-teardown")` on the player before
+  discarding it; the handler stops the rAF loop and pauses the element.
+- The speed chip marks non-1x with `.vn-speed-active`; a captured duration wins
+  over the media element's own `duration` (a streamed clip reports
+  Infinity/NaN until buffered, which used to blank the label to `0:00`).
+- Verified by `tests/voice-note-player.browser.test.js` (49 checks, real
+  Chromium): rendered-pixel contrast in both themes, layout at 900px and 390px,
+  ARIA slider semantics, and real playback/seek/scrub/ended against an in-memory
+  WAV served with **Range support** (without ranges a seek restarts the download
+  and `currentTime` snaps to 0). Mutation-verified: reverting the bars to white,
+  dropping the per-surface tokens, removing the exclusive pause, and breaking
+  seek are all caught. Run: `node tests/voice-note-player.browser.test.js`
+  (needs playwright).
+
 ## Auto-login gotchas (login.html)
 - Auto-login relies on Firebase `onAuthStateChanged` restoring a
   LOCAL-persisted session, which on a cold start / slow network can take
