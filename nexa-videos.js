@@ -2616,10 +2616,32 @@
 
   // ── edit (caption) ──
   function findVideo(id) {
-    return state.videos.find(x => x.id === id) || state.myVideos.find(x => x.id === id) || null;
+    if (!id) return null;
+    // `videos` is only the loaded FEED PAGE and `myVideos` the Settings list, so
+    // a profile-grid tile for an older post was missing here and Edit/Delete
+    // reported "Video not found". `seen` holds docs the grid or a card handed us.
+    return state.videos.find(x => x.id === id)
+      || state.myVideos.find(x => x.id === id)
+      || (state.seen && state.seen[id])
+      || null;
   }
 
-  function openEditVideo(id) {
+  /* The profile grid loads its own docs (app-main.js). Handing them to this
+     module keeps Edit/Delete working from the grid without another read. */
+  function rememberVideo(v) {
+    if (!v || !v.id) return null;
+    if (!state.seen) state.seen = {};
+    const merged = Object.assign({}, state.seen[v.id] || {}, v);
+    state.seen[v.id] = merged;
+    return merged;
+  }
+
+  function openEditVideo(id, doc) {
+    // A caller that already holds the doc (the profile grid) passes it in, so
+    // the sheet opens even when the video was never in the feed page.
+    if (doc && typeof doc === 'object') {
+      rememberVideo(Object.assign({ id: id }, doc));
+    }
     const v = findVideo(id);
     if (!v) { toast('Video not found', 'error'); return; }
     let sheet = el('nvEditSheet');
@@ -2803,6 +2825,7 @@
   window.nexaVideosReplyComment = replyComment;
   window.nexaVideosCancelCommentReply = cancelCommentReply;
   window.nexaVideosEdit = openEditVideo;
+  window.nexaVideosRemember = rememberVideo;
   window.nexaVideosCloseEdit = closeEdit;
   window.nexaVideosEditBackdrop = editBackdrop;
   window.nexaVideosSaveEdit = saveEdit;

@@ -465,7 +465,9 @@ console.log("\n8) group/channel instant-open message cache");
   ok("ring has a stage caption element", /nvRingStage/.test(vids));
 
   // Edit.
-  ok("edit sheet opens for a video", /function openEditVideo\(id\)/.test(vids));
+  // Accepts an optional doc so the profile grid (which holds docs the feed page
+  // never loaded) can open the caption sheet for an older post.
+  ok("edit sheet opens for a video", /function openEditVideo\(id, doc\)/.test(vids));
   ok("saveEdit writes the caption", /\.update\(\{ caption: caption \}\)/.test(vids));
   ok("edit exports present",
     /window\.nexaVideosEdit = openEditVideo;/.test(vids) &&
@@ -858,7 +860,18 @@ console.log("\n8) group/channel instant-open message cache");
   ok("saved grid reads the mirror (no collection-group)", /function nexaLoadSavedGrid\(/.test(app) && /collection\('saved_videos'\)/.test(app) && !/collectionGroup/.test(app));
   ok("Saved tab exists + is self-only", /data-tab="saved"/.test(dash) && /id="nxPtabSaved"/.test(dash) && /nxProfileTabName === 'saved' && !isSelf/.test(app));
   ok("tab count chips exist (videos/saved)", /id="nxPtabCountVideos"/.test(dash) && /id="nxPtabCountSaved"/.test(dash) && /function nexaSetTabCount\(/.test(app));
-  ok("edit profile saves bio/link/cover (merge, owner doc)", /async function saveEditProfile\(/.test(app) && /bio: bio, link: link, coverUrl/.test(app));
+  // coverUrl is written only once the stored value is actually known - writing
+  // it unconditionally deleted the user's cover whenever the record had not
+  // loaded yet. Bio/link are always saved.
+  ok("edit profile saves bio/link (merge, owner doc)",
+    /async function saveEditProfile\(/.test(app) && /bio: bio, link: link/.test(app));
+  // Save is REFUSED outright until the stored record has loaded - otherwise the
+  // blank form would be written back over the real bio/link/cover.
+  ok("edit profile refuses to save before the record loads",
+    /if \(!nxEditRecordLoaded\)\s*\{[\s\S]{0,200}return;/.test(app));
+  ok("edit profile prefill never reads the own doc from allUsersData",
+    /function nexaMyRecord\(\)/.test(app) &&
+    !/function openEditProfile\(\)\s*\{[\s\S]{0,200}allUsersData \|\| \[\]\)\.find\(u => u && u\.uid === currentUser\.uid\)/.test(app));
   ok("profile deep link handler exists", /async function checkProfileUrlParam\(/.test(app) && /params.get\('profile'\)/.test(app));
   ok("boot starts the follows listener + profile deep link", /startFollowsListener\(\);/.test(app) && /checkProfileUrlParam\(\);/.test(app));
   ok("profile share builds a per-profile preview-card link",

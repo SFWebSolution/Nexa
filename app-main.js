@@ -11913,6 +11913,7 @@ let nxProfileLikesReceived = 0; // likes RECEIVED, shown in the stats row
 let nxFollowSheetKind = 'followers';
 let nxFollowSheetUid = null;
 let nxEditCoverUrl = '';
+let nxEditRecordLoaded = false;
 
 // Resolve a token that may be a uid OR an @username → a user object from the
 // in-memory directory, falling back to a single Firestore query for strangers
@@ -12191,6 +12192,10 @@ function nexaGridTileHtml(v) {
   const mine = currentUser && v.uid === currentUser.uid;
   // Own tiles get edit/delete affordances — video management lives on the
   // profile (the Settings → My Videos sub-page still works as a fallback).
+  // Remember the doc so the videos module can open its caption sheet: the grid
+  // lists posts that are not in the loaded feed page, and Edit used to answer
+  // "Video not found" for those.
+  if (mine && typeof window.nexaVideosRemember === 'function') window.nexaVideosRemember(v);
   const manage = mine
     ? '<div class="nx-pv-manage">' +
         '<button class="nx-pv-mbtn" onclick="event.stopPropagation();nexaVideosEdit(\'' + id + '\')" title="Edit"><i data-lucide="pencil" style="width:13px;height:13px;"></i></button>' +
@@ -12490,19 +12495,79 @@ async function nexaToggleFollowFromList(uid, btn) {
 }
 
 /* ── Edit profile ─────────────────────────────────────────────────────────── */
+/* The edit sheet must OPEN on what the profile is already showing, not on a
+   blank form. `allUsersData` deliberately excludes your own doc (the users
+   listener skips currentUser.uid), so reading it here always produced {} and
+   the cover/bio/link came up empty - opening Edit and pressing Save then WIPED
+   the real values. Resolution order, cheapest first: the open profile, the
+   cached own record, then one server read (once, memoised) so a cold start
+   still opens on the saved values. */
+function nexaMyRecord() {
+  const me = currentUser && currentUser.uid;
+  if (!me) return null;
+  if (nxProfileData && nxProfileData.uid === me) return nxProfileData;
+  if (window.profileObj && window.profileObj.uid === me) return window.profileObj;
+  const cached = (allUsersData || []).find(u => u && u.uid === me);
+  if (cached) return cached;
+  return null;
+}
+
+function _nexaFillEditProfile(rec) {
+  // `rec` must be a REAL record. A null here means "not loaded yet", and
+  // treating that as "no cover set" made Save write coverUrl:'' and delete the
+  // user's cover - the exact loss this sheet is supposed to prevent.
+  if (!rec || typeof rec !== 'object') {
+    nxEditRecordLoaded = false;
+    nxEditCoverUrl = '';
+    const emptyCov = document.getElementById('nxEditCoverPreview');
+    if (emptyCov) { emptyCov.textContent = ''; emptyCov.style.backgroundImage = ''; }
+    const emptyBio = document.getElementById('nxEditBio');
+    if (emptyBio) emptyBio.value = '';
+    const emptyLink = document.getElementById('nxEditLink');
+    if (emptyLink) emptyLink.value = '';
+    return;
+  }
+  nxEditRecordLoaded = true;
+  nxEditCoverUrl = rec.coverUrl || '';
+  const bioEl = document.getElementById('nxEditBio');
+  if (bioEl) bioEl.value = rec.bio || rec.about || '';
+  const linkEl = document.getElementById('nxEditLink');
+  if (linkEl) linkEl.value = rec.link || '';
+  const cov = document.getElementById('nxEditCoverPreview');
+  if (cov) {
+    cov.textContent = '';
+    cov.style.backgroundImage = nxEditCoverUrl ? 'url("' + safeMediaUrl(nxEditCoverUrl) + '")' : '';
+  }
+}
+
 function openEditProfile() {
   if (!currentUser) return;
-  const mine = (allUsersData || []).find(u => u && u.uid === currentUser.uid) || {};
-  nxEditCoverUrl = mine.coverUrl || '';
-  const bioEl = document.getElementById('nxEditBio');
-  if (bioEl) bioEl.value = mine.bio || mine.about || '';
-  const linkEl = document.getElementById('nxEditLink');
-  if (linkEl) linkEl.value = mine.link || '';
-  const cov = document.getElementById('nxEditCoverPreview');
-  if (cov) cov.style.backgroundImage = nxEditCoverUrl ? 'url("' + safeMediaUrl(nxEditCoverUrl) + '")' : '';
   const modal = document.getElementById('nxEditProfileModal');
+  const known = nexaMyRecord();
+  // Paint the modal immediately so the tap is instant; if the record is only
+  // available from the server, fill it in as soon as that read lands.
+  _nexaFillEditProfile(known);
   if (modal) modal.classList.add('active');
   if (window.lucide) lucide.createIcons();
+  if (known && (known.coverUrl || known.bio || known.link)) return;
+  db.collection('users').doc(currentUser.uid).get().then(snap => {
+    if (!snap.exists) return;
+    const rec = Object.assign({ uid: currentUser.uid }, snap.data());
+    window.profileObj = rec;
+    // Only patch a field the user has not started editing in the meantime.
+    const bioEl = document.getElementById('nxEditBio');
+    const linkEl = document.getElementById('nxEditLink');
+    if (bioEl && !bioEl.value && rec.bio) bioEl.value = rec.bio;
+    if (linkEl && !linkEl.value && rec.link) linkEl.value = rec.link;
+    // The record is authoritative now, so Save may write coverUrl - including
+    // an empty one for a user who genuinely has no cover.
+    nxEditRecordLoaded = true;
+    if (!nxEditCoverUrl && rec.coverUrl) {
+      nxEditCoverUrl = rec.coverUrl;
+      const cov = document.getElementById('nxEditCoverPreview');
+      if (cov) cov.style.backgroundImage = 'url("' + safeMediaUrl(rec.coverUrl) + '")';
+    }
+  }).catch(err => { if (window.nexaNoteQuotaError) window.nexaNoteQuotaError(err); });
 }
 
 function closeEditProfile(event) {
@@ -12531,14 +12596,28 @@ async function saveEditProfile() {
   if (!currentUser) return;
   const btn = document.getElementById('nxEditSaveBtn');
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  // Nothing was loaded, so every field on screen is blank through no fault of
+  // the user. Saving would write those blanks over the real bio/link/cover -
+  // refuse instead of silently destroying the profile.
+  if (!nxEditRecordLoaded) {
+    if (typeof showNotifToast === 'function') {
+      showNotifToast('Could not load your profile - reopen Edit and try again', 'error');
+    }
+    return;
+  }
   const bio = (document.getElementById('nxEditBio').value || '').trim().slice(0, 160);
   let link = (document.getElementById('nxEditLink').value || '').trim().slice(0, 200);
   if (link && !/^https?:\/\//i.test(link)) link = 'https://' + link;
   if (link && !/^https?:\/\/[^\s]+$/i.test(link)) link = '';
   try {
-    await db.collection('users').doc(currentUser.uid).set({ bio: bio, link: link, coverUrl: nxEditCoverUrl || '' }, { merge: true });
+    const patch = { bio: bio, link: link, coverUrl: nxEditCoverUrl || '' };
+    await db.collection('users').doc(currentUser.uid).set(patch, { merge: true });
     const mine = (allUsersData || []).find(u => u && u.uid === currentUser.uid);
     if (mine) { mine.bio = bio; mine.link = link; mine.coverUrl = nxEditCoverUrl || ''; }
+    if (window.profileObj && window.profileObj.uid === currentUser.uid) {
+      window.profileObj.bio = bio; window.profileObj.link = link;
+      window.profileObj.coverUrl = nxEditCoverUrl || '';
+    }
     if (nxProfileData && nxProfileData.uid === currentUser.uid) {
       nxProfileData.bio = bio; nxProfileData.link = link; nxProfileData.coverUrl = nxEditCoverUrl || '';
       nexaProfileShow(nxProfileData);

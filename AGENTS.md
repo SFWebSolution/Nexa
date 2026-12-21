@@ -2984,6 +2984,46 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   your own comment, never on the rollback path. Liking a video already
   notified its author; comment likes were the silent odd one out.
 
+## Edit profile must open on the SAVED values (do NOT regress)
+- **`allUsersData` NEVER contains your own doc** — `startUsersListener` skips
+  `doc.id === currentUser.uid`. `openEditProfile()` used to read your record
+  from it, so it always got `{}`: the cover preview, bio and link came up BLANK,
+  and pressing Save then wrote those blanks back, **silently deleting the
+  user's cover and bio**. That was the "edit profile loses my picture" bug.
+- **`nexaMyRecord()` is the single resolution order, cheapest first:**
+  `nxProfileData` (the open profile) → `window.profileObj` (mirrored own doc)
+  → `allUsersData` (never matches, but harmless) → `null`. Only a `null` result
+  triggers ONE `users/{uid}.get()` so a cold start still opens on the real
+  values. A known record with values means NO read at all (Spark quota).
+- **`nxEditRecordLoaded` gates Save.** `_nexaFillEditProfile(null)` sets it
+  `false`; a real record (sync or from the async read) sets it `true`. While it
+  is `false`, `saveEditProfile()` REFUSES and toasts "Could not load your
+  profile" — otherwise the blank form would be written over the real
+  bio/link/cover. Do NOT drop this guard or soften it back to "skip only
+  coverUrl": bio and link were being wiped too.
+- The async read only patches a field the user has NOT started typing in
+  (`if (bioEl && !bioEl.value) ...`), so a late response can't overwrite an edit.
+- `saveEditProfile()` then writes `{bio, link, coverUrl}` with merge and mirrors
+  the result into `allUsersData`, `window.profileObj` and `nxProfileData`
+  (repainting via `nexaProfileShow`) so the profile updates without a reload.
+
+## Video edit changes the CAPTION only (do NOT regress)
+- The sheet (`openEditVideo`) exposes exactly ONE editable control — the caption
+  textarea (`#nvEditCaption`, `maxlength="300"`) — plus a note that the clip
+  itself cannot be changed. There is deliberately NO file input and no other
+  field. `saveEdit()` writes `update({ caption })` and nothing else: do NOT add
+  videoUrl/thumbUrl/duration to that update.
+- **`findVideo(id)` consults `state.seen`** as well as the loaded feed page
+  (`state.videos`) and the Settings list (`state.myVideos`). The profile grid
+  loads its own docs, so editing an older post from the grid used to answer
+  "Video not found". The grid hands each own video over via
+  `window.nexaVideosRemember(v)` (exported as `rememberVideo`, which MERGES so
+  a later partial refresh can't drop fields), and `openEditVideo(id, doc)`
+  accepts the doc directly. Keep both paths — the grid is where users manage
+  their videos.
+- `nexaGridTileHtml` (app-main.js) is the only place that remembers grid docs;
+  it runs for own tiles only (`mine`).
+
 ## Notification History is a feed of what happened TO you (do NOT regress)
 - **`nexaNotifyEvent(title, body, target, extraData, targetUid)` only files a
   history row when the event is actually yours.** Every caller of it is a
