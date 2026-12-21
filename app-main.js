@@ -6039,80 +6039,199 @@ function shareMyProfile() {
 }
 
 const NEXA_USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+const NEXA_DISPLAY_NAME_MAX = 32;
 
-// One-time username handler: users with a username AND users without one may
-// set/change it exactly once (users doc flag usernameChangeUsed). After that
-// the button is hidden and the handle is locked.
-async function refreshMyUsernameInfo() {
+/* ── Identity fields: display name + @username, both on a 30-day cooldown ──
+
+   Both rows in Personal Info share one flow. The cooldown maths lives in
+   nexa-identity-cooldown.js (pure + unit-tested); this file only owns the UI and
+   the write.
+
+   The stamp fields are `displayNameChangedAt` and `usernameChangedAt`, both ms
+   epoch on the users doc. `usernameChangeUsed` is legacy: it was a permanent
+   one-shot lock. It is still READ (a user who already used their one change has
+   no stamp, so treating it as "changed now" would either lock them forever or
+   unlock them instantly — see nexaIdentityStampFromDoc) but never written. */
+
+const NEXA_IDENTITY_FIELDS = {
+  name: {
+    label: "Display name",
+    stampKey: "displayNameChangedAt",
+    legacyKey: null,
+    valueKey: "displayName",
+  },
+  username: {
+    label: "Username",
+    stampKey: "usernameChangedAt",
+    legacyKey: "usernameChangeUsed",
+    valueKey: "username",
+  },
+};
+
+/* Resolve the effective "last changed" stamp for a field.
+
+   `usernameChangeUsed: true` came from the old permanent lock, which recorded
+   no timestamp. Such a user HAS changed once but we don't know when, so we
+   anchor them to the epoch of that flag's own creation is impossible — instead
+   treat it as "changed just now" only if we have nothing better, which would
+   lock them for another 30 days. That is the wrong call for someone who used
+   their one change two years ago.
+
+   So: a legacy flag with no timestamp is treated as ALREADY EXPIRED. That
+   grants existing users the new periodic behaviour immediately (they could not
+   change at all under the old rule, so nothing is lost) and keeps the flag from
+   locking anyone out. New changes always write a real stamp. */
+function nexaIdentityStampFromDoc(docData, field) {
+  const cfg = NEXA_IDENTITY_FIELDS[field];
+  if (!cfg || !docData) return 0;
+  const stamped = nexaIdentityStamp(docData[cfg.stampKey]);
+  if (stamped) return stamped;
+  if (cfg.legacyKey && docData[cfg.legacyKey]) return 0; // legacy = expired
+  return 0;
+}
+
+/* Paint the lock state for one identity row. */
+function paintIdentityRow(field, docData) {
+  const cfg = NEXA_IDENTITY_FIELDS[field];
+  if (!cfg) return;
+  const btnId = field === "username" ? "changeUsernameBtn" : "changeNameBtn";
+  const subId = field === "username" ? "profileCopySub" : "profileNameSub";
+  const until = nexaIdentityLockUntil(nexaIdentityStampFromDoc(docData, field));
+
+  const btn = document.getElementById(btnId);
+  if (btn) btn.style.display = until ? "none" : "inline-flex";
+
+  const sub = document.getElementById(subId);
+  if (sub) {
+    sub.textContent = until
+      ? "Locked \u2014 change again in " + nexaFormatCooldown(until - Date.now())
+      : "You can change this every 30 days";
+  }
+}
+
+/* One read, both rows. Called from renderProfileTab. */
+async function refreshMyIdentityInfo() {
   if (!currentUser || !window.db) return;
   try {
     const snap = await db.collection("users").doc(currentUser.uid).get();
     if (!snap.exists) return;
     const d = snap.data();
+
     const myUsername = String(d.username || "").trim();
-    _myUsername = myUsername ? myUsername.toLowerCase().replace(/[^a-z0-9_]/g, "") : _myUsername;
-    const used = !!d.usernameChangeUsed;
+    _myUsername = myUsername
+      ? myUsername.toLowerCase().replace(/[^a-z0-9_]/g, "")
+      : _myUsername;
 
     const pUsername = document.getElementById("profileTabUsername");
     if (pUsername) {
       pUsername.textContent = myUsername
-        ? '@' + myUsername
-        : (currentUser.email ? '@' + currentUser.email.split('@')[0] : '@\u2014');
+        ? "@" + myUsername
+        : (currentUser.email ? "@" + currentUser.email.split("@")[0] : "@\u2014");
       const pRowUsername = document.getElementById("profileRowUsername");
       if (pRowUsername) pRowUsername.textContent = pUsername.textContent;
     }
 
-    const btn = document.getElementById("changeUsernameBtn");
-    if (btn) btn.style.display = used ? "none" : "inline-flex";
-
-    const copySub = document.getElementById("profileCopySub");
-    if (copySub) {
-      copySub.textContent = used
-        ? 'Locked \u2014 others find you by this'
-        : 'You can change this once'
+    const myName = String(d.displayName || "").trim();
+    if (myName) {
+      const pRowName = document.getElementById("profileRowName");
+      if (pRowName) pRowName.textContent = myName;
     }
+
+    paintIdentityRow("username", d);
+    paintIdentityRow("name", d);
 
     const refInput = document.getElementById("referralLinkInput");
     if (refInput && typeof initReferralCard === "function") initReferralCard();
   } catch (e) {
-    console.warn("refreshMyUsernameInfo failed:", e);
+    console.warn("refreshMyIdentityInfo failed:", e);
   }
 }
 
-async function openChangeUsernameModal() {
+/* Kept as the old name so existing call sites keep working. */
+function refreshMyUsernameInfo() {
+  return refreshMyIdentityInfo();
+}
+
+/* ── The edit sheet, shared by both fields ────────────────────────────────
+
+   `identityEditField` tells the one modal which field it is editing. */
+let identityEditField = "username";
+
+function openIdentityEditor(field) {
   if (!currentUser) return;
+  const cfg = NEXA_IDENTITY_FIELDS[field];
+  if (!cfg) return;
+  identityEditField = field;
+
   const modal = document.getElementById("changeUsernameModal");
   if (!modal) return;
+
   const input = document.getElementById("changeUsernameInput");
   const err = document.getElementById("changeUsernameError");
   const saveBtn = document.getElementById("changeUsernameSaveBtn");
+  const title = document.getElementById("cuuTitle");
+  const sub = document.getElementById("cuuSubtitle");
+  const at = document.getElementById("cuuAt");
+  const hint = document.getElementById("cuuHint");
+  const icon = document.getElementById("cuuIcon");
+
   if (err) err.textContent = "";
   if (saveBtn) {
     saveBtn.disabled = false;
-    saveBtn.textContent = "Save Username";
+    saveBtn.textContent = field === "name" ? "Save Name" : "Save Username";
   }
-  let current = "";
-  try {
-    const snap = await db.collection("users").doc(currentUser.uid).get();
-    if (snap.exists) {
-      const d = snap.data();
-      if (d.usernameChangeUsed) {
-        showNotifToast("You've already used your one-time username change", "info");
-        refreshMyUsernameInfo();
-        return;
-      }
-      current = String(d.username || "").trim();
-    }
-  } catch (e) {
-    console.warn("openChangeUsernameModal read failed:", e);
+  if (title) title.textContent = field === "name" ? "Change Display Name" : "Change Username";
+  if (sub) {
+    sub.innerHTML = field === "name"
+      ? "Your display name is what people see in chats and search. You can change it again in 30 days."
+      : "Your @username is how people find you. You can change it again in 30 days.";
+  }
+  if (at) at.style.display = field === "name" ? "none" : "";
+  if (icon) icon.setAttribute("data-lucide", field === "name" ? "user" : "at-sign");
+  if (hint) {
+    hint.textContent = field === "name"
+      ? "2\u201332 characters"
+      : "3\u201320 letters, numbers or underscores";
   }
   if (input) {
-    input.value = current;
-    input.disabled = false;
+    input.maxLength = field === "name" ? NEXA_DISPLAY_NAME_MAX : 20;
+    input.placeholder = field === "name" ? "Your name" : "new_username";
+    input.autocapitalize = field === "name" ? "words" : "none";
   }
-  modal.classList.add("active");
-  setTimeout(() => { if (input) input.focus(); }, 60);
+
+  db.collection("users").doc(currentUser.uid).get().then((snap) => {
+    const d = snap.exists ? snap.data() : {};
+    const until = nexaIdentityLockUntil(nexaIdentityStampFromDoc(d, field));
+    if (until) {
+      // Re-checked here because the row's button may be stale (another device
+      // changed it, or the profile page was painted before the last change).
+      showNotifToast(
+        cfg.label + " is locked for another " + nexaFormatCooldown(until - Date.now()),
+        "info"
+      );
+      refreshMyIdentityInfo();
+      return;
+    }
+    if (input) {
+      input.value = field === "name"
+        ? String(d.displayName || "").trim()
+        : String(d.username || "").trim();
+      input.disabled = false;
+    }
+    modal.classList.add("active");
+    if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
+    setTimeout(() => { if (input) input.focus(); }, 60);
+  }).catch((e) => {
+    console.warn("identity editor read failed:", e);
+    if (input) input.value = "";
+    modal.classList.add("active");
+    if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
+    setTimeout(() => { if (input) input.focus(); }, 60);
+  });
 }
+
+function openChangeUsernameModal() { openIdentityEditor("username"); }
+function openChangeNameModal() { openIdentityEditor("name"); }
 
 function closeChangeUsernameModal() {
   const modal = document.getElementById("changeUsernameModal");
@@ -6123,63 +6242,110 @@ function handleChangeUsernameOverlayClick(e) {
   if (e.target === document.getElementById("changeUsernameModal")) closeChangeUsernameModal();
 }
 
-async function saveUsernameChange() {
+async function saveIdentityChange() {
   if (!currentUser) return;
+  const field = identityEditField === "name" ? "name" : "username";
+  const cfg = NEXA_IDENTITY_FIELDS[field];
+
   const input = document.getElementById("changeUsernameInput");
   const err = document.getElementById("changeUsernameError");
   const saveBtn = document.getElementById("changeUsernameSaveBtn");
-  const newUsername = (input ? input.value : "").trim().toLowerCase();
+  const raw = (input ? input.value : "").trim();
 
   if (err) err.textContent = "";
-  if (!newUsername) {
-    if (err) err.textContent = "Username cannot be empty.";
-    return;
+
+  if (field === "username") {
+    const newUsername = raw.toLowerCase();
+    if (!newUsername) { if (err) err.textContent = "Username cannot be empty."; return; }
+    if (!NEXA_USERNAME_RE.test(newUsername)) {
+      if (err) err.textContent = "Use 3\u201320 letters, numbers or underscores (no spaces).";
+      return;
+    }
+  } else {
+    if (raw.length < 2) { if (err) err.textContent = "Enter at least 2 characters."; return; }
+    if (raw.length > NEXA_DISPLAY_NAME_MAX) {
+      if (err) err.textContent = "Keep it under " + NEXA_DISPLAY_NAME_MAX + " characters.";
+      return;
+    }
   }
-  if (!NEXA_USERNAME_RE.test(newUsername)) {
-    if (err) err.textContent = "Use 3\u201320 letters, numbers or underscores (no spaces).";
-    return;
-  }
-  if (saveBtn) {
-    saveBtn.disabled = true;
-    saveBtn.textContent = "Saving\u2026";
-  }
+
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving\u2026"; }
+
+  const fail = (msg) => {
+    if (err) err.textContent = msg;
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = field === "name" ? "Save Name" : "Save Username";
+    }
+  };
 
   try {
     const me = await db.collection("users").doc(currentUser.uid).get();
-    if (me.exists && me.data().usernameChangeUsed) {
-      if (err) err.textContent = "You've already used your one-time username change.";
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save Username"; }
-      refreshMyUsernameInfo();
+    const d = me.exists ? me.data() : {};
+
+    // Re-check the lock at write time: the sheet could have been open for a
+    // while, or this account changed the same field from another device.
+    const until = nexaIdentityLockUntil(nexaIdentityStampFromDoc(d, field));
+    if (until) {
+      fail(cfg.label + " is locked for another " + nexaFormatCooldown(until - Date.now()) + ".");
+      refreshMyIdentityInfo();
       return;
     }
 
-    // Uniqueness check (exact match; stored usernames are lowercased).
-    const q = await db.collection("users").where("username", "==", newUsername).limit(2).get();
-    const takenByOther = q.docs.some(doc_ => doc_.id !== currentUser.uid);
-    if (takenByOther) {
-      if (err) err.textContent = "That username is already taken. Try another.";
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save Username"; }
-      return;
+    const now = Date.now();
+    const update = {};
+
+    if (field === "username") {
+      const newUsername = raw.toLowerCase();
+      if (newUsername === String(d.username || "").toLowerCase()) {
+        closeChangeUsernameModal();
+        return;
+      }
+      const q = await db.collection("users").where("username", "==", newUsername).limit(2).get();
+      if (q.docs.some((doc_) => doc_.id !== currentUser.uid)) {
+        fail("That username is already taken. Try another.");
+        return;
+      }
+      update.username = newUsername;
+      update.usernameChangedAt = now;
+      _myUsername = newUsername;
+    } else {
+      if (raw === String(d.displayName || "").trim()) {
+        closeChangeUsernameModal();
+        return;
+      }
+      update.displayName = raw;
+      update.displayNameChangedAt = now;
     }
 
-    await db.collection("users").doc(currentUser.uid).update({
-      username: newUsername,
-      usernameChangeUsed: true
-    });
+    await db.collection("users").doc(currentUser.uid).update(update);
 
-    _myUsername = newUsername;
+    if (field === "name") {
+      // Keep the Auth profile and the local chrome in step with the doc.
+      try { await currentUser.updateProfile({ displayName: raw }); } catch (_) {}
+      const myNameEl = document.getElementById("myName");
+      if (myNameEl) myNameEl.textContent = raw;
+      updateSavedAccountProfile(currentUser.uid, raw, null);
+    }
+
     closeChangeUsernameModal();
     renderProfileTab();
     const refInput = document.getElementById("referralLinkInput");
     if (refInput && typeof initReferralCard === "function") initReferralCard();
-    showNotifToast('\u2713 Username changed to @' + newUsername, "success");
+    showNotifToast(
+      field === "name"
+        ? "\u2713 Display name changed to " + raw
+        : "\u2713 Username changed to @" + update.username,
+      "success"
+    );
   } catch (e) {
-    console.error("Username change failed:", e);
-    if (err) err.textContent = "Couldn't save: " + (e.message || "please try again");
-    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save Username"; }
+    console.error("Identity change failed:", e);
+    fail("Couldn't save: " + (e.message || "please try again"));
   }
 }
 
+/* Kept so any older inline handler still resolves. */
+function saveUsernameChange() { return saveIdentityChange(); }
 
 /* The self-note composer was removed from Personal Info: a 24h note pinned to
    your own profile added a text box and a Firestore listener for something

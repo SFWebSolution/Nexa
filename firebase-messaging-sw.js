@@ -258,7 +258,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v26-voice-note';
+const CACHE_NAME = 'nexa-v27-identity-edit';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -276,6 +276,7 @@ const ASSETS_TO_CACHE = [
   '/nexa-season-ui.js',
   '/nexa-ios-install.css',
   '/nexa-ios-install.js',
+  '/nexa-identity-cooldown.js',
   '/apple-touch-icon-180.png',
   '/watch.html',
   '/firebase.js',

@@ -966,12 +966,12 @@
             <div class="nx-rows-title">Account</div>
             <div class="nx-row">
               <span class="nx-row-icon nx-row-icon--blue"><i data-lucide="user" style="width:16px;height:16px;"></i></span>
-              <span class="nx-row-text"><span class="nx-row-label">Display name</span><span class="nx-row-value" id="profileRowName">Loading…</span></span>
-              <span class="nx-row-lock" title="Locked"><i data-lucide="lock" style="width:13px;height:13px;"></i></span>
+              <span class="nx-row-text"><span class="nx-row-label">Display name</span><span class="nx-row-value" id="profileRowName">Loading…</span><span class="nx-row-sub" id="profileNameSub">You can change this every 30 days</span></span>
+              <button class="nx-row-action" id="changeNameBtn" style="display:none;" onclick="openChangeNameModal()">Change</button>
             </div>
             <div class="nx-row">
               <span class="nx-row-icon nx-row-icon--violet"><i data-lucide="at-sign" style="width:16px;height:16px;"></i></span>
-              <span class="nx-row-text"><span class="nx-row-label">Username</span><span class="nx-row-value" id="profileRowUsername">@—</span></span>
+              <span class="nx-row-text"><span class="nx-row-label">Username</span><span class="nx-row-value" id="profileRowUsername">@—</span><span class="nx-row-sub" id="profileCopySub">You can change this every 30 days</span></span>
               <button class="nx-row-action" id="changeUsernameBtn" style="display:none;" onclick="openChangeUsernameModal()">Change</button>
             </div>
             <div class="nx-row">
@@ -995,7 +995,7 @@
             </button>
             <button class="nx-row nx-row--tap" onclick="copyMyHandle()">
               <span class="nx-row-icon nx-row-icon--violet"><i data-lucide="copy" style="width:16px;height:16px;"></i></span>
-              <span class="nx-row-text"><span class="nx-row-label">Copy username</span><span class="nx-row-value" id="profileCopySub">Others can find you by this</span></span>
+              <span class="nx-row-text"><span class="nx-row-label">Copy username</span><span class="nx-row-value">Others can find you by this</span></span>
               <i data-lucide="chevron-right" class="nx-row-chev"></i>
             </button>
           </div>
@@ -2232,16 +2232,17 @@
 <div class="notif-settings-overlay" id="changeUsernameModal" onclick="handleChangeUsernameOverlayClick(event)">
   <div class="notif-settings-modal">
     <div class="notif-hdr">
-      <div class="notif-title"><i data-lucide="at-sign" style="width:15px;height:15px;margin-right:6px;color:var(--primary);"></i> Change Username</div>
+      <div class="notif-title"><i data-lucide="at-sign" id="cuuIcon" style="width:15px;height:15px;margin-right:6px;color:var(--primary);"></i> <span id="cuuTitle">Change Username</span></div>
       <button class="notif-close" onclick="closeChangeUsernameModal()"><i data-lucide="x" style="width:14px;height:14px;"></i></button>
     </div>
-    <div class="cuu-subtitle">You can change your @username <strong>once</strong>. Others find you by <strong>searching this handle</strong> — choose carefully, it locks forever.</div>
+    <div class="cuu-subtitle" id="cuuSubtitle">Your @username is how people find you. You can change it again in 30 days.</div>
     <div class="cuu-field-wrap">
-      <span class="cuu-at">@</span>
-      <input type="text" id="changeUsernameInput" class="cuu-input" placeholder="new_username" maxlength="20" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();saveUsernameChange();}">
+      <span class="cuu-at" id="cuuAt">@</span>
+      <input type="text" id="changeUsernameInput" class="cuu-input" placeholder="new_username" maxlength="20" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();saveIdentityChange();}">
     </div>
+    <div class="cuu-hint" id="cuuHint">3–20 letters, numbers or underscores</div>
     <div class="cuu-error" id="changeUsernameError"></div>
-    <button class="note-save-btn cuu-save" id="changeUsernameSaveBtn" onclick="saveUsernameChange()">Save Username</button>
+    <button class="note-save-btn cuu-save" id="changeUsernameSaveBtn" onclick="saveIdentityChange()">Save Username</button>
   </div>
 </div>
 
@@ -2415,6 +2416,7 @@
   <script>if (typeof Peer === 'undefined') { document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>'); }</script>
   <script src="https://unpkg.com/lucide@0.469.0"></script>
   <script>if (typeof lucide === "undefined") { document.write('<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"><\/script>'); }</script>
+<script defer src="nexa-identity-cooldown.js?v=1"></script>
 <script defer src="app-main.js?v=1"></script>
 <div class="modal-overlay" id="profilePicModal" onclick="closeProfilePicModal(event)">
   <button class="profile-pic-back" onclick="profilePicGoBack()" title="Back"><i data-lucide="arrow-left" style="width:18px;height:18px;"></i></button>
