@@ -2984,6 +2984,37 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   your own comment, never on the rollback path. Liking a video already
   notified its author; comment likes were the silent odd one out.
 
+## Notification History is a feed of what happened TO you (do NOT regress)
+- **`nexaNotifyEvent(title, body, target, extraData, targetUid)` only files a
+  history row when the event is actually yours.** Every caller of it is a
+  SENDER firing a push at someone else (`targetUid` = the recipient), and it
+  used to record unconditionally - so liking a video wrote "Me liked your
+  video" into the LIKER's own Notification History, the app reporting your own
+  action back to you as a notification. Same for comment, reply, @mention,
+  follow and connect. The guard is `aimedElsewhere`:
+  `!!(targetUid && me && targetUid !== me)` → push only, file nothing.
+  A missing target or `targetUid === me` is a local event and IS filed.
+  Do NOT "fix" this by removing the guard; do NOT re-add unconditional filing.
+- **The RECIPIENT's row comes from a different path and was never affected.**
+  `messaging.onMessage` (app open) and `flushPendingPushHistory()` (the SW parks
+  each push in IndexedDB and the page drains it on boot) both call
+  `recordNotificationHistory()` DIRECTLY. They do not go through
+  `nexaNotifyEvent`, which is why tightening that function is safe and why the
+  recipient still gets likes/comments/tags in history. Keep those two call
+  sites direct.
+- **Icon order matters: `isVideoCommentLike` must be matched BEFORE
+  `isVideoComment`.** A comment like sets BOTH flags, so the comment branch won
+  and "liked your comment" showed a 💬 bubble instead of ❤️. Same class of bug
+  as the flag-first rule for `isMention`/`isGroup` in the same function.
+- **The deep-link target is `videoId`, not `id`.** `notifTargetForData` reads
+  `data.videoId || data.vid`, so every video-family push MUST carry `videoId`
+  (they all do via the `{videoId: id}` flag object). A push with only
+  `{type:'video', id}` still reaches the row, but the tap target falls back to
+  `moments` — check `videoId` first when a history tap opens the wrong place.
+- Tests for all of the above live in section 7 of
+  `tests/notification-coverage.test.js` (sender files nothing / push still
+  goes out / recipient files / icon / deep-link / chip).
+
 ## Notification coverage audit (`tests/notification-coverage.test.js`)
 - Run `node tests/notification-coverage.test.js`. It evaluates the REAL
   `sendPushNotification` / `nexaNotifyEvent` / `recordNotificationHistory` from

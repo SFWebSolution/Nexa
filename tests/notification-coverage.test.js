@@ -315,8 +315,24 @@ console.log('\n7. Notification history');
     { type: 'video', id: 'v9' }, { isVideo: true, isMention: true }, 'peer');
   await flush();
   ok('mention reaches push', h.__sent.length === 1);
-  const stored = JSON.parse(h.localStorage.getItem('nexa_notif_history_me') || '{}');
-  ok('mention is also recorded in history',
+  /* The mention above is aimed at 'peer', so THIS device (the sender) must
+     file nothing - see the "files NOTHING in my own history" cases below. The
+     recipient gets its row through messaging.onMessage / the SW flush, which
+     call recordNotificationHistory directly. Exercise that same path here. */
+  const senderStore = JSON.parse(h.localStorage.getItem('nexa_notif_history_me') || '{}');
+  ok('sender does not file the mention into its own history',
+    !(senderStore.items || []).length,
+    'items=' + ((senderStore.items || []).length));
+
+  const r = makeHarness();
+  r.recordNotificationHistory({
+    icon: '\ud83d\udcac', title: 'Ada', body: 'mentioned you in a comment',
+    at: Date.now(), target: { type: 'video', id: 'v9' },
+    key: 'n_mention_1'
+  });
+  await flush();
+  const stored = JSON.parse(r.localStorage.getItem('nexa_notif_history_me') || '{}');
+  ok('recipient files the mention in history',
     Array.isArray(stored.items) && stored.items.length === 1,
     'items=' + ((stored.items || []).length));
   ok('history row carries the video deep-link target',
@@ -332,6 +348,63 @@ console.log('\n7. Notification history');
   ok('no target -> no history row', !(stored2.items || []).length,
     'items=' + ((stored2.items || []).length));
   ok('no target -> push still goes out', h2.__sent.length === 1);
+
+  /* History is a feed of what happened TO me. These call sites run on the
+     SENDER's device to push to someone else, so filing there put
+     "Me liked your video" in MY OWN history. */
+  const h3 = makeHarness();
+  h3.nexaNotifyEvent('Me', 'liked your video',
+    { type: 'video', id: 'v1' }, { isVideo: true, chatUid: 'me' }, 'other1');
+  await flush();
+  const s3 = JSON.parse(h3.localStorage.getItem('nexa_notif_history_me') || '{}');
+  ok('liking someone else\'s video files NOTHING in my own history',
+    !(s3.items || []).length, 'items=' + ((s3.items || []).length));
+  ok('...but the push to them still goes out', h3.__sent.length === 1,
+    'sent=' + h3.__sent.length);
+  ok('...and it is addressed to them, not me',
+    h3.__sent[0] && h3.__sent[0].body && h3.__sent[0].body.targetUid === 'other1',
+    JSON.stringify(h3.__sent[0] && h3.__sent[0].body && h3.__sent[0].body.targetUid));
+
+  const h4 = makeHarness();
+  h4.nexaNotifyEvent('Me', 'commented on your video',
+    { type: 'video', id: 'v1' }, { isVideo: true, chatUid: 'me' }, 'other1');
+  await flush();
+  const s4 = JSON.parse(h4.localStorage.getItem('nexa_notif_history_me') || '{}');
+  ok('commenting on someone else\'s video files NOTHING in my own history',
+    !(s4.items || []).length, 'items=' + ((s4.items || []).length));
+
+  // A local event (no recipient, or the recipient IS me) must still be filed.
+  const h5 = makeHarness();
+  h5.nexaNotifyEvent('Me', 'liked your video',
+    { type: 'video', id: 'v1' }, { isVideo: true }, 'me');
+  await flush();
+  const s5 = JSON.parse(h5.localStorage.getItem('nexa_notif_history_me') || '{}');
+  ok('an event addressed to me is still filed', (s5.items || []).length === 1,
+    'items=' + ((s5.items || []).length));
+
+  /* Icons: a comment LIKE carries isVideoComment too, so it must be matched
+     before the comment branch or "liked your comment" shows a 💬 bubble. */
+  const ic = makeHarness();
+  ok('comment like shows a heart', ic.notifIconForData('x', { isVideoCommentLike: true, isVideoComment: true }) === '\u2764\ufe0f',
+    ic.notifIconForData('x', { isVideoCommentLike: true, isVideoComment: true }));
+  ok('comment shows a bubble', ic.notifIconForData('x', { isVideoComment: true }) === '\ud83d\udcac');
+  ok('video like shows a heart', ic.notifIconForData('x', { isVideoLike: true }) === '\u2764\ufe0f');
+
+  /* The recipient's row for a comment like must still deep-link to the video. */
+  const r2 = makeHarness();
+  r2.recordNotificationHistory({
+    icon: '\u2764\ufe0f', title: 'Ada', body: 'liked your comment',
+    at: Date.now(), target: { type: 'video', id: 'v7' }, key: 'n_clike_1'
+  });
+  await flush();
+  const s6 = JSON.parse(r2.localStorage.getItem('nexa_notif_history_me') || '{}');
+  ok('comment-like row lands on the video',
+    s6.items && s6.items[0] && s6.items[0].target && s6.items[0].target.type === 'video' &&
+    s6.items[0].target.id === 'v7',
+    JSON.stringify(s6.items && s6.items[0] && s6.items[0].target));
+  ok('comment-like row is filed under the video chip',
+    s6.items && s6.items[0] && s6.items[0].kind === 'video',
+    s6.items && s6.items[0] && s6.items[0].kind);
 }
 
 /* ── 8. Message notification dedupe / collapse ──────────────────────────── */

@@ -1778,7 +1778,7 @@
       const people = resolvedMentions(caption);
       people.forEach(p => {
         if (!p.uid || p.uid === myUid()) return;
-        const what = myName() + ' tagged you in a video';
+        const what = 'tagged you in a video';
         if (typeof window.nexaNotifyEvent === 'function') {
           window.nexaNotifyEvent(myName(), what, { type: 'video', id: String(id) },
             { isVideo: true, isMention: true, chatUid: myUid(), videoId: id }, p.uid);

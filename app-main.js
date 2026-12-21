@@ -1282,6 +1282,10 @@ function notifIconForData(title, data) {
   if (data.isConnect) return '🤝';
   if (data.isMention || data.mentionAll) return '🔔';
   if (data.isStory) return '📸';
+  /* Before the isVideoComment branch: a comment LIKE carries both flags, and
+     matching the comment flag first labelled "liked your comment" with a 💬
+     bubble instead of a heart. */
+  if (data.isVideoCommentLike) return '❤️';
   if (data.isVideoComment) return '💬';
   if (data.isVideoLike) return '❤️';
   if (data.isVideoShare) return '🔗';
@@ -1404,8 +1408,17 @@ async function flushPendingPushHistory() {
    push half was wired. */
 function nexaNotifyEvent(title, body, target, extraData, targetUid) {
   const data = Object.assign({}, extraData || {});
+  const me = currentUser ? currentUser.uid : null;
+  /* Notification History is a feed of what happened TO me, so only file the row
+     when the event is actually mine. These call sites all fire on the SENDER's
+     device to push to someone else (targetUid = the recipient), and filing
+     unconditionally meant liking a video wrote "Me liked your video" into MY
+     own history - the app reporting my own action back to me as a notification.
+     An explicit targetUid naming someone else is a push aimed elsewhere: send
+     it and file nothing. A missing/self target is a local event, so record it. */
+  const aimedElsewhere = !!(targetUid && me && targetUid !== me);
   try {
-    if (target && target.type) {
+    if (target && target.type && !aimedElsewhere) {
       recordNotificationHistory({
         icon: notifIconForData(title, data),
         title: title,
