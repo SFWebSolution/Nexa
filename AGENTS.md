@@ -172,25 +172,24 @@
   counts and is what broke presence at scale / hit the Spark-plan quota.
 - **"Online" = the user's app is actively heartbeating RIGHT NOW** (the
   "in the app alone" rule). `isUserOnline(pdata)` returns true ONLY if
-  `lastSeen` (or `last_seen`) is fresher than `PRESENCE_TIMEOUT_MS` (90s),
-  i.e. the heartbeat wrote within the last ~90s. It does NOT trust a bare
+  `lastSeen` (or `last_seen`) is fresher than `PRESENCE_TIMEOUT_MS` (150s),
+  i.e. the heartbeat wrote within the last ~150s. It does NOT trust a bare
   `online === true` / `status === "online"` flag — that flag lingers true
   forever when a mobile tab is swiped away without firing `beforeunload`.
   An explicit `online === false` / `status === "offline"` wins immediately
   (returns false) so a clean logout/`pagehide` shows offline at once; in every
   other case it's pure heartbeat freshness. This is what makes online status
   reflect ONLY people who currently have the app open.
-- **Heartbeat (`heartbeat()`):** runs every 30s via `setInterval` and is NOT
+- **Heartbeat (`heartbeat()`):** runs every 60s via `setInterval` and is NOT
   gated on `document.visibilityState === "visible"` — a backgrounded-but-open
   tab is still "in the app", so it keeps heartbeating and stays online. It
   refreshes `lastSeen`/`last_seen` + re-asserts `online:true` while PRESERVING
   the current `userStatus` (so the inactivity timer's "away" status isn't
   clobbered). A truly closed/killed app stops heartbeating → `lastSeen` goes
-  stale → within ~90s the user shows "last seen Xm ago", even when
-  `beforeunload`/`pagehide` failed to fire (mobile often doesn't). The 30s
-  interval (was 10s) cuts presence writes ~3x and reduces presence-listener
-  re-fires ~3x; the 90s window gives a 3x margin so a single missed tick
-  doesn't flicker a user offline.
+  stale → within ~150s the user shows "last seen Xm ago", even when
+  `beforeunload`/`pagehide` failed to fire (mobile often doesn't). The 60s
+  interval (was 30s) halves presence writes; the 150s window keeps a 2.5x
+  margin so a single missed tick doesn't flicker a user offline.
 - `updateOnline(on)` is now only for state transitions (init online, explicit
   offline on `beforeunload`/`pagehide`, back-to-online on interaction). Going
   online preserves "away" if idle; going offline sets `status:"offline"`.
@@ -223,6 +222,26 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `.where("createdAt", ">=", Date.now() - 24h)` so Firestore returns only the
   last 24h of stories instead of the whole `status` collection on every change.
   Single-field range, no composite index. Do NOT revert to unscoped.
+- **Presence listener auto-detaches while the tab is hidden.** `presence` is the
+  one remaining UNBOUNDED listener, and every user's heartbeat re-fires it for
+  every other user (N writers × N listeners — the worst-scaling cost in the
+  app). `attachSharedPresence()` / `detachSharedPresence()` are driven by
+  `visibilitychange`: hidden → detach, visible → attach + `updateOnline(true)`.
+  Nothing is lost: `isUserOnline()` is a pure freshness check over
+  `userPresenceCache` and the 10s ticker keeps re-evaluating it locally, so a
+  peer who went quiet still flips to offline with no listener attached. The
+  re-attach performs one fresh read, which is what refreshes a cache that went
+  stale while hidden. A backgrounded tab therefore costs ZERO presence reads
+  instead of a full-collection re-read every heartbeat.
+- **`users/{uid}` token writes are backend-only and idempotent.** `initFCM()`
+  posts the token to `/api/save-token` and does NOT also write
+  `fcmToken`/`fcmTokens` onto the user doc. The backend owns those fields
+  (plus `fcmTokenInfo` diagnostics) and skips the write entirely when the token
+  is already registered, returning `{success:true, alreadyRegistered:true}`.
+  Both halves matter because `users` is unbounded: a write there is re-read by
+  every open client, so an unconditional per-launch write cost one read per
+  user per launch. Devices still re-POST on every launch (a token can be
+  rotated server-side), so the no-op guard is on the WRITE, not the request.
 - **Unread counts scoped to unread-only**: `loadUnreadCounts()` listens to
   `.where("to","==",me).where("read","==",false)` and rebuilds per-sender
   counts from the (small) unread snapshot each event. Previously it listened to
@@ -240,7 +259,7 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   session (idle→typing transition); the 1200ms timeout writes `typing:false`
   and clears the guard. The guard is reset on chat switch.
 - **Heartbeat**: 30s (was 10s) → ~3x fewer presence writes, and the presence
-  listener re-fires ~3x less. `PRESENCE_TIMEOUT_MS = 90000` (was 35000) gives
+  listener re-fires ~3x less. `PRESENCE_TIMEOUT_MS = 150000` (was 90000) gives
   a 3x safety margin so a single missed heartbeat doesn't flicker offline.
 - **"Active Now" bar — REMOVED entirely (do NOT re-add).** The Facebook-style
   horizontal avatar strip is gone: `renderActiveNowBar()` +

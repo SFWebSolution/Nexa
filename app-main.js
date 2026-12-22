@@ -1874,11 +1874,14 @@ async function initFCM(uid) {
       const messaging = firebase.messaging();
       const token = await messaging.getToken({ vapidKey, serviceWorkerRegistration: registration });
       if (token) {
-        db.collection("users").doc(uid).set({
-          fcmToken: token,
-          fcmTokens: firebase.firestore.FieldValue.arrayUnion(token)
-        }, { merge: true }).catch(err => console.warn("Client FCM token save error:", err));
-
+        /* Token registration goes through the backend ONLY.
+         *
+         * This used to also write fcmToken/fcmTokens straight onto
+         * users/{uid}. The backend's /api/save-token writes the same two
+         * fields plus the per-token diagnostics metadata, so the direct write
+         * was redundant - and expensive: `users` is an unbounded listener, so
+         * every such write is re-read by every open client. One launch per
+         * user per day was costing one read per user per launch. */
         const tokenAuth = await nexaAuthHeader();
         await fetch(`${BACKEND_URL}/api/save-token`, {
           method: 'POST',
@@ -2226,14 +2229,14 @@ function confirmDeleteChat() {
   showNotifToast("Chat removed from user list", "info");
 }
 
-const PRESENCE_TIMEOUT_MS = 90000;
+const PRESENCE_TIMEOUT_MS = 150000;
 
 // Online = the user's app is actively heartbeating RIGHT NOW. The heartbeat
-// writes lastSeen every ~30s while the app/tab is alive, so a user is online
-// iff lastSeen is fresher than PRESENCE_TIMEOUT_MS. The 90s window gives a
-// comfortable margin around the 30s heartbeat (3x) so a single missed tick
+// writes lastSeen every ~60s while the app/tab is alive, so a user is online
+// iff lastSeen is fresher than PRESENCE_TIMEOUT_MS. The 150s window gives a
+// comfortable margin around the 60s heartbeat (2.5x) so a single missed tick
 // doesn't flicker a user offline, while a truly closed app goes offline
-// within ~90s even if beforeunload didn't fire (mobile beforeunload/pagehide
+// within ~150s even if beforeunload didn't fire (mobile beforeunload/pagehide
 // is unreliable, so a stale lastSeen is the real signal). An explicit offline
 // flag wins immediately.
 // Do NOT short-circuit on `online === true` alone — that flag stays true
@@ -2323,8 +2326,24 @@ let _usersListenerRetry = 0;
 // full-collection presence listener — each duplicates reads and races with
 // this cache.
 let sharedPresenceUnsub = null;
-function startSharedPresenceListener() {
-  if (sharedPresenceUnsub || !db) return;
+
+/* The presence listener auto-detaches while the tab is hidden.
+ *
+ * Presence is the single biggest read source in the app: it is a
+ * full-collection listener, and every heartbeat from every user re-fires it
+ * for every other user (N writers x N listeners). None of what it produces -
+ * online dots, "last seen", the Live invite list - is visible while the tab
+ * is in the background, so paying for those re-reads there is pure waste.
+ *
+ * Detaching is free and loses nothing: isUserOnline() is a pure freshness
+ * check against userPresenceCache, and the 60s ticker keeps re-evaluating it
+ * locally, so a peer who went quiet still flips to offline with no listener
+ * attached. The one thing the ticker cannot do is learn about a heartbeat
+ * that arrived while we were hidden - so on re-attach we re-read once
+ * instead of trusting a cache that may be minutes stale. */
+function attachSharedPresence() {
+  if (sharedPresenceUnsub || !db || !currentUser) return;
+  if (document.visibilityState !== "visible") return;
   sharedPresenceUnsub = db.collection("presence").onSnapshot(snap => {
     snap.docChanges().forEach(change => {
       const uid = change.doc.id;
@@ -2338,6 +2357,18 @@ function startSharedPresenceListener() {
     if (selectedUser) updateChatHeaderPresence(userPresenceCache[selectedUser.uid]);
     scheduleRender();
   }, err => { console.error("Shared presence listener error:", err); nexaNoteQuotaError(err); });
+}
+
+function detachSharedPresence() {
+  if (!sharedPresenceUnsub) return;
+  try { sharedPresenceUnsub(); } catch (e) {}
+  sharedPresenceUnsub = null;
+}
+
+/* Preserve the historical entry point: callers expect presence to be live
+   after this returns, and it is - as long as the tab is visible. */
+function startSharedPresenceListener() {
+  attachSharedPresence();
 }
 
 // Render coalescer: collapses a burst of renderUsers() calls (e.g. when many
@@ -6929,17 +6960,18 @@ function resumeAllAudio() {
 }
 
 function setupHeartbeat() {
-  // Heartbeat every 30 seconds while the app/tab is ALIVE (not gated on
+  // Heartbeat every 60 seconds while the app/tab is ALIVE (not gated on
   // visibilityState). A backgrounded-but-open tab is still "in the app", so it
   // keeps heartbeating and stays online. Online status is decided purely by
   // lastSeen freshness in isUserOnline(), so a truly closed/killed app stops
   // heartbeating and goes offline within the stale window even if beforeunload
   // didn't fire (mobile reliably fails to fire beforeunload on swipe-away).
-  // 30s (not 10s) keeps lastSeen well within the online threshold while
-  // cutting presence writes ~3x and reducing presence-listener re-fires.
+  // 60s halves presence writes versus 30s while staying far inside the 150s
+  // threshold. Each write re-fires the presence listener for every other open
+  // client, so this rate is multiplied by the user count - keep it slow.
   setInterval(() => {
     heartbeat();
-  }, 30000);
+  }, 60000);
 
   // Periodic ticker every 10 seconds to re-evaluate active presence timeouts
   // (a user whose heartbeat went stale should flip to offline here, not wait
@@ -6972,6 +7004,19 @@ function setupHeartbeat() {
         markRead(selectedUser.uid);
       }
     }
+  });
+
+  /* Presence has its own visibility lifecycle, kept separate from the
+     online/unread handling above. It is the only UNBOUNDED listener, and it
+     re-fires for every heartbeat from every user, so a backgrounded tab was
+     paying a full-collection re-read per heartbeat to update dots and "last
+     seen" text nobody can see. Detaching loses nothing: isUserOnline() is a
+     pure freshness check over userPresenceCache, and the ticker above keeps
+     re-evaluating it locally. Re-attaching does one fresh read, which is what
+     refreshes a cache that went stale while hidden. */
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") attachSharedPresence();
+    else detachSharedPresence();
   });
 
   // Only a TRUE close goes offline. These fire on tab close / app kill when the
