@@ -6516,7 +6516,7 @@ async function changeDisappearingSetting(value) {
   }
 }
 
-function selectChat(user, el) {
+function selectChat(user, el, opts) {
   if (!user) return;
   // Locked chats ask for the PIN first. selectChat is synchronous everywhere
   // else, so we re-enter it after the unlock resolves rather than making every
@@ -6565,8 +6565,19 @@ function selectChat(user, el) {
   document.getElementById("chatPic").src = user.photo || "https://i.imgur.com/HeIi0wU.png";
   document.querySelectorAll(".user-item").forEach(e => e.classList.remove("active"));
   if (el) el.classList.add("active");
-  if (!isSelfChat()) markRead(user.uid);
-  delete unreadMessages[user.uid];
+  /* An auto-opened chat (app start restored the last conversation) is NOT an
+     acknowledgement. Marking it read here is what made unread counts vanish
+     without the user ever opening the conversation: the app chose it, not
+     them. It stays unread until they interact - see acknowledgeOpenChat(). */
+  const autoOpened = !!(opts && opts.autoOpened);
+  if (autoOpened && !isSelfChat()) {
+    autoOpenedChatUid = user.uid;
+    autoOpenedChatAt = Date.now();
+  } else {
+    autoOpenedChatUid = null;
+    if (!isSelfChat()) markRead(user.uid);
+    delete unreadMessages[user.uid];
+  }
   updateTotalUnreadBadge();
   scheduleRender(); // Move selected user to the top on the next frame (coalesced)
   loadMessages();
@@ -6601,6 +6612,60 @@ function selectChat(user, el) {
     if (bNav) bNav.classList.add("hidden");
   }
   syncDesktopIdle();
+}
+
+/* Is the open conversation genuinely in front of the user?
+ *
+ * visibilityState alone is not enough: on desktop Nexa can be the visible tab
+ * in a window the user is not using, and messages then marked themselves read
+ * while nobody was watching. hasFocus() closes that gap, but it is unreliable
+ * in some Android WebViews (it can report false while the user IS looking), so
+ * it is only ever used to WITHHOLD marking - never as the sole path to mark.
+ * Interaction inside the chat (acknowledgeOpenChat) is the guaranteed escape
+ * hatch, so an unread count can always be cleared.
+ *
+ * An auto-opened chat (the last-chat reopen on app start) is also not "read":
+ * the app chose that conversation, the user did not. */
+let autoOpenedChatUid = null;
+let autoOpenedChatAt = 0;
+
+function isChatActivelyWatched() {
+  if (document.visibilityState !== "visible") return false;
+  try {
+    if (typeof document.hasFocus === "function" && !document.hasFocus()) return false;
+  } catch (e) {}
+  return true;
+}
+
+/* Messages that predate the auto-open are a BACKLOG the user never asked to
+   see - those stay unread until they interact. Anything that arrives AFTER
+   the conversation was put on screen is genuinely being watched, so it is
+   read normally. Without this split either the backlog vanished (the reported
+   bug) or a chat open in front of you kept showing unread. */
+function autoOpenBacklogCutoff() {
+  if (!autoOpenedChatUid || !selectedUser || selectedUser.uid !== autoOpenedChatUid) return 0;
+  return autoOpenedChatAt || 0;
+}
+
+function msgTs(v) {
+  if (typeof v === "number") return v;
+  if (v && typeof v.toMillis === "function") return v.toMillis();
+  if (v && typeof v.seconds === "number") return v.seconds * 1000;
+  return 0;
+}
+
+/* The user interacted with the open conversation, so an auto-opened chat can
+   finally be marked read. Idempotent: safe to call on every interaction. */
+function acknowledgeOpenChat() {
+  if (!autoOpenedChatUid) return;
+  const uid = autoOpenedChatUid;
+  autoOpenedChatUid = null;
+  autoOpenedChatAt = 0;
+  if (!selectedUser || selectedUser.uid !== uid || isSelfChat()) return;
+  markRead(uid);
+  delete unreadMessages[uid];
+  updateTotalUnreadBadge();
+  scheduleRender();
 }
 
 function markRead(fromUid) {
@@ -7019,6 +7084,19 @@ function setupHeartbeat() {
     else detachSharedPresence();
   });
 
+  /* Any real interaction with the open conversation acknowledges it. This is
+     what makes the hasFocus() guard safe to be strict: even if a WebView
+     reports focus unreliably, tapping or typing in the chat always clears the
+     unread state, so a count can never get permanently stuck. Capture phase,
+     because the messages pane stops propagation for taps on bubbles. */
+  const ackTargets = [document.getElementById("messages"), document.getElementById("text")];
+  ackTargets.forEach((el) => {
+    if (!el) return;
+    ["pointerdown", "keydown", "touchstart"].forEach((ev) =>
+      el.addEventListener(ev, acknowledgeOpenChat, { passive: true, capture: true })
+    );
+  });
+
   // Only a TRUE close goes offline. These fire on tab close / app kill when the
   // browser cooperates; if they don't (mobile), the stale-heartbeat timeout in
   // isUserOnline() handles it.
@@ -7301,7 +7379,7 @@ function maybeReopenLastChat() {
       user = (allUsersData || []).find(u => u.uid === uid);
     }
     if (!user) return; // contact no longer in the list — stay on the chat list
-    selectChat(user, null);
+    selectChat(user, null, { autoOpened: true });
   } catch (e) {}
 }
 
@@ -7458,8 +7536,11 @@ function loadMessages() {
          never had anything to show. Deferring leaves the count standing
          until they come back; the next snapshot (or the visibility
          handler) sweeps it once the chat is really in front of them. */
-      const watching = document.visibilityState === "visible";
-      const unread = watching ? snap.docs.filter(d => !(d.data().read)) : [];
+      const watching = isChatActivelyWatched();
+      const backlog = autoOpenBacklogCutoff();
+      const unread = watching
+        ? snap.docs.filter(d => !(d.data().read) && msgTs(d.data().createdAt) > backlog)
+        : [];
       if (unread.length) {
         const batch = db.batch();
         const now = Date.now();

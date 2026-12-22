@@ -364,10 +364,12 @@ const push = (data, title) =>
     /\.s-tab-unread-badge\s*\{/.test(read('dashboard.css')));
 
   /* The listener stays subscribed while the tab is hidden. Marking read there
-     read messages the user never saw, which is why no count was left to show. */
-  ok('messages are only auto-marked read while the tab is visible',
-    /const watching = document\.visibilityState === "visible";/.test(app) &&
-    /const unread = watching \? snap\.docs\.filter/.test(app));
+     read messages the user never saw, which is why no count was left to show.
+     The guard has since been strengthened from "tab visible" to "tab visible
+     AND focused AND not merely auto-opened" - see tests/unread-acknowledge. */
+  ok('messages are only auto-marked read while the user is actually looking',
+    /const watching = isChatActivelyWatched\(\);/.test(app) &&
+    /const unread = watching/.test(app));
   ok('returning to the tab sweeps the unread it withheld',
     /visibilitychange[\s\S]{0,600}markRead\(selectedUser\.uid\)/.test(app));
 

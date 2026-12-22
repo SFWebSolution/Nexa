@@ -143,6 +143,31 @@
   Video call / Disconnect (`openConnectCardMenu`). Tests:
   `tests/moments-merge.test.js`.
 
+## Unread state: only a human reading clears it (do NOT regress)
+- **"Watching" = visible AND focused AND not merely auto-opened.** `isChatActivelyWatched()`
+  (app-main.js, above `markRead`) is the single gate for auto-marking messages read. It used
+  to be a bare `document.visibilityState === "visible"` check, which marked messages read on a
+  desktop whose window was open but in the background. `document.hasFocus()` is only ever used
+  to WITHHOLD marking, never as the sole path to mark — it can report false in some Android
+  WebViews, and a strict focus gate alone would leave counts permanently stuck.
+- **The last-chat auto-reopen must NOT mark read.** `maybeReopenLastChat()` calls
+  `selectChat(user, null, { autoOpened: true })`; `selectChat` then records
+  `autoOpenedChatUid`/`autoOpenedChatAt` instead of calling `markRead()`. Before this, every app
+  open silently marked the restored conversation read — the "it reads by itself" bug.
+- **Only the BACKLOG is withheld, not live traffic.** `autoOpenBacklogCutoff()` returns
+  `autoOpenedChatAt` and the messages listener marks read only messages with
+  `msgTs(createdAt) > backlog`. Messages that predate the auto-open stay unread; anything
+  arriving after the chat is on screen is read normally. Do NOT simplify this to "auto-opened
+  chats never mark read" — a chat sitting in front of the user would then show unread forever.
+- **`acknowledgeOpenChat()` is the guaranteed escape hatch**, wired in `setupHeartbeat()` to
+  `pointerdown`/`keydown`/`touchstart` on `#messages` AND `#text` with `capture: true` (the
+  messages pane stops propagation on bubble taps). It is idempotent and clears
+  `autoOpenedChatUid`/`autoOpenedChatAt`, so the next snapshot marks normally.
+- Deliberately NOT wired to `visibilitychange`: that fires as the app opens and would clear the
+  backlog the instant the auto-open happens, defeating the whole fix. Only real interaction counts.
+- `msgTs()` normalizes number | Firestore Timestamp | `{seconds}`; unknown returns 0, which is
+  treated as backlog (safer: leaves it unread rather than silently marking it read).
+
 ## Chat list ordering (`renderUsers`)
 - The user list is sorted primarily by **last-chat time** (`latestMsgTime[uid]`, descending) — "those you chatted last" on top. Favorites / online / name are only tiebreakers among contacts with the same (or no) last-chat time. Don't put favorites or a "has message" tier ABOVE recency — that buries recently-chatted contacts under old favorites.
 - `latestMsgTime` is persisted to `localStorage` (`nexa_latest_msg_time`) and restored on app open for instant ordering, then refreshed from Firestore (`loadInitialChatTimestamps`).
