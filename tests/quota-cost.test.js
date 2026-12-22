@@ -114,7 +114,8 @@ ok('presence attach/detach does not run inside the unread-sweep handler',
     /* Kept separate deliberately: folding it into the online/unread handler
        made that handler long enough that its intent got lost. */
     const i = APP.indexOf('attachSharedPresence()');
-    const sweep = APP.indexOf('markRead(selectedUser.uid)');
+    // The sweep passes the auto-open backlog cutoff; match either signature.
+    const sweep = APP.search(/markRead\(selectedUser\.uid[,)]/);
     return i > 0 && sweep > 0 && Math.abs(i - sweep) > 400;
   })());
 

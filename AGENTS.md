@@ -4932,3 +4932,43 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   hours", which is internal TTL language (the real expiry is `expireAt`, see
   the stories notes) and reads like spec text on a marketing surface. Keep the
   user-facing copy plain; the 24h mechanics are unchanged.
+
+## Unread counts: a chat you never opened must stay unread (do NOT regress)
+
+The rule is simple and absolute: **if the user has not opened the conversation,
+it stays unread**, no matter what the app is doing in the background. Two
+independent leaks broke that and are now closed.
+
+- **`markRead(fromUid, since)` takes a backlog cutoff.** Messages created at or
+  before `since` are left UNREAD. Any caller that is not the user's own
+  deliberate open must pass a cutoff, or it clears a conversation nobody
+  looked at. The `visibilitychange` sweep was calling the bare
+  `markRead(selectedUser.uid)`, so merely returning to the tab marked the whole
+  auto-opened conversation read. It now passes
+  `autoOpenBacklogCutoff()`. The listener path already filtered by the cutoff;
+  this closes the second door into the same room.
+- **`isChatVisibleOnScreen()` is separate from `isChatActivelyWatched()`.**
+  On a phone the conversation panel slides off-screen (`translateX(100%)`) when
+  the user goes back to the list or opens Home/Stories, but `closeMobileChat()`
+  only removes a class - `selectedUser` stays set and the messages listener
+  stays subscribed. The tab is still visible and focused, so the conversation
+  counted as "watched" while sitting behind another screen. The phone check is
+  `html.nexa-native`-independent and lives in `isChatVisibleOnScreen()`
+  (`innerWidth <= 768` requires `.chat-open-mobile`); desktop always returns
+  true because the panel is always visible beside the tab panes.
+- **The two predicates are deliberately different.** `isChatActivelyWatched()`
+  = visible + focused + on-screen, used by the messages listener to decide
+  whether a message may be marked read. `isChatVisibleOnScreen()` = on-screen
+  only, used by the `visibilitychange` sweep, because `hasFocus()` can lag a
+  frame behind becoming visible and would leave messages stuck unread forever.
+  Do not collapse them into one function.
+- **Interaction is still the guaranteed escape hatch.** `acknowledgeOpenChat()`
+  (pointerdown / keydown / touchstart on `#messages` / `#text`) clears the
+  auto-open backlog immediately, so a count can never get permanently stuck
+  even if a WebView reports focus unreliably.
+- **Stories are unaffected.** The 24h story TTL is a different mechanism
+  (`expireAt`); this section is only about the `chats.read` flag and the
+  unread badge.
+- Guarded by `tests/unread-acknowledge.test.js` (35 assertions): the cutoff
+  semantics of `markRead`, the phone-open vs phone-closed vs desktop matrix,
+  and the wiring of the sweep.

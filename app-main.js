@@ -6715,12 +6715,35 @@ function selectChat(user, el, opts) {
 let autoOpenedChatUid = null;
 let autoOpenedChatAt = 0;
 
+/* Is the conversation panel actually on screen right now?
+ *
+ * On a phone the panel slides off-screen (translateX(100%)) when the user goes
+ * back to the list or opens Home/Stories, but closeMobileChat() only drops a
+ * class - selectedUser stays set and the messages listener keeps running. The
+ * tab is still visible, so without this check the conversation counted as
+ * being watched while it sat behind another screen and incoming messages
+ * marked themselves read. On desktop the panel is always visible beside the
+ * tab panes, so this is a phone-only concern.
+ *
+ * Deliberately does NOT consult hasFocus(): it is used by the visibilitychange
+ * sweep, where focus can legitimately lag a frame behind becoming visible. */
+function isChatVisibleOnScreen() {
+  try {
+    if (window.innerWidth <= 768) {
+      const app = document.getElementById("app");
+      return !!((app && app.classList.contains("chat-open-mobile")) ||
+        (document.body && document.body.classList.contains("chat-open-mobile")));
+    }
+  } catch (e) {}
+  return true;
+}
+
 function isChatActivelyWatched() {
   if (document.visibilityState !== "visible") return false;
   try {
     if (typeof document.hasFocus === "function" && !document.hasFocus()) return false;
   } catch (e) {}
-  return true;
+  return isChatVisibleOnScreen();
 }
 
 /* Messages that predate the auto-open are a BACKLOG the user never asked to
@@ -6754,16 +6777,31 @@ function acknowledgeOpenChat() {
   scheduleRender();
 }
 
-function markRead(fromUid) {
-  // Batch all unread-from updates into a single write to avoid N individual
-  // update calls (one Firestore write per unread message) when opening a chat.
+/* Mark a conversation read.
+ *
+ * `since` is the auto-open backlog cutoff: messages created at or before it
+ * are left UNREAD. Callers that are not the user's own deliberate open must
+ * pass it, otherwise they clear a conversation the user never looked at. That
+ * is not hypothetical - the visibilitychange sweep did exactly that, so
+ * returning to the app read the chat the app had auto-opened for you.
+ *
+ * Batched into a single write so opening a chat with many unread messages is
+ * one request, not one update per message. */
+function markRead(fromUid, since) {
+  const cutoff = since || 0;
   db.collection("chats")
     .where("to", "==", currentUser.uid).where("from", "==", fromUid).where("read", "==", false)
     .get().then(snap => {
       if (snap.empty) return;
-      const batch = db.batch();
       const now = Date.now();
-      snap.forEach(d => batch.update(d.ref, { read: true, readAt: now }));
+      const due = [];
+      snap.forEach(d => {
+        if (cutoff && msgTs(d.data().createdAt) <= cutoff) return; // never seen
+        due.push(d);
+      });
+      if (!due.length) return;
+      const batch = db.batch();
+      due.forEach(d => batch.update(d.ref, { read: true, readAt: now }));
       batch.commit().catch(e => console.error("markRead batch error:", e));
     });
 }
@@ -7145,14 +7183,16 @@ function setupHeartbeat() {
     if (document.visibilityState === "visible") {
       updateOnline(true);
       resumeAllAudio();
-      /* Coming back to the tab is a READ moment for the chat that is
-         already open. While hidden we deliberately stop auto-marking, so
-         whatever arrived in the meantime is still unread and still
-         counted - sweep it now that the user can see it. */
+      /* Coming back to the tab is a READ moment for the chat that is already
+         open - but only for what arrived while it was on screen. The
+         auto-open backlog is passed through as the cutoff so a chat the app
+         restored for you keeps its unread count until you interact with it;
+         without this the sweep silently read the whole conversation and the
+         badge cleared for a chat nobody had opened. */
       if (typeof selectedUser !== "undefined" && selectedUser &&
           typeof currentChatMode !== "undefined" && currentChatMode === "direct" &&
-          !isSelfChat()) {
-        markRead(selectedUser.uid);
+          !isSelfChat() && isChatVisibleOnScreen()) {
+        markRead(selectedUser.uid, autoOpenBacklogCutoff());
       }
     }
   });

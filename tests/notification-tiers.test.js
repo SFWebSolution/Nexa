@@ -370,8 +370,8 @@ const push = (data, title) =>
   ok('messages are only auto-marked read while the user is actually looking',
     /const watching = isChatActivelyWatched\(\);/.test(app) &&
     /const unread = watching/.test(app));
-  ok('returning to the tab sweeps the unread it withheld',
-    /visibilitychange[\s\S]{0,600}markRead\(selectedUser\.uid\)/.test(app));
+  ok('returning to the tab sweeps the unread it withheld, backlog excluded',
+    /visibilitychange[\s\S]{0,900}markRead\(selectedUser\.uid,\s*autoOpenBacklogCutoff\(\)\)/.test(app));
 
   console.log('\n' + (failed ? '\u2717 ' + failed + ' FAILED' : '\u2713 all passed') +
     ' \u2014 ' + passed + ' passed, ' + failed + ' failed');
