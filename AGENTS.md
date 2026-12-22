@@ -4854,3 +4854,53 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   iPad-desktop-UA / Android / desktop / already-installed), the sheet content,
   both pages' wiring, the status-bar rule, the icon dimensions, the SW cache
   list, and that the Android path is untouched. Mutation-tested.
+
+## Home tab replaces Moments (do NOT regress)
+
+- **The bottom nav / desktop rail reads: Home · Chats · Connect · Community ·
+  Settings.** "Moments" no longer exists as a tab. The pane keeps its original
+  ids (`#tabPaneStories`, `sTabStories`/`navBtnStories`, `switchTab('stories')`,
+  `openMoments()`) because ~40 call sites, the deep links, the notification
+  router and `nexa-videos.js` all key off them - only the LABEL changed. Do not
+  "clean up" those identifiers to `home`; it would silently break every entry
+  point at once.
+- **Home is the landing tab** (`sTabStories`/`navBtnStories` carry `.active`),
+  and `NEXA_SWIPE_ORDER` is `['stories','chats','connect','community','settings']`
+  so swiping right from Home has nowhere to go and swiping left from Chats
+  reaches Connect.
+- **Home contains, in order:** `.home-head` (greeting + stats), `.home-hero`
+  (`#homeIdleHost`, filled by `renderHomePane()`/`buildHomeHeroHtml()`),
+  `#momentsRail` (the stories rail, moved here from the Moments pane), then the
+  Explore `.home-section` with four `.home-tile`s (Videos / Your story / Find
+  people / Communities).
+- **`buildHomeHeroHtml()` is the SINGLE greeting/stats block**, shared by the
+  Home tab and `renderDesktopIdle()` so the two cannot drift.
+- **Videos is a SUB-PAGE of Home, not the tab's content.** `#homeVideosPage`
+  (`.home-videos-page`) holds the header (back / title / refresh / search /
+  post) and `#nexaVideosRoot`, so `nexa-videos.js` mounts exactly as before.
+  `openHomeVideos()` / `closeHomeVideos()` / `isHomeVideosOpen()` toggle
+  `.open` on the page plus `.videos-open` on the pane;
+  `#tabPaneStories.videos-open .home-pane { display:none }` is what stops the
+  Home list from pushing the feed below the fold.
+- **`openMoments()` lands on Home and does NOT start the feed.** Starting the
+  feed on tab entry is what made the tab feel like a video app, and it also
+  opened a Firestore listener the user never asked for (Spark quota). The feed
+  starts only from `openHomeVideos()`. Every video entry point must therefore
+  call `openHomeVideos()` BEFORE `NexaVideos.open/openFocus` - otherwise the
+  feed paints into a hidden page and the tap looks dead. Call sites:
+  `nexaOpenNotifTarget` (type `video`), `nexaWatchVideo`, and the `?video=`
+  deep link.
+- **`syncWideVideosMode(tabName)` requires the sub-page to be open**
+  (`tabName === 'stories' && isHomeVideosOpen() && innerWidth >= 1024`). Because
+  `switchTab()` only runs when the TAB changes, `openHomeVideos()` and
+  `closeHomeVideos()` must each call `syncWideVideosMode(currentTab)`
+  themselves or the desktop watch layout never engages / stays stuck.
+- **`syncVideosNavClearance()` belongs to `openHomeVideos`/`closeHomeVideos`**,
+  NOT `openMoments` - the Home list shows no feed, so it must not reserve the
+  mobile-nav gutter.
+- Tests updated with the nav change: `tests/tab-swipe.test.js` (new order),
+  `tests/moments-merge.test.js` (Home lands with the feed SHUT),
+  `tests/videos-layout.test.js` (clearance owned by the sub-page opener).
+  `tests/videos-desktop-seek.test.js` still asserts the wide-mode CSS contract
+  (`body.nexa-wide-videos #tabPaneStories` is `position:fixed`, `width:auto`,
+  `animation:none`).

@@ -69,11 +69,18 @@ function grab(name) {
     ok("names are escaped", /escapeHtml\(user\.displayName/.test(b));
   }
 
-  console.log("\n5) opening the tab starts both halves");
+  console.log("\n5) opening the tab lands on Home, feed stays shut");
   {
     const b = grab("openMoments");
     ok("paints the rail", /renderMomentsRail\(\)/.test(b));
-    ok("opens the video feed", /NexaVideos\.open\(\)/.test(b));
+    ok("paints the Home hero", /renderHomePane\(\)/.test(b));
+    /* The feed is a SUB-PAGE of Home now, so opening the tab must NOT start it:
+       that was what made the tab feel like a video app, and it also opened a
+       Firestore listener the user never asked for. */
+    ok("does NOT open the video feed", !/NexaVideos\.open\(\)/.test(b));
+    ok("closes any previously open feed", /closeHomeVideos\(\)/.test(b));
+    const v = grab("openHomeVideos");
+    ok("the sub-page opener starts the feed", /NexaVideos\.open\(\)/.test(v));
     ok("switchTab routes to openMoments", /openMoments\(\);[\s\S]{0,80}updateStoryTabDot/.test(grab("switchTab")));
     ok("new stories repaint the rail", /renderMomentsRail\(\)/.test(grab("renderStoriesBar")));
   }

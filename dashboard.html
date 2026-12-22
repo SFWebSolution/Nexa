@@ -578,8 +578,8 @@
       <!-- TAB RAIL — a column beside the list on desktop (Facebook/Messenger shape),
          a row under the header on tablets, hidden on phones (bottom nav) -->
       <div class="sidebar-tab-switcher">
-        <button class="s-tab-btn active" id="sTabChats" onclick="switchTab('chats')" title="Chats"><i data-lucide="message-square"></i><span class="s-tab-label">Chats</span></button>
-        <button class="s-tab-btn" id="sTabStories" onclick="switchTab('stories')" title="Moments"><i data-lucide="circle-dot"></i><span class="s-tab-label">Moments</span><span class="story-tab-dot" id="storyTabDotDesktop" style="display:none;"></span></button>
+        <button class="s-tab-btn active" id="sTabStories" onclick="switchTab('stories')" title="Home"><i data-lucide="house"></i><span class="s-tab-label">Home</span><span class="story-tab-dot" id="storyTabDotDesktop" style="display:none;"></span></button>
+        <button class="s-tab-btn" id="sTabChats" onclick="switchTab('chats')" title="Chats"><i data-lucide="message-square"></i><span class="s-tab-label">Chats</span></button>
         <button class="s-tab-btn" id="sTabConnect" onclick="switchTab('connect')" title="Connect"><i data-lucide="user-plus"></i><span class="s-tab-label">Connect</span><span class="connect-tab-dot" id="connectTabDotDesktop" style="display:none;"></span></button>
         <button class="s-tab-btn" id="sTabCommunity" onclick="switchTab('community')" title="Community"><i data-lucide="users"></i><span class="s-tab-label">Community</span><span class="comm-tab-dot" id="commTabDotDesktop" style="display:none;"></span></button>
         <button class="s-tab-btn" id="sTabSettings" onclick="switchTab('settings')" title="Settings"><i data-lucide="settings"></i><span class="s-tab-label">Settings</span><span class="app-update-dot" id="settingsTabDotDesktop" style="display:none;"></span></button>
@@ -665,16 +665,77 @@
       </div>
 
       <!-- 2. STORIES TAB -->
+      <!-- HOME (id kept as tabPaneStories: tab ids are derived from the tab
+           name throughout app-main.js, so the internal name stays `stories`
+           while the UI says Home. See openMoments()/syncWideVideosMode().) -->
       <div class="tab-pane" id="tabPaneStories">
-        <!-- MOMENTS: one place. Stories ride a horizontal rail at the top
-             (WhatsApp / Facebook model) and the video feed lives underneath,
-             so there is no sub-tab to switch between. -->
-        <div class="moments-head">
-          <h2>Moments</h2>
-          <div class="moments-head-actions">
-            <!-- The blue + is the VIDEO action. Stories are added from the
-                 round tile below, which is where the story ring already
-                 lives - one create surface per content type. -->
+        <div class="home-pane" id="homePane">
+          <div class="home-head"><h2>Home</h2></div>
+          <div class="home-hero" id="homeIdleHost"></div>
+          <!-- STORIES RAIL. Moments used to be its own tab; its stories rail now
+               leads Home and the video feed is the Videos sub-page below. Rail ids are
+               unchanged, so renderMomentsRail() and every story entry point keep working. -->
+          <div class="moments-rail" id="momentsRail">
+            <div class="moments-rail-item moments-add" id="momentsAddTile" onclick="openMyStoryOrAdd()">
+              <div class="moments-ring moments-ring-add">
+                <div class="moments-ring-inner">
+                  <img src="https://i.imgur.com/HeIi0wU.png" id="storyTabMyPic" alt="" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+                  <span class="moments-plus">+</span>
+                </div>
+                <!-- Shown only when you already have a story: the ring then
+                     WATCHES, so this is the way to add another one. -->
+                <button class="moments-add-mini" id="momentsAddMini" type="button"
+                        onclick="event.stopPropagation();openStatusModal()"
+                        aria-label="Add another story" title="Add another story" style="display:none;">
+                  <i data-lucide="plus" style="width:13px;height:13px;"></i>
+                </button>
+              </div>
+              <div class="moments-rail-name">My Story</div>
+            </div>
+            <div class="moments-rail-item moments-rail-placeholder" id="momentsRailPlaceholder">
+              <div class="moments-ring moments-ring-empty"></div>
+              <div class="moments-rail-name">&nbsp;</div>
+            </div>
+          </div>
+          <div class="home-section">
+            <div class="home-section-head"><span>Explore</span></div>
+            <div class="home-tiles">
+              <button class="home-tile" type="button" onclick="openHomeVideos()">
+                <span class="home-tile-ico"><i data-lucide="play"></i></span>
+                <span class="home-tile-body"><strong>Videos</strong><small>Watch and post short videos</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+              <button class="home-tile" type="button" onclick="openMyStoryOrAdd()">
+                <span class="home-tile-ico"><i data-lucide="circle-dot"></i></span>
+                <span class="home-tile-body"><strong>Your story</strong><small>Share something for 24 hours</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+              <button class="home-tile" type="button" onclick="switchTab('connect')">
+                <span class="home-tile-ico"><i data-lucide="user-plus"></i></span>
+                <span class="home-tile-body"><strong>Find people</strong><small>Connect with someone new</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+              <button class="home-tile" type="button" onclick="switchTab('community')">
+                <span class="home-tile-ico"><i data-lucide="users"></i></span>
+                <span class="home-tile-body"><strong>Communities</strong><small>Groups and channels</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIDEOS SUB-PAGE: full-screen within the tab, reached from the
+             Videos tile, back button returns to the Home list. The feed host
+             id is unchanged so nexa-videos.js mounts exactly as before. -->
+        <div class="home-videos-page" id="homeVideosPage">
+          <div class="home-videos-head">
+            <button class="home-videos-back" type="button" onclick="closeHomeVideos()" title="Back" aria-label="Back">
+              <i data-lucide="arrow-left" style="width:18px;height:18px;"></i>
+            </button>
+            <span class="home-videos-title">Videos</span>
+            <button class="moments-action-btn icon-only" id="momentsRefreshBtn" onclick="nexaMomentsRefreshVideos()" title="Refresh feed" aria-label="Refresh feed">
+              <i data-lucide="refresh-cw" style="width:15px;height:15px;"></i>
+            </button>
             <button class="moments-action-btn icon-only" id="momentsSearchBtn" onclick="nexaVideosOpenSearch()" title="Search videos and people" aria-label="Search">
               <i data-lucide="search" style="width:15px;height:15px;"></i>
             </button>
@@ -682,40 +743,9 @@
               <i data-lucide="plus" style="width:15px;height:15px;"></i><span>Video</span>
             </button>
           </div>
-        </div>
-
-        <div class="moments-rail" id="momentsRail">
-          <div class="moments-rail-item moments-add" id="momentsAddTile" onclick="openMyStoryOrAdd()">
-            <div class="moments-ring moments-ring-add">
-              <div class="moments-ring-inner">
-                <img src="https://i.imgur.com/HeIi0wU.png" id="storyTabMyPic" alt="" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
-                <span class="moments-plus">+</span>
-              </div>
-              <!-- Shown only when you already have a story: the ring then
-                   WATCHES, so this is the way to add another one. -->
-              <button class="moments-add-mini" id="momentsAddMini" type="button"
-                      onclick="event.stopPropagation();openStatusModal()"
-                      aria-label="Add another story" title="Add another story" style="display:none;">
-                <i data-lucide="plus" style="width:13px;height:13px;"></i>
-              </button>
-            </div>
-            <div class="moments-rail-name">My Story</div>
+          <div class="connect-view active moments-videos-view" id="momentsVideosView">
+            <div id="nexaVideosRoot"></div>
           </div>
-          <div class="moments-rail-item moments-rail-placeholder" id="momentsRailPlaceholder">
-            <div class="moments-ring moments-ring-empty"></div>
-            <div class="moments-rail-name">&nbsp;</div>
-          </div>
-        </div>
-
-        <div class="moments-feed-head">
-          <span>Videos</span>
-          <button class="moments-feed-more" id="momentsVideosRefresh" onclick="nexaMomentsRefreshVideos()" title="Refresh">
-            <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i>
-          </button>
-        </div>
-
-        <div class="connect-view active moments-videos-view" id="momentsVideosView">
-          <div id="nexaVideosRoot"></div>
         </div>
       </div>
 
@@ -1761,14 +1791,14 @@
 <!-- MOBILE BOTTOM NAVIGATION BAR -->
 <div class="mobile-bottom-nav" id="mobileBottomNav">
   <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
-  <button class="nav-item active" id="navBtnChats" onclick="navTap('chats')">
+  <button class="nav-item active" id="navBtnStories" onclick="navTap('stories')">
+    <span class="nav-icon"><i data-lucide="house" style="width: 20px; height: 20px;"></i></span>
+    <span class="nav-label">Home</span>
+    <span class="story-tab-dot" id="storyTabDotMobile" style="display:none;"></span>
+  </button>
+  <button class="nav-item" id="navBtnChats" onclick="navTap('chats')">
     <span class="nav-icon"><i data-lucide="message-square" style="width: 20px; height: 20px;"></i></span>
     <span class="nav-label">Chats</span>
-  </button>
-  <button class="nav-item" id="navBtnStories" onclick="navTap('stories')">
-    <span class="nav-icon"><i data-lucide="circle-dot" style="width: 20px; height: 20px;"></i></span>
-    <span class="nav-label">Moments</span>
-    <span class="story-tab-dot" id="storyTabDotMobile" style="display:none;"></span>
   </button>
   <button class="nav-item" id="navBtnConnect" onclick="navTap('connect')">
     <span class="nav-icon"><i data-lucide="user-plus" style="width: 20px; height: 20px;"></i></span>

@@ -1526,6 +1526,9 @@ window.nexaOpenNotifTarget = function (t) {
     if (t.type === 'video') {
       closeNotificationHistory();
       if (typeof switchTab === 'function') switchTab('stories');
+      // Videos is a sub-page of Home now, so open it before focusing - the feed
+      // would otherwise render into a hidden page and the tap look dead.
+      if (typeof openHomeVideos === 'function') openHomeVideos();
       if (window.NexaVideos) {
         if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(t.id);
         else window.NexaVideos.open(t.id);
@@ -2925,14 +2928,64 @@ if (typeof window !== 'undefined' && !window.__nexaVideosNavClearanceWired) {
    is no sub-tab any more, so opening the pane always starts the video feed and
    paints the rail. Kept as a named function (rather than inlined into
    switchTab) because the rail also has to repaint when stories arrive. */
+/* The Home tab (internally still `stories`) lands on the Home list, NOT the
+   video feed. The feed used to open immediately, which made the tab feel like
+   a video app; Home is now the entry point and Videos is a sub-page of it.
+   Keeping the feed CLOSED on entry also stops its Firestore listener from
+   running until the user actually asks for it (Spark-quota friendly). */
 function openMoments() {
-  activeMomentsSubTab = 'videos';
-  syncVideosNavClearance(true);
+  closeHomeVideos();
   renderMomentsRail();
+  renderHomePane();
+  if (window.lucide) lucide.createIcons();
+}
+
+/* Videos sub-page inside Home. nexa-videos.js still mounts into the same
+   #nexaVideosRoot, so nothing in the feed changes - only how it is reached. */
+function openHomeVideos() {
+  activeMomentsSubTab = 'videos';
+  const page = document.getElementById('homeVideosPage');
+  if (page) page.classList.add('open');
+  // The Home list must step aside: both are children of the pane, so leaving
+  // it displayed would push the feed below the fold.
+  const pane = document.getElementById('tabPaneStories');
+  if (pane) pane.classList.add('videos-open');
+  syncVideosNavClearance(true);
+  // Wide mode depends on the sub-page being open, so it must be re-evaluated
+  // here - switchTab() only runs when the tab itself changes.
+  syncWideVideosMode(currentTab);
   if (window.NexaVideos && typeof window.NexaVideos.open === 'function') {
     window.NexaVideos.open();
   }
   if (window.lucide) lucide.createIcons();
+}
+
+function closeHomeVideos() {
+  const page = document.getElementById('homeVideosPage');
+  if (page) page.classList.remove('open');
+  const pane = document.getElementById('tabPaneStories');
+  if (pane) pane.classList.remove('videos-open');
+  syncVideosNavClearance(false);
+  syncWideVideosMode(currentTab);
+  if (window.NexaVideos && typeof window.NexaVideos.close === 'function') {
+    window.NexaVideos.close();
+  }
+}
+
+function isHomeVideosOpen() {
+  const page = document.getElementById('homeVideosPage');
+  return !!(page && page.classList.contains('open'));
+}
+
+/* Home overview: greeting, connection stats and the next actions. Reuses the
+   desktop idle renderer's data helpers so the two surfaces can never disagree
+   about who you have spoken to recently. */
+function renderHomePane() {
+  const host = document.getElementById('homeIdleHost');
+  if (!host) return;
+  let html = '';
+  try { html = buildHomeHeroHtml(); } catch (e) { html = ''; }
+  host.innerHTML = html;
 }
 
 function nexaMomentsRefreshVideos() {
@@ -3422,6 +3475,8 @@ function switchTab(tabName) {
   // keep reading in the background (Spark-quota friendly); it re-subscribes
   // when the Videos sub-tab is opened again.
   if (tabName !== 'stories' && window.NexaVideos) window.NexaVideos.close();
+  // Also leave the Videos sub-page, so returning to Home lands on the list.
+  if (tabName !== 'stories') closeHomeVideos();
 
   // Same idea for the Settings -> My Videos sub-page: leaving the Settings tab
   // must drop its Firestore listener (the sub-page teardown only runs on Back).
@@ -3473,7 +3528,7 @@ function switchTab(tabName) {
    the phone layout is untouched. */
 function syncWideVideosMode(tabName) {
   try {
-    const wide = tabName === 'stories' && window.innerWidth >= 1024;
+    const wide = tabName === 'stories' && isHomeVideosOpen() && window.innerWidth >= 1024;
     document.body.classList.toggle('nexa-wide-videos', wide);
   } catch (e) {}
 }
@@ -3605,6 +3660,45 @@ function nexaDeskRelTime(ms) {
   return Math.floor(days / 7) + 'w';
 }
 
+/* Greeting + connection stats, shared by the Home tab and the desktop idle
+   screen. Takes precomputed values when a caller already has them (the idle
+   screen does), otherwise derives them - so both surfaces always agree. */
+function buildHomeHeroHtml(firstName, connectedCount, pendingCount) {
+  if (firstName === undefined) {
+    const me = (() => {
+      try {
+        const u = nexaDeskMe();
+        return (u && (u.displayName || u.name || u.email)) || '';
+      } catch (e) { return ''; }
+    })();
+    firstName = escapeHtml(String(me).split(' ')[0].split('@')[0]) || 'there';
+  }
+  if (connectedCount === undefined) {
+    try {
+      connectedCount = Object.keys(myConnections || {})
+        .filter(k => myConnections[k] && myConnections[k].status === 'accepted').length;
+    } catch (e) { connectedCount = 0; }
+  }
+  if (pendingCount === undefined) {
+    try {
+      const uid = nexaDeskMe() && nexaDeskMe().uid;
+      pendingCount = Object.keys(myConnections || {}).filter(k => {
+        const c = myConnections[k];
+        return c && c.status === 'pending' && c.to === uid;
+      }).length;
+    } catch (e) { pendingCount = 0; }
+  }
+  return '<div class="ndi-hero">' +
+      '<div class="ndi-mark" aria-hidden="true"><span class="ndi-mark-ring"></span><span class="ndi-mark-core">N</span></div>' +
+      '<h1 class="ndi-title">Welcome back, ' + firstName + '</h1>' +
+      '<p class="ndi-sub">Pick up where you left off, or start something new.</p>' +
+      '<div class="ndi-stats">' +
+        '<span class="ndi-stat"><strong>' + connectedCount + '</strong> connection' + (connectedCount === 1 ? '' : 's') + '</span>' +
+        (pendingCount ? '<span class="ndi-stat ndi-stat-alert"><strong>' + pendingCount + '</strong> request' + (pendingCount === 1 ? '' : 's') + ' waiting</span>' : '') +
+      '</div>' +
+    '</div>';
+}
+
 function renderDesktopIdle() {
   const host = document.getElementById('nexaDeskIdle');
   if (!host) return;
@@ -3636,15 +3730,7 @@ function renderDesktopIdle() {
 
   host.innerHTML =
     '<div class="ndi-wrap">' +
-      '<div class="ndi-hero">' +
-        '<div class="ndi-mark" aria-hidden="true"><span class="ndi-mark-ring"></span><span class="ndi-mark-core">N</span></div>' +
-        '<h1 class="ndi-title">Welcome back, ' + firstName + '</h1>' +
-        '<p class="ndi-sub">Pick up where you left off, or start something new.</p>' +
-        '<div class="ndi-stats">' +
-          '<span class="ndi-stat"><strong>' + connectedCount + '</strong> connection' + (connectedCount === 1 ? '' : 's') + '</span>' +
-          (pendingCount ? '<span class="ndi-stat ndi-stat-alert"><strong>' + pendingCount + '</strong> request' + (pendingCount === 1 ? '' : 's') + ' waiting</span>' : '') +
-        '</div>' +
-      '</div>' +
+      buildHomeHeroHtml(firstName, connectedCount, pendingCount) +
 
       '<div class="ndi-actions">' +
         '<button class="ndi-action" type="button" onclick="switchTab(\'connect\')">' +
@@ -3712,7 +3798,7 @@ function nexaDeskOpen(uid) {
      the one surface you land on could not be swiped at all — you had to tap
      into another tab before the gesture worked. A vertical drag still scrolls
      the list; only a clearly horizontal one switches tabs. */
-const NEXA_SWIPE_ORDER = ['chats', 'stories', 'connect', 'community', 'settings'];
+const NEXA_SWIPE_ORDER = ['stories', 'chats', 'connect', 'community', 'settings'];
 const NEXA_SWIPE_IGNORE = 'input, textarea, select, video, audio, [contenteditable="true"], '
   + '.nexa-vn-player, .voice-bar, .stories-scroller, .status-tray, .sticker-tray, '
   + '[data-no-swipe], .messages';
@@ -12602,9 +12688,11 @@ function nexaWatchVideo(id) {
   // Leave the profile first so the video feed isn't buried under the overlay.
   closeNexaProfile();
   if (window.NexaVideos && window.NexaVideos.openFocus) {
-    // The feed renders inside the Moments > Videos pane, so switch there first —
-    // otherwise openFocus paints into a hidden pane and the tap looks dead.
+    // The feed renders inside Home > Videos, so switch there and open the
+    // sub-page first - otherwise openFocus paints into a hidden pane and the
+    // tap looks dead.
     switchTab('stories');
+    if (typeof openHomeVideos === 'function') openHomeVideos();
     window.NexaVideos.openFocus(id);
     return;
   }
@@ -20530,6 +20618,7 @@ async function checkVideoUrlParam() {
     window.history.replaceState({}, document.title, window.location.pathname);
   } catch (e) {}
   switchTab('stories');
+  if (typeof openHomeVideos === 'function') openHomeVideos();
   if (window.NexaVideos) {
     if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(vid);
     else window.NexaVideos.open(vid);

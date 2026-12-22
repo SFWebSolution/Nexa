@@ -17446,6 +17446,8 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
      The pane's entrance animation is also disabled: `.tab-pane.active` runs
      nexaPaneIn with `both` fill, and a finished transform animation still
      counts as a containing block — which would re-trap the fixed pane. */
+  /* Wide mode is only ever set while the Videos sub-page is open (see
+     syncWideVideosMode), so the pane is always in its feed state here. */
   body.nexa-wide-videos #tabPaneStories {
     position: fixed;
     top: 0;
@@ -17463,6 +17465,13 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--bg-0);
+  }
+  body.nexa-wide-videos .home-videos-page {
+    width: 100%;
+    max-width: var(--nv-col);
+    height: auto;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   body.nexa-wide-videos .moments-feed-head {
@@ -19198,3 +19207,125 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
   pointer-events: none;
 }
 
+
+/* ==========================================================================
+   HOME TAB
+   Moments used to own this tab slot; Home now does, and Moments' two halves
+   live elsewhere (stories rail at the top of Chats, video feed as a sub-page
+   here). The pane is a scroll container so a long Explore list can never push
+   the page height around.
+   ========================================================================== */
+.home-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 16px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  height: 100%;
+  min-height: 0;
+}
+.home-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--text-0);
+}
+/* The hero is shared with the desktop idle screen (buildHomeHeroHtml), so it
+   only needs a surface here - the internals are .ndi-* already. */
+.home-hero .ndi-hero { padding: 0; }
+.home-hero:empty { display: none; }
+
+.home-section { display: flex; flex-direction: column; gap: 10px; }
+.home-section-head {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.home-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  text-align: left;
+  border: 1px solid var(--border-dk);
+  border-radius: var(--radius-md, 14px);
+  background: var(--bg-1);
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  transition: background-color var(--tf, .18s) ease, border-color var(--tf, .18s) ease;
+}
+.home-tile:hover { background: var(--bg-2); border-color: var(--primary); }
+.home-tile:active { background: var(--bg-3); }
+.home-tile-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.home-tile-ico svg { width: 19px; height: 19px; }
+.home-tile-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.home-tile-body strong { font-size: 14px; font-weight: 650; color: var(--text-0); }
+.home-tile-body small { font-size: 12px; color: var(--text-2); line-height: 1.35; }
+.home-tile-arrow { width: 16px; height: 16px; color: var(--text-3, var(--text-2)); flex-shrink: 0; }
+
+/* Videos sub-page: covers the Home list when open. Kept in the flow (not
+   fixed) so it inherits the tab's height on every breakpoint. */
+.home-videos-page { display: none; flex-direction: column; height: 100%; min-height: 0; }
+.home-videos-page.open { display: flex; }
+/* The pane is a single visible surface: while Videos is open the Home list is
+   removed from flow, so the feed gets the full height instead of being pushed
+   below the fold by the tiles above it. */
+#tabPaneStories.videos-open .home-pane { display: none; }
+.home-videos-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-dk);
+}
+.home-videos-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-0);
+  cursor: pointer;
+}
+.home-videos-back:hover { background: var(--bg-2); }
+.home-videos-title { flex: 1; font-size: 15px; font-weight: 700; color: var(--text-0); }
+.home-videos-page .moments-videos-view { flex: 1; min-height: 0; }
+
+@media (max-width: 600px) {
+  .home-pane { padding: 12px 12px 24px; gap: 14px; }
+  .home-tiles { grid-template-columns: 1fr; }
+}
+
+/* The stories rail sits inside .home-pane, which already pads the column, so
+   the rail's own horizontal padding would double up. */
+.home-pane > .moments-rail {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: 2px;
+}

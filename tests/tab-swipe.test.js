@@ -76,20 +76,20 @@ console.log("\n1) horizontal swipe moves between tabs");
   const { fire, switched } = makeEnv();
   fire("touchstart", 300, 400);
   fire("touchmove", 180, 405);
-  ok("swipe left goes to the next tab", switched[0] === "stories", JSON.stringify(switched));
+  ok("swipe left goes to the next tab", switched[0] === "connect", JSON.stringify(switched));
 }
 {
   const { fire, switched } = makeEnv();
   fire("touchstart", 100, 400);
   fire("touchmove", 220, 405);
-  ok("swipe right goes back (no tab before Chats -> no move)", switched.length === 0, JSON.stringify(switched));
+  ok("swipe right goes back to Home", switched[0] === "stories", JSON.stringify(switched));
 }
 {
   const { fire, switched, ctx } = makeEnv();
   ctx.currentTab = "stories";
   fire("touchstart", 300, 400);
   fire("touchmove", 180, 400);
-  ok("from Moments, swipe left reaches Connect", switched[0] === "connect", JSON.stringify(switched));
+  ok("from Home, swipe left reaches Chats", switched[0] === "chats", JSON.stringify(switched));
 }
 
 console.log("\n2) vertical scrolling is never hijacked");
@@ -113,13 +113,13 @@ console.log("\n2b) the chat list itself is swipeable");
   const { fire, switched } = makeEnv({ targetCls: "user-item" });
   fire("touchstart", 300, 400);
   fire("touchmove", 180, 405);
-  ok("a swipe starting on a chat row switches tabs", switched[0] === "stories", JSON.stringify(switched));
+  ok("a swipe starting on a chat row switches tabs", switched[0] === "connect", JSON.stringify(switched));
 }
 {
   const { fire, switched } = makeEnv({ targetCls: "users" });
   fire("touchstart", 300, 400);
   fire("touchmove", 180, 402);
-  ok("a swipe starting on the list container switches tabs", switched[0] === "stories", JSON.stringify(switched));
+  ok("a swipe starting on the list container switches tabs", switched[0] === "connect", JSON.stringify(switched));
 }
 {
   // ...but a vertical drag through the list must still scroll it.
@@ -129,12 +129,12 @@ console.log("\n2b) the chat list itself is swipeable");
   ok("scrolling the chat list does not switch tabs", switched.length === 0, JSON.stringify(switched));
 }
 {
-  // ...and the reverse direction: a right-swipe from Moments returns to Chats.
+  // ...and the reverse direction: a right-swipe from Chats returns to Home.
   const { fire, switched, ctx } = makeEnv({ targetCls: "user-item" });
-  ctx.currentTab = "stories";
+  ctx.currentTab = "chats";
   fire("touchstart", 120, 400);
   fire("touchmove", 260, 402);
-  ok("right-swipe from Moments goes back to Chats", switched[0] === "chats", JSON.stringify(switched));
+  ok("right-swipe from Chats goes back to Home", switched[0] === "stories", JSON.stringify(switched));
 }
 
 console.log("\n2c) a horizontal strip keeps the gesture for itself");

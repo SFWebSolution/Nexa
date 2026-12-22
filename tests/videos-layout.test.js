@@ -147,9 +147,14 @@ t("JS only adds the clearance class when the nav is really on screen", () => {
   // A measurement, not a hardcoded assumption about which page we're on.
   ok(/getComputedStyle\(nav\)/.test(js), "navReservesSpace must inspect computed style");
   ok(/getBoundingClientRect\(\)\.height/.test(js), "navReservesSpace must measure the nav");
-  // The sub-tab switch is gone; the pane opener owns the sync now.
-  ok(/function openMoments\(\)[\s\S]{0,400}syncVideosNavClearance/.test(js),
-     "openMoments must sync the clearance");
+  // The feed is the Videos sub-page now, so its opener owns the sync; the Home
+  // list has no feed and must not reserve nav space for one.
+  ok(/function openHomeVideos\(\)[\s\S]{0,400}syncVideosNavClearance\(true\)/.test(js),
+     "openHomeVideos must add the clearance");
+  ok(/function closeHomeVideos\(\)[\s\S]{0,400}syncVideosNavClearance\(false\)/.test(js),
+     "closeHomeVideos must drop the clearance");
+  ok(!/function openMoments\(\)[\s\S]{0,400}syncVideosNavClearance/.test(js),
+     "openMoments must NOT reserve nav space - it shows no feed");
 });
 
 t("clearance also accounts for the iOS home-indicator inset", () => {
