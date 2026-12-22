@@ -587,7 +587,7 @@
     <!-- TAB PANES CONTAINER -->
     <div class="tab-panes-container">
       <!-- 1. CHATS TAB -->
-      <div class="tab-pane active" id="tabPaneChats">
+      <div class="tab-pane" id="tabPaneChats">
         <div class="search-wrap">
           <input type="text" id="userSearch" placeholder="🔍  Search users…" onkeyup="searchUsers()">
         </div>
@@ -668,7 +668,7 @@
       <!-- HOME (id kept as tabPaneStories: tab ids are derived from the tab
            name throughout app-main.js, so the internal name stays `stories`
            while the UI says Home. See openMoments()/syncWideVideosMode().) -->
-      <div class="tab-pane" id="tabPaneStories">
+      <div class="tab-pane active" id="tabPaneStories">
         <div class="home-pane" id="homePane">
           <div class="home-head"><h2>Home</h2></div>
           <div class="home-hero" id="homeIdleHost"></div>

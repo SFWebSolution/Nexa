@@ -942,7 +942,18 @@ auth.onAuthStateChanged(async (user) => {
     // declared-but-unfired step caps the total below 100 so the splash never
     // lifts on its own. Both are rAF-chained so they land AFTER the browser has
     // painted the freshly-ordered chat list.
+    /* Land on a known tab and paint the chrome from it. An auto-reopened
+       chat or channel is content INSIDE the Chats tab (that is where the chat
+       pane lives), so its presence selects Chats; otherwise the app opens on
+       Home. Doing it here - before the splash lifts - means the rail, the
+       mobile bar and the visible pane are already in agreement when the user
+       first sees the dashboard, instead of correcting itself after the
+       handoff. */
     requestAnimationFrame(() => requestAnimationFrame(() => {
+      try {
+        const landOnChats = !!(selectedUser || selectedGroup || selectedChannel);
+        switchTab(landOnChats ? 'chats' : 'stories');
+      } catch (e) {}
       nexaBootStep('paint');
       requestAnimationFrame(() => requestAnimationFrame(() => nexaBootStep('settle')));
     }));
@@ -3415,7 +3426,12 @@ function markConnectRequestsSeen() {
 /* =========================================================================
    TAB & NAVIGATION CONTROL (Chats, Stories, Settings, Profile)
    ========================================================================= */
-let currentTab = 'chats';
+/* The app lands on HOME (internal name 'stories' - the pane id and the nav ids
+ * predate the rename and are kept so deep links, swipe order and the story
+ * dots keep working). Booting on Chats while the rail highlighted Home was the
+ * "tab is not accurate" bug: the landing tab and the painted chrome must be
+ * the same thing. */
+let currentTab = 'stories';
 
 // Mobile bottom-nav tap: a light haptic (where supported) + the normal tab
 // switch. Kept separate from switchTab so the rail (desktop) stays silent.
@@ -3444,27 +3460,51 @@ function updateNavIndicator(tabName) {
 window.addEventListener('resize', () => { try { updateNavIndicator(currentTab); } catch (e) {} });
 window.addEventListener('orientationchange', () => { setTimeout(() => { try { updateNavIndicator(currentTab); } catch (e) {} }, 250); });
 
+/* Paint the tab chrome - the rail highlight, the mobile bar highlight and the
+ * visible pane - from ONE tab name. Everything that shows "which tab am I on"
+ * must go through here.
+ *
+ * It exists because those three used to be set in different places: the markup
+ * shipped `.s-tab-btn.active` on Home and `.tab-pane.active` on Chats, and
+ * boot never called switchTab(), so the app opened on the Chats pane with Home
+ * highlighted. Whatever the landing tab is, the pane and both highlights now
+ * always agree. */
+function applyTabChrome(tabName) {
+  const suffix = tabName.charAt(0).toUpperCase() + tabName.slice(1);
+  document.body.classList.toggle('community-tab-active', tabName === 'community');
+
+  document.querySelectorAll('.s-tab-btn').forEach(btn => btn.classList.remove('active'));
+  const sBtn = document.getElementById('sTab' + suffix);
+  if (sBtn) sBtn.classList.add('active');
+
+  document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+  const nBtn = document.getElementById('navBtn' + suffix);
+  if (nBtn) nBtn.classList.add('active');
+
+  document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
+  const pane = document.getElementById('tabPane' + suffix);
+  if (pane) pane.classList.add('active');
+
+  try { updateNavIndicator(tabName); } catch (e) {}
+}
+
+/* Opening a conversation means the user is on the Chats tab. Called from the
+ * select* entry points (chat / group / channel feed) so the highlight always
+ * follows the content, whichever tab the open was triggered from. Guards on
+ * currentTab so it is a no-op in the common case and never re-renders the tab
+ * while the caller is mid-open. */
+function syncTabToOpenConversation() {
+  try {
+    if (currentTab !== 'chats') switchTab('chats');
+  } catch (e) {}
+}
+
 function switchTab(tabName) {
   closeStoryViewer();
   currentTab = tabName;
 
-  // Community-tab marker so voice/video call buttons can be hard-hidden via CSS
-  document.body.classList.toggle('community-tab-active', tabName === 'community');
-
-  // 1. Update sidebar top tab icons
-  document.querySelectorAll('.s-tab-btn').forEach(btn => btn.classList.remove('active'));
-  const sBtn = document.getElementById(`sTab${tabName.charAt(0).toUpperCase() + tabName.slice(1)}`);
-  if (sBtn) sBtn.classList.add('active');
-
-  // 2. Update mobile bottom nav items
-  document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
-  const nBtn = document.getElementById(`navBtn${tabName.charAt(0).toUpperCase() + tabName.slice(1)}`);
-  if (nBtn) nBtn.classList.add('active');
-
-  // 3. Update tab panes display
-  document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
-  const pane = document.getElementById(`tabPane${tabName.charAt(0).toUpperCase() + tabName.slice(1)}`);
-  if (pane) pane.classList.add('active');
+  // Rail highlight, mobile-bar highlight and the visible pane, from one place.
+  applyTabChrome(tabName);
 
   // 4. On mobile, if a chat is currently open full screen, close it when user clicks bottom tabs
   if (window.innerWidth <= 768) {
@@ -6628,6 +6668,12 @@ function selectChat(user, el, opts) {
   if (videoBtn) videoBtn.style.display = showCallButtons ? 'flex' : 'none';
   if (infoBtn) infoBtn.style.display = 'flex';
   updatePollButtonVisibility();
+  /* The conversation pane lives inside the Chats tab, so opening a chat from
+     anywhere (Home, Connect, a notification) means the user IS on Chats. Sync
+     the highlight here or the rail keeps pointing at the tab they came from
+     while they read a conversation - the same "tab is not accurate" problem
+     the boot fix addressed, just reached from a different entry point. */
+  syncTabToOpenConversation();
   // Persist the chat we're LEAVING so it reopens instantly next app-open,
   // then remember the newly selected chat as the last-open one.
   if (selectedUser && selectedUser.uid !== user.uid) saveChatMsgCache(selectedUser.uid);
@@ -16311,6 +16357,7 @@ function selectGroupChat(group) {
 
   currentChatMode = 'group';
   selectedGroup = group;
+  syncTabToOpenConversation();
   listenGroupTyping(group && group.id);
   selectedUser = null;
   selectedChannel = null;
@@ -18004,6 +18051,7 @@ function selectChannelFeed(channel) {
   currentChatMode = 'channel';
   selectedChannel = channel;
   selectedGroup = null;
+  syncTabToOpenConversation();
   selectedUser = null;
   syncDesktopIdle();
   // A pin belongs to the channel it came from; leaving must not carry it over.

@@ -4972,3 +4972,40 @@ independent leaks broke that and are now closed.
 - Guarded by `tests/unread-acknowledge.test.js` (35 assertions): the cutoff
   semantics of `markRead`, the phone-open vs phone-closed vs desktop matrix,
   and the wiring of the sweep.
+
+## Tab accuracy: the highlight must always match what you are looking at (do NOT regress)
+
+Reported: "the tab should be accurate, because if I open the app and it shows
+Chats, the Home tab is the one highlighted". Three things encode "which tab am
+I on" and they were set in three different places:
+
+- the visible `.tab-pane`,
+- the `.s-tab-btn.active` rail highlight,
+- the `.nav-item.active` mobile-bar highlight.
+
+The markup shipped `.s-tab-btn.active`/`.nav-item.active` on **Home** but
+`.tab-pane active` on **Chats**, and `currentTab` started as `'chats'` while
+boot never called `switchTab()` — so the app sat on the Chats pane with Home
+highlighted, forever, until the user tapped something.
+
+- **`applyTabChrome(tabName)` is the ONE painter** for all three signals (plus
+  `updateNavIndicator`). `switchTab()` delegates to it and no longer sets any of
+  them itself. If you add a fourth "current tab" indicator, paint it here.
+- **The landing tab is Home (`'stories'`).** `currentTab` initialises to
+  `'stories'` and the markup defaults agree (active pane + active rail button +
+  active nav item are all Home). The internal name stays `stories` — the pane id
+  `tabPaneStories`, the nav ids `sTabStories`/`navBtnStories` and
+  `NEXA_SWIPE_ORDER` all depend on it.
+- **Boot paints the chrome before the splash lifts.** The landing decision runs
+  inside the `paint` rAF, before `nexaBootStep('paint')`/`'settle'`, so the user
+  never sees a correction after the handoff. `landOnChats = !!(selectedUser ||
+  selectedGroup || selectedChannel)` — an auto-reopened conversation is content
+  inside the Chats tab, so it selects Chats; otherwise the app opens on Home.
+- **Opening a conversation syncs the tab.** `syncTabToOpenConversation()` is
+  called from `selectChat()`, `selectGroupChat()` and `selectChannelFeed()`, so
+  opening a chat from Home/Connect/a notification moves the highlight to Chats.
+  It guards on `currentTab !== 'chats'` so it is a no-op in the common case.
+  Without it the rail pointed at the tab you came from while you read a chat.
+- Guarded by `tests/tab-accuracy.test.js` (40 assertions): the single painter,
+  `switchTab` delegation, the landing default, boot wiring and ordering, the
+  markup defaults, id existence for all five tabs, conversation sync, and CRLF.
