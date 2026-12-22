@@ -86,20 +86,32 @@ ok('exactly one mobile nav item is active in the markup',
 ok('the active mobile item is Home',
   /class="nav-item active" id="navBtnStories"/.test(HTML));
 
-/* ── 3b. Opening a conversation moves the highlight to Chats ──────
-   The conversation pane lives inside the Chats tab, so opening a chat from
-   Home (or Connect, or a notification) has to move the highlight with it -
-   otherwise the rail points at Home while the user reads a conversation. */
+/* ── 3b. Opening a conversation moves the highlight to its tab ───────
+   A conversation has to move the highlight with it - otherwise the rail points
+   at the tab you came from while you read it. Which tab depends on the KIND:
+   a 1:1 chat lives under Chats, but a group or channel renders in #chatArea
+   (a sibling of the panes) with Community staying the active tab. Forcing
+   'chats' for every kind is what threw users out of Community. */
 section('3b. Opening a conversation syncs the tab');
 
-ok('syncTabToOpenConversation exists', /function syncTabToOpenConversation\(\)\s*\{/.test(APP));
-ok('it is a no-op when already on Chats',
-  /if \(currentTab !== 'chats'\) switchTab\('chats'\)/.test(APP));
-['selectChat', 'selectGroupChat', 'selectChannelFeed'].forEach((fn) => {
-  const body = APP.slice(APP.indexOf('function ' + fn + '('));
-  ok(fn + ' syncs the tab to the open conversation',
-    body.slice(0, 3000).indexOf('syncTabToOpenConversation()') !== -1);
-});
+ok('syncTabToOpenConversation exists', /function syncTabToOpenConversation\(mode\)/.test(APP));
+ok('it is a no-op when already on the target tab',
+  /if \(currentTab !== want\) switchTab\(want\)/.test(APP));
+ok('conversationHomeTab maps groups and channels to Community',
+  /function conversationHomeTab\(mode\)[\s\S]{0,200}'community'[\s\S]{0,80}'chats'/.test(APP));
+
+{
+  const expectations = [
+    ['selectChat', "'direct'"],
+    ['selectGroupChat', "'group'"],
+    ['selectChannelFeed', "'channel'"],
+  ];
+  expectations.forEach(([fn, mode]) => {
+    const body = APP.slice(APP.indexOf('function ' + fn + '('));
+    ok(fn + ' syncs the tab as ' + mode,
+      body.slice(0, 3000).indexOf('syncTabToOpenConversation(' + mode + ')') !== -1);
+  });
+}
 
 /* ── 4. Every tab has the three ids the painter derives ────────────────── */
 section('4. Ids exist for every tab');

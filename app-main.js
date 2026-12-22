@@ -3488,14 +3488,24 @@ function applyTabChrome(tabName) {
   try { updateNavIndicator(tabName); } catch (e) {}
 }
 
-/* Opening a conversation means the user is on the Chats tab. Called from the
- * select* entry points (chat / group / channel feed) so the highlight always
- * follows the content, whichever tab the open was triggered from. Guards on
- * currentTab so it is a no-op in the common case and never re-renders the tab
- * while the caller is mid-open. */
-function syncTabToOpenConversation() {
+/* The tab a conversation BELONGS to. #chatArea is a sibling of the tab panes,
+ * so a group or channel conversation renders while Community stays the active
+ * tab - the rail must keep pointing at Community, not jump to Chats. Only a 1:1
+ * chat lives under Chats. */
+function conversationHomeTab(mode) {
+  return (mode === 'group' || mode === 'channel') ? 'community' : 'chats';
+}
+
+/* Called from the select* entry points (chat / group / channel feed) so the
+ * highlight follows the content, whichever tab the open came from. Mode-aware:
+ * forcing Chats here is what sent the user to the wrong tab after opening a
+ * group or channel from Community, and it also undid the notification
+ * deep-link that deliberately switches to Community first. Guards on
+ * currentTab so it is a no-op in the common case. */
+function syncTabToOpenConversation(mode) {
   try {
-    if (currentTab !== 'chats') switchTab('chats');
+    const want = conversationHomeTab(mode);
+    if (currentTab !== want) switchTab(want);
   } catch (e) {}
 }
 
@@ -6673,7 +6683,7 @@ function selectChat(user, el, opts) {
      the highlight here or the rail keeps pointing at the tab they came from
      while they read a conversation - the same "tab is not accurate" problem
      the boot fix addressed, just reached from a different entry point. */
-  syncTabToOpenConversation();
+  syncTabToOpenConversation('direct');
   // Persist the chat we're LEAVING so it reopens instantly next app-open,
   // then remember the newly selected chat as the last-open one.
   if (selectedUser && selectedUser.uid !== user.uid) saveChatMsgCache(selectedUser.uid);
@@ -16357,7 +16367,7 @@ function selectGroupChat(group) {
 
   currentChatMode = 'group';
   selectedGroup = group;
-  syncTabToOpenConversation();
+  syncTabToOpenConversation('group');
   listenGroupTyping(group && group.id);
   selectedUser = null;
   selectedChannel = null;
@@ -16963,6 +16973,13 @@ async function openGroupInfo() {
   document.getElementById('groupInfoMeta').textContent = `${selectedGroup.membersCount || 1} members`;
   document.getElementById('groupInfoDesc').textContent = selectedGroup.description || 'No description provided';
 
+  /* Show the modal BEFORE any await. It used to open after the members
+     round-trip, so tapping Info did nothing for a moment and then the card
+     appeared already mid-populate. Opening first makes the tap feel instant;
+     the members/media sections fill in underneath. */
+  modal.classList.add('active');
+  if (window.lucide) lucide.createIcons();
+
   const isOwner = selectedGroup.ownerUid === currentUser.uid;
   const isAdmin = isOwner || (selectedGroup.admins || []).includes(currentUser.uid);
 
@@ -17010,9 +17027,6 @@ async function openGroupInfo() {
 
   // Load WhatsApp-style Shared Media
   loadGroupSharedMedia();
-
-  modal.classList.add('active');
-  if (window.lucide) lucide.createIcons();
 }
 
 function renderGroupInfoMembers(filterText = '') {
@@ -17204,7 +17218,7 @@ async function deleteCurrentGroup() {
     const groupId = selectedGroup.id;
     await db.collection('groups').doc(groupId).delete();
     closeGroupInfo();
-    resetCommunityChatMode();
+    returnToCommunity();
     showNotifToast(`✓ Group "${groupName}" deleted`, 'success');
   } catch (err) {
     showNotifToast('Error deleting group: ' + err.message, 'error');
@@ -17243,7 +17257,7 @@ async function leaveCurrentGroup() {
 
     await batch.commit();
     closeGroupInfo();
-    resetCommunityChatMode();
+    returnToCommunity();
     showNotifToast('You left the group', 'info');
   } catch (err) {
     showNotifToast('Error leaving group: ' + err.message, 'error');
@@ -18051,7 +18065,7 @@ function selectChannelFeed(channel) {
   currentChatMode = 'channel';
   selectedChannel = channel;
   selectedGroup = null;
-  syncTabToOpenConversation();
+  syncTabToOpenConversation('channel');
   selectedUser = null;
   syncDesktopIdle();
   // A pin belongs to the channel it came from; leaving must not carry it over.
@@ -19055,6 +19069,12 @@ function openChannelInfo() {
   document.getElementById('channelInfoMeta').textContent = `${formatCount(selectedChannel.subscribersCount || 1)} subscribers • ${selectedChannel.category || 'General'}`;
   document.getElementById('channelInfoDesc').textContent = selectedChannel.description || 'No description';
 
+  /* Show the card before the async media fetch, same as the group panel: the
+     tap responds immediately and the media section fills in underneath instead
+     of the card appearing late and then shifting. */
+  modal.classList.add('active');
+  if (window.lucide) lucide.createIcons();
+
   const isOwner = selectedChannel.ownerUid === currentUser.uid;
   const isAdmin = isOwner || (selectedChannel.admins || []).includes(currentUser.uid);
 
@@ -19137,9 +19157,6 @@ function openChannelInfo() {
 
   // Load WhatsApp-style Shared Media
   loadChannelSharedMedia();
-
-  modal.classList.add('active');
-  if (window.lucide) lucide.createIcons();
 }
 
 async function dismissChannelAdmin(targetUid) {
@@ -19325,7 +19342,7 @@ async function deleteCurrentChannel() {
     const channelId = selectedChannel.id;
     await db.collection('channels').doc(channelId).delete();
     closeChannelInfo();
-    resetCommunityChatMode();
+    returnToCommunity();
     showNotifToast(`✓ Channel "${channelName}" deleted`, 'success');
   } catch (err) {
     showNotifToast('Error deleting channel: ' + err.message, 'error');
@@ -19366,6 +19383,17 @@ function handleChatPeerClick() {
 }
 
 // ── Reset from Community mode to 1:1 Direct Chat ───────────────────────────
+/* After leaving or deleting a group/channel the user belongs in the Community
+ * tab - that is where they came from and where the remaining groups/channels
+ * are. resetCommunityChatMode() alone left them on whatever tab they were on
+ * (usually Chats), so leaving a group dropped them into the 1:1 chat list. */
+function returnToCommunity() {
+  try {
+    resetCommunityChatMode();
+    if (currentTab !== 'community') switchTab('community');
+  } catch (e) {}
+}
+
 function resetCommunityChatMode() {
   currentChatMode = 'direct';
   selectedGroup = null;

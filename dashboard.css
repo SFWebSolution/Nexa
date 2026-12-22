@@ -10207,6 +10207,17 @@ input:user-valid {
   display: flex;
 }
 
+/* The comm modals used to be dead-centre, so any late content (members list,
+   shared media, a description wrap) grew the card and re-centred it - the top
+   edge jumped while the user was reading, which reads as the panel "shaking".
+   Anchoring near the top means growth extends downward only, and the card is
+   capped so it scrolls internally instead of stretching. */
+.comm-modal-overlay {
+  align-items: flex-start;
+  padding-top: max(16px, 4vh);
+  padding-bottom: 16px;
+}
+
 .comm-modal-card {
   background: rgba(18, 24, 34, 0.98);
   border: 1px solid var(--border-md);
@@ -10219,6 +10230,12 @@ input:user-valid {
   overflow: hidden;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   animation: commModalPop 0.25s var(--spring);
+}
+
+/* Re-asserted after the base 90vh cap: the overlay is top-anchored now, so the
+   card is limited to the space below that anchor and scrolls internally. */
+.comm-modal-card {
+  max-height: calc(100vh - max(16px, 4vh) - 16px);
 }
 
 @keyframes commModalPop {
@@ -11243,6 +11260,16 @@ input:user-valid {
 }
 
 /* Shared Media Grid (WhatsApp-style) */
+/* Reserve the shared-media area's height up front. The grid starts as a
+   "Loading media..." line and becomes two rows of square thumbs; without a
+   reserved height the card grew ~85px when the photos landed, re-centring
+   everything under the user's finger. A fixed min-height keeps the card's
+   geometry stable and the placeholder simply gets replaced in place. */
+.comm-media-grid {
+  min-height: 132px;
+  align-content: start;
+}
+
 .comm-media-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

@@ -5009,3 +5009,61 @@ highlighted, forever, until the user tapped something.
 - Guarded by `tests/tab-accuracy.test.js` (40 assertions): the single painter,
   `switchTab` delegation, the landing default, boot wiring and ordering, the
   markup defaults, id existence for all five tabs, conversation sync, and CRLF.
+
+## Community tab: routing + info-panel stability (do NOT regress)
+
+Reported: "if I leave a group or channel it takes me straight to Chats, which is
+not supposed to be so - at least it should take me to the Community tab" and
+"if I want to check the info of a group it will be as if it shakes somehow".
+
+### A conversation's tab depends on its KIND
+
+`#chatArea` is a **sibling of the tab panes**, not a child. So a group or
+channel conversation renders in the chat column while **Community stays the
+active tab**, and only a 1:1 chat lives under Chats.
+
+- `conversationHomeTab(mode)` -> `'community'` for `'group'`/`'channel'`,
+  `'chats'` otherwise. This is the single mapping.
+- `syncTabToOpenConversation(mode)` calls it and switches only when
+  `currentTab !== want`. Called from `selectChat('direct')`,
+  `selectGroupChat('group')`, `selectChannelFeed('channel')`.
+- **Do NOT hard-code `'chats'` in `syncTabToOpenConversation`.** Doing so threw
+  the user out of Community when they opened a group/channel, and it also undid
+  `nexaOpenNotifTarget`'s deliberate `switchTab('community')` before
+  `selectGroupChat(g)` — a group notification tap landed on Chats.
+- `returnToCommunity()` = `resetCommunityChatMode()` + `switchTab('community')`.
+  It replaces the bare `resetCommunityChatMode()` in `leaveCurrentGroup`,
+  `deleteCurrentGroup` and `deleteCurrentChannel`; the bare reset cleared the
+  chat mode but left the tab alone, so leaving a group dumped the user in Chats.
+  Do not go back to the bare reset on those three paths.
+
+### Info panels must open before they await, and must not resize the card
+
+The "shake" was two separate layout jumps, both measured:
+
+- `openGroupInfo()` / `openChannelInfo()` called `modal.classList.add('active')`
+  **after** the members round-trip, so the tap appeared dead for a beat and the
+  card then appeared already mid-populate. Both now activate the modal and run
+  `lucide.createIcons()` **before the first `await`**; the members/media sections
+  fill in underneath.
+- `.comm-modal-overlay` is **top-anchored** (`align-items: flex-start`,
+  `padding-top: max(16px, 4vh)`) instead of dead-centre. A centred card whose
+  late content grows re-centres itself, so the top edge moves while the user is
+  reading — measured **-42px top jump and 85px of growth** on desktop. Anchored,
+  the top edge is fixed (`topShift: 0` at 390/1280/1920) and growth extends
+  downward only.
+- `.comm-modal-card` is capped to the space below the anchor
+  (`max-height: calc(100vh - max(16px, 4vh) - 16px)`) and scrolls internally via
+  `.comm-info-scroll`. **The cap must be re-asserted AFTER the base
+  `.comm-modal-card { max-height: 90vh }` rule** — an earlier copy of the
+  override lost on equal specificity.
+- `.comm-media-grid` reserves `min-height: 132px` + `align-content: start`, so
+  the one-line "Loading media…" placeholder occupies the same box as the two
+  rows of square thumbnails that replace it. Without it the card grew ~85px when
+  the photos landed. It is shared by `groupMediaGrid` and `channelMediaGrid`.
+
+Guarded by `tests/community-nav-stability.test.js` (37 assertions): the
+mode->tab mapping, each selector's kind, `returnToCommunity` on all three
+leave/delete paths, modal-activation-before-first-await for both info panels,
+the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
+`tests/tab-accuracy.test.js` section 3b asserts the mode-aware contract.
