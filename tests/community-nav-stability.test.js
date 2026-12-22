@@ -133,6 +133,34 @@ ok('the shared-media grid reserves its height up front',
 ok('the media grid aligns to the start so the placeholder sits at the top',
   /\.comm-media-grid \{[^}]*align-content: start/.test(CSS));
 
+/* ── 5b. The entrance animation must not scale the card ───────────────
+   Frame-tracing a real open showed the card scaling 0.92 -> 1.004 -> 1.0
+   because `commModalPop` used `scale(0.92)` with `var(--spring)`, whose
+   overshoot is 1.4. On an ~848px panel that sweeps each edge ~34px and pushes
+   past 100% before settling - the panel lunges and wobbles, which is what the
+   user saw as "it shakes when I open the group details". A scale entrance is
+   fine for a small dialog; it is wrong for a tall panel. The animation is now
+   a short fade + 8px slide on a non-overshooting curve, so the card's height is
+   constant for the whole entrance.
+   Do NOT put `scale()` back into commModalPop or re-apply `var(--spring)` to it. */
+section('5b. The comm modal entrance does not scale');
+
+{
+  const kf = (CSS.match(/@keyframes commModalPop \{[^}]*\}[^}]*\}/) || [''])[0];
+  ok('commModalPop exists', kf.length > 0);
+  ok('commModalPop does not scale the card', !/scale\(/.test(kf));
+  ok('commModalPop still fades in', /opacity:\s*0/.test(kf) && /opacity:\s*1/.test(kf));
+  ok('commModalPop keeps a small slide', /translateY\(8px\)/.test(kf));
+
+  const rule = (CSS.match(/\.comm-modal-card \{[\s\S]*?\}/g) || []).join('\n');
+  ok('the card animation does not use the overshooting --spring token',
+    !/animation:\s*commModalPop[^;]*var\(--spring\)/.test(CSS));
+  ok('the card animation uses a non-overshooting easing',
+    /animation:\s*commModalPop\s+[\d.]+s\s+cubic-bezier/.test(CSS));
+  ok('the entrance is short enough not to read as movement',
+    /animation:\s*commModalPop\s+0\.1[0-9]s/.test(CSS));
+}
+
 /* ── 6. Line endings ───────────────────────────────────────────────────── */
 section('6. Line endings');
 for (const f of ['app-main.js', 'dashboard.css']) {

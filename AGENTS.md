@@ -5062,7 +5062,30 @@ The "shake" was two separate layout jumps, both measured:
   rows of square thumbnails that replace it. Without it the card grew ~85px when
   the photos landed. It is shared by `groupMediaGrid` and `channelMediaGrid`.
 
-Guarded by `tests/community-nav-stability.test.js` (37 assertions): the
+### The "shake" was the entrance ANIMATION, not the layout
+
+The layout fixes above made the card's top edge and height stable, but the
+group/channel info panels still visibly wobbled on open. Frame-tracing a real
+open showed why: `commModalPop` was `scale(0.92) translateY(10px)` on
+`var(--spring)`, and `--spring` is `cubic-bezier(0.34, 1.4, 0.64, 1)` — an
+overshoot of **1.4**. So the card scaled **0.92 -> 1.004 -> 1.0**: on an ~848px
+panel each edge sweeps ~34px, lunges at the user, overshoots past 100% and
+settles back. That is the "shakes somehow" report.
+
+- A scale entrance is fine for a small dialog. It is **wrong for a tall panel**,
+  where the same percentage moves the edges a long way.
+- `commModalPop` is now `opacity` + an 8px `translateY` on
+  `cubic-bezier(0.22, 0.61, 0.36, 1)` at `0.18s` — no `scale()`, no overshoot.
+  The card's height is **constant for the entire entrance** (verified: 848px on
+  every frame).
+- **Do NOT put `scale()` back into `commModalPop`, and do NOT re-apply
+  `var(--spring)` to it.** `--spring` stays for genuinely small things (badges,
+  menus, the send button pulse) where a little overshoot is the point.
+- `.wallpaper-modal` still uses `modalPopIn` (`scale(0.95)`, non-overshooting
+  ease). That is a normal modal entrance on a different surface — left alone
+  deliberately, not an oversight.
+
+Guarded by `tests/community-nav-stability.test.js` (44 assertions): the
 mode->tab mapping, each selector's kind, `returnToCommunity` on all three
 leave/delete paths, modal-activation-before-first-await for both info panels,
 the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
