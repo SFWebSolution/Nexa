@@ -4904,3 +4904,31 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   `tests/videos-desktop-seek.test.js` still asserts the wide-mode CSS contract
   (`body.nexa-wide-videos #tabPaneStories` is `position:fixed`, `width:auto`,
   `animation:none`).
+
+## Video "focus / theater" mode is REMOVED (do NOT re-add it)
+
+- The `maximize-2` button in the top-right of the video feed (`.nv-focus` /
+  `#nvFocusBtn` / `setFocus` / `toggleFocus` / `exitFocus` / `state.focused` /
+  `window.nexaVideosToggleFocus`, plus `#tabPaneStories.nv-focused` CSS in BOTH
+  `nexa-videos.css` and `dashboard.css`) is GONE.
+- **Why:** it existed to give a clip the whole Moments pane by hiding the
+  stories rail, the Moments header and the Videos header. Once the feed became
+  a SUB-PAGE of Home, that job was already done by `.videos-open` (the Home
+  list is `display:none` while the feed is open) and the rail had moved inside
+  `.home-pane`, so the `> .moments-rail` selector could not match. Measured
+  before deleting: **0px width gained on a phone, 0px width / 10px height on a
+  desktop**. It was a tap that returned nothing.
+- `tests/video-focus.test.js` now guards the REMOVAL (no `.nv-focus`/`.nv-focused`
+  /`nvFocusBtn`/`toggleFocus` anywhere, no orphaned empty media query, and the
+  `.videos-open` rule that replaced it). If you genuinely need a bigger player
+  later, that is a new feature with a new measurement - do not resurrect the
+  dead one.
+- The `.nv-sound` button is untouched and still top-right at 40px (38px under
+  480px). With `.nv-focus` gone it is the only control in that corner.
+
+## Home copy: no "24 hours" in the Your story tile
+
+- The tile reads **"Share something for the day"**. It used to say "for 24
+  hours", which is internal TTL language (the real expiry is `expireAt`, see
+  the stories notes) and reads like spec text on a marketing surface. Keep the
+  user-facing copy plain; the 24h mechanics are unchanged.

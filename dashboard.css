@@ -17520,18 +17520,6 @@ html.nexa-native .nx-cc-dot.online { animation: none; }
   /* Desktop has no bottom nav, so the feed never needs the clearance offset. */
   body.nexa-wide-videos #momentsVideosView.nv-clear-nav { --nv-nav-clear: 0px; }
 
-  /* Focus / theater mode on a big screen: the rail and headers are already
-     hidden by nexa-videos.css, so let the card use the whole pane instead of
-     staying a 520px column with dead space either side. Height still wins over
-     width so the video never distorts — the cap below keeps it 9:16-ish. */
-  body.nexa-wide-videos #tabPaneStories.nv-focused {
-    padding: 0 12px;
-  }
-  body.nexa-wide-videos #tabPaneStories.nv-focused #momentsVideosView {
-    max-width: min(100%, 62vh);
-    margin: 8px auto;
-    border-radius: 16px;
-  }
 }
 
 /* Short laptop screens: keep the card from towering over the fold. */
