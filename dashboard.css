@@ -19173,3 +19173,28 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
     border-radius: 9px;
   }
 }
+
+/* Unread total on the desktop tab rail. .nav-unread-badge lives inside
+   .mobile-bottom-nav, which is display:none above 768px - so the count only
+   ever existed on phones. Same look, anchored to the rail button instead. */
+.s-tab-btn { position: relative; }
+
+.s-tab-unread-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  z-index: 5;
+  pointer-events: none;
+}
+

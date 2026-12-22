@@ -87,6 +87,7 @@ function check(name, cond, extra) {
     // Drive it the way production does — via a push event on the worker scope.
     console.log("\n\u2500\u2500 a closed-app push is logged \u2500\u2500");
     await page.evaluate(async () => {
+      const TEST_UID = "u_test_history";
       const reg = await navigator.serviceWorker.ready;
       // The worker is live; post a message it will ignore, then log directly
       // by dispatching into its own DB (same schema the SW writes).
@@ -107,6 +108,7 @@ function check(name, cond, extra) {
           title: "Chidi",
           body: "liked your video",
           data: { isVideo: true, isVideoLike: true, videoId: "vid_abc", chatUid: "u1", timestamp: String(Date.now()) },
+          uid: TEST_UID,
           at: Date.now()
         });
         tx.oncomplete = res;
@@ -117,12 +119,13 @@ function check(name, cond, extra) {
 
     // Now drain through the REAL SW message handler (this is the production path).
     const drained = await page.evaluate(async () => {
+      const TEST_UID = "u_test_history";
       const reg = await navigator.serviceWorker.ready;
       return await new Promise((resolve) => {
         const ch = new MessageChannel();
         const timer = setTimeout(() => resolve({ timeout: true }), 4000);
         ch.port1.onmessage = (ev) => { clearTimeout(timer); resolve(ev.data); };
-        reg.active.postMessage({ type: "nexa-notif-flush" }, [ch.port2]);
+        reg.active.postMessage({ type: "nexa-notif-flush", uid: TEST_UID }, [ch.port2]);
       });
     });
 
@@ -136,12 +139,13 @@ function check(name, cond, extra) {
 
     // Second drain must be empty — the worker clears after reading.
     const second = await page.evaluate(async () => {
+      const TEST_UID = "u_test_history";
       const reg = await navigator.serviceWorker.ready;
       return await new Promise((resolve) => {
         const ch = new MessageChannel();
         const timer = setTimeout(() => resolve({ timeout: true }), 4000);
         ch.port1.onmessage = (ev) => { clearTimeout(timer); resolve(ev.data); };
-        reg.active.postMessage({ type: "nexa-notif-flush" }, [ch.port2]);
+        reg.active.postMessage({ type: "nexa-notif-flush", uid: TEST_UID }, [ch.port2]);
       });
     });
     check("the queue is emptied after a drain", second && second.ok && second.rows.length === 0,

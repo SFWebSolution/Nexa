@@ -550,9 +550,71 @@ function setAllNotif(on) {
   persistNotificationSettings();
 }
 
+/* Which importance tiers may buzz the device.
+
+   Kept under its own key because the SERVICE WORKER reads it too. A worker
+   cannot see localStorage, so persistNotifTierPrefs() also mirrors the map
+   into Cache Storage - see the note there. Values default from the shared
+   classifier so page and worker agree when nothing is stored. */
+const NEXA_NOTIF_TIERS_KEY = "nexa_notif_tiers";
+
+function loadNotifTierPrefs() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(NEXA_NOTIF_TIERS_KEY) || "null"); } catch (e) {}
+  const base = (typeof nexaNotifTierPrefs === "function")
+    ? nexaNotifTierPrefs({ tiers: saved })
+    : { high: true, normal: true, low: false };
+  notificationSettings.tiers = base;
+  return base;
+}
+
+function persistNotifTierPrefs() {
+  const map = notificationSettings.tiers || {};
+  try { localStorage.setItem(NEXA_NOTIF_TIERS_KEY, JSON.stringify(map)); } catch (e) {}
+  /* Mirror into Cache Storage so the service worker can read it.
+     A worker has no localStorage, and a push often arrives long after
+     this page was closed - there is nobody to message, so the value has
+     to be somewhere both contexts can see. */
+  try {
+    if (self.caches) {
+      caches.open('nexa-notif-prefs').then(cache => {
+        cache.put('/__nexa_tier_prefs', new Response(JSON.stringify(map), {
+          headers: { 'Content-Type': 'application/json' }
+        }));
+      }).catch(() => {});
+    }
+  } catch (e) {}
+}
+
+function setNotifTier(tier, on) {
+  if (!notificationSettings.tiers) loadNotifTierPrefs();
+  notificationSettings.tiers[tier] = !!on;
+  persistNotifTierPrefs();
+  updateNotifTierUI();
+}
+
+function updateNotifTierUI() {
+  const apply = (id, on) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", on);
+  };
+  const t = notificationSettings.tiers || { high: true, normal: true, low: false };
+  apply("tierHigh", t.high !== false);
+  apply("tierNormal", t.normal !== false);
+  apply("tierLow", t.low === true);
+}
+
+function toggleNotifTier(tier) {
+  if (!notificationSettings.tiers) loadNotifTierPrefs();
+  setNotifTier(tier, !notificationSettings.tiers[tier]);
+}
+window.toggleNotifTier = toggleNotifTier;
+window.updateNotifTierUI = updateNotifTierUI;
+
 function persistNotificationSettings() {
   notificationSettings.all = isNotifAllOn();
   localStorage.setItem("notificationSettings", JSON.stringify(notificationSettings));
+  persistNotifTierPrefs();
   updateNotifUI();
 }
 
@@ -563,8 +625,10 @@ function loadNotificationSettings() {
       notificationSettings = Object.assign({}, notificationSettings, JSON.parse(saved));
     }
   } catch (e) {}
+  loadNotifTierPrefs();
   notificationSettings.all = isNotifAllOn();
   updateNotifUI();
+  updateNotifTierUI();
 }
 
 function updateNotifUI() {
@@ -1224,7 +1288,7 @@ async function flushPendingPushHistory() {
         resolve(Array.isArray(payload.rows) ? payload.rows : []);
       };
       try {
-        reg.active.postMessage({ type: 'nexa-notif-flush' }, [ch.port2]);
+        reg.active.postMessage({ type: 'nexa-notif-flush', uid: currentUser.uid }, [ch.port2]);
       } catch (e) {
         clearTimeout(timer);
         resolve([]);
@@ -1232,8 +1296,15 @@ async function flushPendingPushHistory() {
     });
 
     let filed = 0;
+    const myUid = currentUser.uid;
     rows.forEach((row) => {
       const data = row.data || {};
+      /* Only file pushes that are provably MINE. A cached/older service
+         worker can still hand back the whole unscoped queue, and a push
+         with no recipientUid cannot be attributed to anyone - filing it
+         is how one account ended up showing another account's activity. */
+      const forUid = row.uid || data.recipientUid || "";
+      if (forUid !== myUid) return;
       const target = notifTargetForData(data);
       if (!target) return; // nothing to deep-link to; skip rather than dead-end
       recordNotificationHistory({
@@ -1621,12 +1692,39 @@ function sendPushNotification(title, body, targetUidOverride = null, extraData =
   // COLLAPSE into one instead of stacking (2-3 per message).
   const notifId = extraData.messageId || extraData.msgId || ('n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
 
+  /* Importance tier. Stamped onto the payload so the RECEIVER's worker can
+     honour it - the receiver's own preferences are what decide, but the
+     classification travels with the event. Without this the worker would
+     have to re-derive the kind from the title text. */
+  const tier = (typeof nexaNotifTier === "function")
+    ? nexaNotifTier({
+        kind: extraData.kind || "",
+        isMention: extraData.isMention,
+        mentionAll: extraData.mentionAll,
+        isConnect: extraData.isConnect,
+        isFollow: extraData.isFollow,
+        isVideo: extraData.isVideo,
+        isStory: extraData.isStory,
+        isGroup: extraData.isGroup
+      })
+    : "high";
+
   const data = {
     senderUid: currentUser ? currentUser.uid : null,
+    /* WHO this is for, stamped by the sender. The receiver's service
+       worker buffers pushes that arrive while the app is closed, and one
+       browser profile can hold several accounts - without a recipient id
+       it cannot tell whose queue an entry belongs to, so the first
+       account to open drained everybody's. */
     timestamp: String(Date.now()),
     isCall: isCall ? "true" : "false",
     messageId: notifId,
-    ...extraData
+    tier: tier,
+    ...extraData,
+    // Re-asserted after the spread: extraData is caller-supplied, and
+    // letting it choose the recipient would file this push under
+    // someone else's history. The send target is the authority.
+    recipientUid: targetUid || ""
   };
   // Where a tap on the OS notification should land (the SW reads this).
   if (!data.click_action) data.click_action = notifClickAction(data);
@@ -1667,6 +1765,7 @@ function notifyPeerOfMessage(msg, opts) {
   // deep-links straight into this conversation on tap.
   const preview = (opts && opts.previewText) ? opts.previewText : msgPreviewText(msg);
   sendPushNotification(name, preview, msg.to, {
+    kind: 'message',
     messageId: msg.messageId,
     chatUid: currentUser.uid
   });
@@ -6743,19 +6842,27 @@ function updateTotalUnreadBadge() {
   let total = 0;
   for (const uid in unreadMessages) total += unreadMessages[uid] || 0;
   const label = total > 99 ? '99+' : String(total);
-  const navBtn = document.getElementById("navBtnChats");
-  if (!navBtn) return;
-  let badge = navBtn.querySelector(".nav-unread-badge");
-  if (total > 0) {
-    if (!badge) {
-      badge = document.createElement("span");
-      badge.className = "nav-unread-badge";
-      navBtn.appendChild(badge);
+
+  /* TWO badges, one per navigation surface. The mobile bottom nav is
+     display:none on desktop, so painting only #navBtnChats meant the
+     count simply did not exist on a PC - the user saw unread messages
+     with no number anywhere. Each surface is painted independently. */
+  const paint = (btn, cls) => {
+    if (!btn) return;
+    let badge = btn.querySelector("." + cls);
+    if (total > 0) {
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = cls;
+        btn.appendChild(badge);
+      }
+      badge.textContent = label;
+    } else if (badge) {
+      badge.remove();
     }
-    badge.textContent = label;
-  } else if (badge) {
-    badge.remove();
-  }
+  };
+  paint(document.getElementById("navBtnChats"), "nav-unread-badge");
+  paint(document.getElementById("sTabChats"), "s-tab-unread-badge");
 }
 
 async function updateOnline(on) {
@@ -6855,6 +6962,15 @@ function setupHeartbeat() {
     if (document.visibilityState === "visible") {
       updateOnline(true);
       resumeAllAudio();
+      /* Coming back to the tab is a READ moment for the chat that is
+         already open. While hidden we deliberately stop auto-marking, so
+         whatever arrived in the meantime is still unread and still
+         counted - sweep it now that the user can see it. */
+      if (typeof selectedUser !== "undefined" && selectedUser &&
+          typeof currentChatMode !== "undefined" && currentChatMode === "direct" &&
+          !isSelfChat()) {
+        markRead(selectedUser.uid);
+      }
     }
   });
 
@@ -7290,7 +7406,15 @@ function loadMessages() {
       // Mark newly-arrived, unread messages as read — batched into a single
       // write so opening a chat with many unread messages is one request, not
       // one update per message.
-      const unread = snap.docs.filter(d => !(d.data().read));
+      /* ONLY mark as read when the user is actually looking at the chat.
+         This listener stays subscribed while the tab is in the background,
+         so marking unconditionally cleared unread for messages nobody had
+         seen yet - the conversation silently read itself and the badge
+         never had anything to show. Deferring leaves the count standing
+         until they come back; the next snapshot (or the visibility
+         handler) sweeps it once the chat is really in front of them. */
+      const watching = document.visibilityState === "visible";
+      const unread = watching ? snap.docs.filter(d => !(d.data().read)) : [];
       if (unread.length) {
         const batch = db.batch();
         const now = Date.now();
@@ -8830,7 +8954,8 @@ async function toggleReact(msgId, emoji) {
     sendPushNotification(
       '🎉 New reaction!',
       `${myName} reacted ${emoji} to your message`,
-      msg.from
+      msg.from,
+      { kind: 'reaction' }
     );
   }
 }
@@ -15678,7 +15803,7 @@ async function submitCreateGroup() {
     const addedUids = memberUids.filter(u => u && u !== currentUser.uid);
     if (addedUids.length) {
       sendPushNotification(`👥 ${name}`, `${nexaMyPushName()} added you to the group`, null, {
-        isGroup: true, groupAdded: true, recipientUids: addedUids, chatUid: docRef.id
+        isGroup: true, groupAdded: true, kind: 'group_added', recipientUids: addedUids, chatUid: docRef.id
       });
     }
 
@@ -16921,7 +17046,7 @@ async function submitAddMembersToGroup() {
     // Notify the added members (they otherwise only discover it on next open).
     if (addedUids.length) {
       sendPushNotification(`👥 ${selectedGroup.name || 'Group'}`, `${nexaMyPushName()} added you to the group`, null, {
-        isGroup: true, groupAdded: true, recipientUids: addedUids, chatUid: groupId
+        isGroup: true, groupAdded: true, kind: 'group_added', recipientUids: addedUids, chatUid: groupId
       });
     }
     openGroupInfo();
@@ -18597,7 +18722,7 @@ async function submitChannelComment() {
           `${selectedChannel.name || 'Channel'} · Reply`,
           text,
           replyContext.authorUid,
-          { chatUid: selectedChannel.id }
+          { chatUid: selectedChannel.id, kind: 'comment' }
         );
       }
       await sendChannelPostWithExtras({

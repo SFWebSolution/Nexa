@@ -6,6 +6,10 @@
 
 importScripts("https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging-compat.js");
+// Shared importance classifier - the page and this worker MUST agree on what
+// counts as important, so the rule table lives in one file rather than being
+// reimplemented on each side.
+importScripts("/nexa-notif-tier.js");
 
 firebase.initializeApp({
   apiKey: "AIzaSyBczCrV1vpJB_0DTsbBDupTXQuEV7l5IDg",
@@ -17,6 +21,30 @@ firebase.initializeApp({
 });
 
 const messaging = firebase.messaging();
+
+/* Which tiers may buzz the phone, as the user configured them.
+
+   A service worker has NO localStorage, so the page mirrors the setting into
+   Cache Storage (same origin, visible to both) and this reads it back. Cache
+   rather than a message round-trip because a push can arrive long after the
+   page was closed - there is nobody to ask.
+
+   A missing entry returns null so the caller applies the module defaults, not
+   "push everything": an event the user muted must not come back because a read
+   failed. */
+const NEXA_TIER_PREFS_URL = "/__nexa_tier_prefs";
+
+async function nexaReadTierPrefs() {
+  try {
+    if (!self.caches) return null;
+    const cache = await caches.open("nexa-notif-prefs");
+    const res = await cache.match(NEXA_TIER_PREFS_URL);
+    if (!res) return null;
+    return await res.json();
+  } catch (e) {
+    return null;
+  }
+}
 
 // ─── Single notification path (background) ───
 // For data-only FCM messages there are two ways the SW can learn about a
@@ -33,6 +61,15 @@ function nexaSafePath(value) {
   return s.slice(0, 512);
 }
 self.addEventListener("push", (event) => {
+  /* waitUntil() MUST be registered synchronously inside the listener.
+     The tier preference lives in Cache Storage (see nexaReadTierPrefs),
+     so the decision is async - but awaiting it here before calling
+     waitUntil() would let the browser finish the event first and tear
+     the worker down mid-notification. Hand the whole job over instead. */
+  event.waitUntil(nexaHandlePush(event));
+});
+
+async function nexaHandlePush(event) {
   console.log("[firebase-messaging-sw.js] Native push event received:", event);
 
   let payload = {};
@@ -58,6 +95,25 @@ self.addEventListener("push", (event) => {
   const icon = data.icon || "/icon-192.png";
   const badge = data.badge || "/icon-192.png";
   const isCall = title.includes("Call") || data.isCall === "true";
+
+  /* Importance tier decides whether this becomes an OS notification.
+     Everything still goes into the history queue below - the split exists
+     so ambient activity (views, follows, broadcast fan-out) waits for the
+     user in Notification History instead of buzzing the phone.
+     Classification is shared with the page via /nexa-notif-tier.js so the
+     two can never disagree about what is important. */
+  const tierApi = self.NexaNotifTier;
+  const tier = tierApi ? tierApi.nexaNotifTier({
+    kind: data.kind || "",
+    isMention: data.isMention,
+    mentionAll: data.mentionAll,
+    isConnect: data.isConnect,
+    isFollow: data.isFollow,
+    isVideo: data.isVideo,
+    isStory: data.isStory,
+    isGroup: data.isGroup
+  }) : "high";
+  const showOs = isCall || !tierApi || tierApi.nexaNotifShouldPush(tier, await nexaReadTierPrefs());
 
   // Stable tag per message so duplicate pushes (e.g. the same message sent to
   // multiple of the user's FCM tokens) COLLAPSE into a single notification
@@ -85,28 +141,35 @@ self.addEventListener("push", (event) => {
     ]
   };
 
-  event.waitUntil(
-    self.registration.showNotification(title, options)
-  );
-
   // A push that lands while the app is closed used to exist ONLY as an OS
   // notification — it never reached the in-app Notification History, so
   // activity that happened overnight was simply absent from the feed. Park a
   // compact copy here; the page drains it on next boot (nexa-notif-flush).
   // IndexedDB, not Cache: this is per-event data, not a response body.
-  event.waitUntil(nexaLogPush(data, title, body));
+  //
+  // Recorded FIRST and independently of the tier. The history entry is the half
+  // that must never depend on the decision to buzz - gating it would turn a
+  // low-priority event into no event at all.
+  await nexaLogPush(data, title, body);
+
+  /* A low-priority event must NOT buzz the device - recording it above is all
+     it gets. `showOs` comes from the tier plus the user's preference; a call
+     always rings. */
+  if (showOs) {
+    await self.registration.showNotification(title, options);
+  }
 
   // Auto-dismiss after 10 seconds so the user doesn't have to clear it
   // manually (WhatsApp-style). Calls keep requireInteraction and are NOT
   // auto-dismissed (they need a deliberate answer/decline).
-  if (!isCall) {
+  if (showOs && !isCall) {
     setTimeout(() => {
       self.registration.getNotifications({ tag: tag }).then(notifs => {
         notifs.forEach(n => n.close());
       }).catch(() => {});
     }, 10000);
   }
-});
+}
 
 // NOTE: onBackgroundMessage is intentionally NOT registered. It wraps the same
 // push event as the handler above and would create duplicate notifications.
@@ -149,6 +212,13 @@ async function nexaLogPush(data, title, body) {
         title: String(title || "").slice(0, 120),
         body: String(body || "").slice(0, 240),
         data: data || {},
+        /* WHO this push was for. Without it the queue is anonymous and
+           the first account to open the app drains every other
+           account's pushes into its own history - the "notification
+           arrived on my phone but the history showed up on my other
+           account on the PC" bug. Older pushes have no uid; they are
+           kept under "" and never shown to anyone. */
+        uid: String((data && data.recipientUid) || ""),
         at: Number(data.timestamp) || Date.now()
       });
       tx.oncomplete = () => resolve();
@@ -182,8 +252,15 @@ async function nexaLogPush(data, title, body) {
   }
 }
 
-// The page asks for everything logged while it was closed, then asks us to clear.
-async function nexaReadPushes() {
+// The page asks for the pushes that are ITS OWN while it was closed.
+//
+// Scoped by uid: one browser profile can hold several Nexa accounts, and
+// the queue is shared between them. Handing every row to whoever opens
+// first is what leaked one account's activity into another's history.
+// Rows written before uid stamping existed (uid === "") are deliberately
+// never returned - we cannot prove they belong to the caller, and guessing
+// is exactly the bug.
+async function nexaReadPushes(uid) {
   const db = await nexaOpenPushDb();
   const rows = await new Promise((resolve, reject) => {
     const tx = db.transaction(NEXA_PUSH_STORE, "readonly");
@@ -192,14 +269,22 @@ async function nexaReadPushes() {
     req.onerror = () => reject(req.error);
   });
   db.close();
-  return rows;
+  if (!uid) return [];
+  return rows.filter((r) => r && r.uid === uid);
 }
 
-async function nexaClearPushes() {
+// Clears only the rows that were handed out. A blanket clear() would wipe
+// pushes still queued for a DIFFERENT account in this browser profile.
+async function nexaClearPushes(ids) {
   const db = await nexaOpenPushDb();
   await new Promise((resolve) => {
     const tx = db.transaction(NEXA_PUSH_STORE, "readwrite");
-    tx.objectStore(NEXA_PUSH_STORE).clear();
+    const store = tx.objectStore(NEXA_PUSH_STORE);
+    if (Array.isArray(ids)) {
+      ids.forEach((id) => { try { store.delete(id); } catch (e) {} });
+    } else {
+      store.clear();
+    }
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();
   });
@@ -213,10 +298,10 @@ self.addEventListener("message", (event) => {
   const reply = (payload) => { try { if (port) port.postMessage(payload); } catch (e) {} };
 
   event.waitUntil(
-    nexaReadPushes()
+    nexaReadPushes(msg.uid)
       .then((rows) => {
         reply({ ok: true, rows: rows });
-        return nexaClearPushes();
+        return nexaClearPushes(rows.map((r) => r && r.id));
       })
       .catch((e) => reply({ ok: false, error: String(e && e.message || e), rows: [] }))
   );
@@ -258,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v28-no-account-switcher';
+const CACHE_NAME = 'nexa-v29-notif-tiers';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -269,6 +354,7 @@ const ASSETS_TO_CACHE = [
   '/dashboard.css',
   '/nexa-voice-room.css',
   '/nexa-voice-room.js',
+  '/nexa-notif-tier.js',
   '/nexa-videos.css',
   '/nexa-videos.js',
   '/nexa-season.css',

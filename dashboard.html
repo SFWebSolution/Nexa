@@ -1151,6 +1151,33 @@
                 </div>
                 <div class="notif-toggle" id="tabNotifConnections" onclick="toggleNotif('connections')"></div>
               </div>
+              <div class="notif-item notif-item-btn notif-item-info-only" style="pointer-events:none;">
+                <div class="notif-item-info">
+                  <label class="notif-item-label" style="font-weight:700;">What rings your phone</label>
+                  <div class="notif-item-desc">Everything still appears in Notification History. This only controls which ones buzz the device.</div>
+                </div>
+              </div>
+              <div class="notif-item">
+                <div class="notif-item-info">
+                  <label class="notif-item-label">Important</label>
+                  <div class="notif-item-desc">Messages, group messages, @mentions and connection requests</div>
+                </div>
+                <div class="notif-toggle" id="tierHigh" onclick="toggleNotifTier('high')"></div>
+              </div>
+              <div class="notif-item">
+                <div class="notif-item-info">
+                  <label class="notif-item-label">Activity</label>
+                  <div class="notif-item-desc">Reactions, comments, story replies and being added to a group</div>
+                </div>
+                <div class="notif-toggle" id="tierNormal" onclick="toggleNotifTier('normal')"></div>
+              </div>
+              <div class="notif-item">
+                <div class="notif-item-info">
+                  <label class="notif-item-label">Everything else</label>
+                  <div class="notif-item-desc">Views, follows and channel broadcasts — history only by default</div>
+                </div>
+                <div class="notif-toggle" id="tierLow" onclick="toggleNotifTier('low')"></div>
+              </div>
               <div class="notif-item notif-item-btn" onclick="openNotificationHistory()">
                 <div class="notif-item-info">
                   <label class="notif-item-label"><i data-lucide="clock" style="width: 14px; height: 14px;"></i> Notification History</label>
@@ -2403,6 +2430,7 @@
   <script>if (typeof Peer === 'undefined') { document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>'); }</script>
   <script src="https://unpkg.com/lucide@0.469.0"></script>
   <script>if (typeof lucide === "undefined") { document.write('<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"><\/script>'); }</script>
+<script defer src="nexa-notif-tier.js?v=1"></script>
 <script defer src="nexa-identity-cooldown.js?v=1"></script>
 <script defer src="app-main.js?v=1"></script>
 <div class="modal-overlay" id="profilePicModal" onclick="closeProfilePicModal(event)">

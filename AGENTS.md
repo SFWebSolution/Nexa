@@ -742,11 +742,59 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   (`POST_NOTIFICATIONS`) and the native channel. For the APK, `adb logcat -s
   NexaFCM` shows `save-token HTTP 200` when registration lands.
 
+## Notification importance tiers — high / normal / low (do NOT regress)
+- **A push event has a TIER, and the tier decides whether the phone buzzes.**
+  Everything is still recorded in Notification History; the tier only gates the
+  OS notification. Ambient activity (views, follows, broadcast fan-out) should
+  wait for the user instead of interrupting them.
+- `nexa-notif-tier.js` is the ONE classifier, loaded by BOTH `dashboard.html`
+  (classic script, `window.nexaNotifTier`) and the service worker via
+  `importScripts` (`self.NexaNotifTier`). It exposes `nexaNotifTier(event)`,
+  `nexaNotifShouldPush(tier, prefs)`, `nexaNotifTierPrefs(settings)` and the
+  `TIERS`/`DEFAULTS` maps (also mirrored as flat globals for the classic
+  script). There is no `nexaNotifDefaultPrefs` — use `DEFAULTS` or
+  `nexaNotifTierPrefs({})`. Do NOT
+  duplicate the mapping anywhere — page and worker disagreeing about what is
+  important is the bug this module exists to prevent.
+- Defaults: **high** = 1:1 message, group message, group @mention/@all,
+  connection request/accept, call. **normal** = group-added, story post,
+  reaction, video like, channel admin reply. **low** = follow, view, and any
+  other ambient signal (no OS notification by default).
+- **Calls always ring**, regardless of tier or preference — that exemption lives
+  in the worker and in `buildFCMPayload`'s Android branch, not in the classifier.
+- `app-main.js` stamps the tier onto the payload at SEND time (`buildFCMPayload`
+  forwards `data.tier`), so the receiver never has to guess.
+- **The worker must not read `localStorage` — it doesn't have any.** The page
+  mirrors `nexa_notif_tiers` into **Cache Storage** (`caches.open('nexa-notif-prefs')`,
+  key `/__nexa_tier_prefs`) from `persistNotifTierPrefs()`, and
+  `nexaReadTierPrefs()` in the SW reads it back. Cache rather than a postMessage
+  round-trip because a push often arrives long after the page was closed.
+- **`waitUntil()` must be registered SYNCHRONOUSLY in the push listener.** The
+  preference read is async, so the listener hands the whole job to
+  `nexaHandlePush(event)` (`event.waitUntil(nexaHandlePush(event))`) instead of
+  awaiting first — awaiting inside the listener lets the browser finish the
+  event and tear the worker down mid-notification.
+- **History is logged BEFORE and independently of the tier gate.** A muted event
+  must still appear in Notification History; gating `nexaLogPush` behind
+  `showOs` would turn a low-priority event into no event at all.
+- `tests/notification-tiers.test.js` **executes the real `nexaHandlePush()`**
+  against stubs (shown vs logged), so the tier logic is behaviour-tested, not
+  just regex-matched. When stubbing a worker, make `self === globalThis` — that
+  identity is what makes `self.NexaNotifTier` resolve.
+- Backend (`nexa-backend/server.js`, `buildFCMPayload`): `recipientUid` is
+  re-asserted AFTER the `...safeData` spread so a caller cannot re-point
+  attribution, and a `tier:"low"` payload omits the `android.notification`
+  block (the data message still ships, so the app records it silently).
+
 ## Notification History (app-main.js + dashboard.html/dashboard.css)
-- Stored per-user in Firestore `notifHistory/{uid}` as `{items:[], updatedAt, lastViewedAt}` (`recordNotificationHistory`, capped at `NEXA_NOTIF_HISTORY_MAX`=50 items).
+- **LOCAL, not Firestore.** Stored per-user per-device in `localStorage` under
+  `nexa_notif_history_<uid>` (`_nhKey`/`_nhLoad`/`_nhSave`) as
+  `{items:[], lastViewedAt, updatedAt}`, capped at `NEXA_NOTIF_HISTORY_MAX`=50.
+  The old `notifHistory/{uid}` doc cost ONE READ + ONE WRITE per notification —
+  do NOT move it back to Firestore. Consequence: history is per-device.
 - Entry lives ONLY in **Settings** (row uses `.notif-item-count` badge `#notifHistoryCount` + `openNotificationHistory()`), NOT in Profile — do NOT re-add a Profile button.
 - **Badge shows UNREAD count**, not total: `updateNotificationHistoryBadge()` filters `items` by `at > lastViewedAt`; docs written before `lastViewedAt` existed default the view time to 0, so pre-existing history reads as unread until first viewed.
-- **Opening the history STAMPS `lastViewedAt: Date.now()`** (merge write) and then refreshes the badge, so viewing clears the unread badge. `renderSettingsTab()` calls `updateNotificationHistoryBadge()`; `renderProfileTab()` must NOT.
+- **Opening the history STAMPS `lastViewedAt: Date.now()`** and then refreshes the badge, so viewing clears the unread badge. `renderSettingsTab()` calls `updateNotificationHistoryBadge()`; `renderProfileTab()` must NOT.
 - **Clear history** = `clearNotificationHistory(btn)` (two-step confirm: first tap arms "Sure?", second tap wipes). Writes `{items: [], lastViewedAt: now}` with merge, swaps the list to the `nhEmptyStateHtml()` empty state, refreshes badge. Clear button lives in the modal header (`.nh-clear-btn`).
 - Retains the existing `.nh-item` list rendering (icon/title/body/`relTime(at)`) and `closeNotificationHistory()`.
 - Remember: `dashboard.html`/`dashboard.css` are CRLF — preserve after editing.

@@ -177,7 +177,8 @@ console.log("\n4c) notifications: connection requests, group-added, @all");
   // Group-added push on both create and add-members.
   ok("create-group notifies added members", /addedUids = memberUids\.filter\(u => u && u !== currentUser\.uid\);[\s\S]{0,160}?added you to the group/.test(appJs));
   ok("add-members notifies added members", /addedUids = Array\.from\(selectedGroupMemberUids\)[\s\S]{0,400}?added you to the group/.test(appJs));
-  ok("group-added push tagged isGroup+groupAdded", /isGroup: true, groupAdded: true, recipientUids: addedUids/.test(appJs));
+  ok("group-added push tagged isGroup+groupAdded", /isGroup: true, groupAdded: true,[^}]*?recipientUids: addedUids/.test(appJs));
+  ok("group-added carries an explicit importance kind", /groupAdded: true,[^}]*?kind: 'group_added'/.test(appJs));
 
   // @all: popup row, insert, expansion, single combined push, highlight.
   ok("mention popup shows an @all row", /mention-row mention-row-all" onclick="insertMentionAll\(\)"/.test(appJs));
