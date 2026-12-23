@@ -1584,14 +1584,23 @@ html.nexa-native .nv-watermark {
 .nv-feed-posts .nv-author { font-size: 14px; }
 .nv-feed-posts .nv-author-pic { width: 34px; height: 34px; border-width: 0; }
 .nv-feed-posts .nv-caption {
-  /* In flow under the header the caption is not fighting for room with the
-     action rail, so it can breathe - but it still clamps so one long caption
-     cannot push the picture off-screen. */
   max-height: 4.5em;
   -webkit-line-clamp: 4;
   color: var(--text-0, #e9eef6);
   opacity: 0.92;
   font-size: 13.5px;
+}
+
+/* The caption lives UNDER the actions, the way a social post reads. In the
+   header it would sit above the picture like a clip's title. */
+.nv-feed-posts .nv-post-foot {
+  padding: 0 14px 14px;
+}
+.nv-feed-posts .nv-post-foot .nv-caption {
+  margin: 0;
+  padding: 0;
+  text-shadow: none;
+  line-height: 1.45;
 }
 
 /* The picture. The stage sizes to the photo instead of forcing a reel frame,

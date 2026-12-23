@@ -5131,7 +5131,16 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
 - **Card = a POST, not a reel (do NOT regress).** `photoCardHtml()` reuses the video
   card's `.nv-meta` (header) and delegated like/comment/share/save/download handlers,
   but the LAYOUT is a normal social post: `.nv-post-head` → `.nv-post-media` →
-  `.nv-post-rail`, all in flow. A photo used to share the video stage exactly
+  `.nv-post-rail` → `.nv-post-foot` (caption), all in flow.
+- **The caption goes UNDER the picture, and photos carry NO reel chrome.** A video
+  caption is a title above the clip, so `metaHtml(v)` renders it inside the header;
+  a post caption is the text under the picture. `metaHtml(v, { withCaption: false })`
+  suppresses it for photos and `photoCardHtml` renders it itself in `.nv-post-foot`
+  after the rail. Photos also skip `watermarkHtml()` — the `N @handle` mark is
+  branding burned over a playing clip and just scrawls text onto a still (the video
+  card at the OTHER `watermarkHtml()` call site keeps it). Locked in by
+  `tests/moments.test.js` ("caption is rendered after the action rail", "no reel
+  watermark") and by the browser suite's reading-order checks. A photo used to share the video stage exactly
   (full-bleed, one card per screen, caption + rail floating ON the picture); that
   read as "a video that isn't playing" and the snapping full-height card pushed the
   picture off-screen, so photos looked like they'd landed in the wrong place. The

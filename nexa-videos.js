@@ -901,7 +901,8 @@
       (following ? 'Following' : 'Follow') + '</button>';
   }
 
-  function metaHtml(v) {
+  function metaHtml(v, opts) {
+    const withCaption = !(opts && opts.withCaption === false);
     return '' +
       '<div class="nv-meta" data-sig="' + esc(metaSig(v)) + '">' +
         '<div class="nv-author-row">' +
@@ -913,7 +914,7 @@
           '</div>' +
           followBtnHtml(v) +
         '</div>' +
-        (v.caption ? '<div class="nv-caption">' + taggedTextHtml(v.caption) + '</div>' : '') +
+        (withCaption && v.caption ? '<div class="nv-caption">' + taggedTextHtml(v.caption) + '</div>' : '') +
       '</div>';
   }
 
@@ -950,12 +951,15 @@
     const badge = multi ? '<div class="nv-slide-count" id="nvCount-' + esc(v.id) + '">1/' + imgs.length + '</div>' : '';
     return '' +
       '<div class="nv-card nv-card-photo" data-id="' + esc(v.id) + '" data-uid="' + esc(v.uid || '') + '">' +
-        '<div class="nv-post-head">' + metaHtml(v) + '</div>' +
+        // Header is author-only: the caption belongs UNDER the picture, the way
+        // a post reads, not above it like a clip's title.
+        '<div class="nv-post-head">' + metaHtml(v, { withCaption: false }) + '</div>' +
         '<div class="nv-post-media">' +
           '<div class="nv-carousel" id="nvCar-' + esc(v.id) + '">' + slides + '</div>' +
           badge +
           dots +
-          watermarkHtml(v) +
+          // No watermark here: the `N @handle` mark is reel branding burned
+          // over a playing clip. On a photo it just scrawls text on the picture.
           '<div class="nv-heart" id="nvHeart-' + esc(v.id) + '">' +
             '<i data-lucide="heart" style="width:84px;height:84px;"></i></div>' +
         '</div>' +
@@ -976,6 +980,9 @@
           '<div class="nv-rail-more" data-act="more" data-id="' + esc(v.id) + '">' +
             '<i data-lucide="more-vertical" style="width:20px;height:20px;"></i></div>' +
         '</div>' +
+        // Caption under the actions. Same tagged renderer as a video caption,
+        // so #hashtags and @mentions stay tappable.
+        (v.caption ? '<div class="nv-post-foot"><div class="nv-caption">' + taggedTextHtml(v.caption) + '</div></div>' : '') +
       '</div>';
   }
 

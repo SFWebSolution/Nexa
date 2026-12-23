@@ -105,7 +105,14 @@ console.log('\n4b. Moment = post layout');
   ok('a photo card has an action row below the picture',
     /class="nv-post-rail"/.test(fn) && fn.indexOf('nv-post-media') < fn.indexOf('nv-post-rail'));
   ok('the post reuses the shared meta block (no parallel implementation)',
-    /metaHtml\(v\)/.test(fn));
+    /metaHtml\(v[,)]/.test(fn));
+  ok('the post header does not carry the caption (it goes under the picture)',
+    /metaHtml\(v, \{ withCaption: false \}\)/.test(fn));
+  ok('the caption is rendered after the action rail',
+    /class="nv-post-foot"/.test(fn) &&
+    fn.indexOf('nv-post-rail') < fn.indexOf('nv-post-foot'));
+  ok('a photo card paints no reel watermark',
+    !/watermarkHtml/.test(fn));
   ok('a photo card no longer paints the full-bleed video shade',
     !/nv-shade/.test(fn));
   ok('the photo feed drops reel snapping',

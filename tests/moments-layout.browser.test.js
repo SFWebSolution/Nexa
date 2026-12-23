@@ -320,6 +320,29 @@ const fs = require('fs');
   check('the action rail shows the real like count', content[0] && content[0].likeCount === '3',
         'likes=' + (content[0] && content[0].likeCount));
 
+  const reading = await page.evaluate(() => {
+    const c = document.querySelector('#nexaMomentsRoot .nv-card-photo');
+    const y = (sel) => { const n = c.querySelector(sel); return n ? n.getBoundingClientRect().y : null; };
+    return {
+      author: y('.nv-author-name'), media: y('.nv-post-media'),
+      rail: y('.nv-post-rail'), caption: y('.nv-post-foot .nv-caption'),
+      watermark: !!c.querySelector('.nv-watermark'),
+      captionInHead: !!c.querySelector('.nv-post-head .nv-caption'),
+      progress: !!c.querySelector('.nv-progress'),
+      video: !!c.querySelector('video'),
+    };
+  });
+  check('a Moment reads author -> picture -> actions -> caption',
+        reading.author < reading.media && reading.media < reading.rail &&
+        reading.rail < reading.caption,
+        JSON.stringify(reading));
+  check('the caption sits UNDER the picture, not above it', reading.captionInHead === false,
+        'captionInHead=' + reading.captionInHead);
+  check('no reel branding is burned onto the photo', reading.watermark === false,
+        'watermark=' + reading.watermark);
+  check('a Moment has no video chrome', reading.progress === false && reading.video === false,
+        JSON.stringify({ progress: reading.progress, video: reading.video }));
+
   const painted = await page.evaluate(() => {
     const card = document.querySelector('#nexaMomentsRoot .nv-card-photo');
     const img = card && card.querySelector('.nv-post-media img, .nv-carousel img');
