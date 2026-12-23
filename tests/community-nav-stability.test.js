@@ -121,6 +121,10 @@ ok('the comm modal overlay is top-anchored, not centred',
   /\.comm-modal-overlay \{[^}]*align-items: flex-start/.test(CSS));
 ok('the overlay reserves a top offset',
   /\.comm-modal-overlay \{[^}]*padding-top: max\(16px, 4vh\)/.test(CSS));
+ok('the card has a STABLE height, not a content-sized one',
+  /\.comm-modal-card \{[^}]*height: calc\(100vh - max\(16px, 4vh\) - 16px\)/.test(CSS));
+ok('the info scroller is a shrinking flex child (min-height:0)',
+  /\.comm-info-scroll \{[^}]*min-height: 0/.test(CSS));
 ok('the card is capped to the space below the anchor',
   /max-height: calc\(100vh - max\(16px, 4vh\) - 16px\)/.test(CSS));
 ok('the cap is re-asserted AFTER the base 90vh rule', (() => {

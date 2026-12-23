@@ -10232,9 +10232,14 @@ input:user-valid {
   animation: commModalPop 0.18s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
-/* Re-asserted after the base 90vh cap: the overlay is top-anchored now, so the
-   card is limited to the space below that anchor and scrolls internally. */
+/* A STABLE height, not a content-sized one. The 1:1 Chat Info panel feels
+   right because it is fixed at 100% height and therefore physically cannot
+   resize - the group/channel card sized itself to its content, so it grew when
+   the member list and shared media landed, and that growth is what read as a
+   shake. Capping with max-height alone still allowed growth up to the cap.
+   Fixed height + internal scrolling in .comm-info-scroll = nothing can move. */
 .comm-modal-card {
+  height: calc(100vh - max(16px, 4vh) - 16px);
   max-height: calc(100vh - max(16px, 4vh) - 16px);
 }
 
@@ -10482,6 +10487,8 @@ input:user-valid {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .comm-info-hero {
