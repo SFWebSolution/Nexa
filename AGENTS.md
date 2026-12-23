@@ -5098,6 +5098,13 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   search (`searchTokens`) and the profile grid all work for photos with no second
   implementation. A doc with **no `kind`** is a video (everything posted before
   Moments existed), so nothing needed migrating.
+- **Moments copy must never say "video".** Both feeds run through the same module and
+  `state.kind` is the only discriminator, so hardcoded copy leaks across: delete asked
+  "Delete this video?" over a photo, the empty state said "No videos yet", search said
+  "Search videos" and its tab read "Videos". Use the `noun()` helper ('Moment' vs
+  'video') or an explicit `state.kind === 'photo'` ternary for any user-facing string
+  in `nexa-videos.js`. Locked in by `tests/moments.test.js`, which also asserts the
+  literal "Delete this video?" no longer exists anywhere in the file.
 - **The two feeds never mix (asserted, not assumed).** `keepKind()`/`kindFilter()` are
   the single point of separation: Moments queries `where('kind','==','photo')` and
   rejects anything else client-side, Videos reads unfiltered and keeps only

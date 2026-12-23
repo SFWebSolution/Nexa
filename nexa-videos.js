@@ -568,6 +568,11 @@
   function keepKind(v, kind) {
     return kind === 'photo' ? v.kind === 'photo' : v.kind !== 'photo';
   }
+  /* User-facing noun for the CURRENT feed. Both feeds run through this one
+     module, so copy that hardcodes "video" leaks onto Moments ("Delete this
+     video?" over a photo). Always ask here instead. */
+  function noun() { return state.kind === 'photo' ? 'Moment' : 'video'; }
+
   /* A photo post's first image, used anywhere a single thumbnail is needed. */
   function photoCover(v) {
     if (!v) return '';
@@ -1589,7 +1594,7 @@
   function toggleSave(id, btn) {
     btn.classList.toggle('saved');
     const saved = btn.classList.contains('saved');
-    if (!myUid()) { toast('Sign in to save videos', 'error'); return; }
+    if (!myUid()) { toast('Sign in to save ' + (state.kind === 'photo' ? 'Moments' : 'videos'), 'error'); return; }
     // Seed the button from the mirror on first sight so a re-opened video shows
     // the right state (the count below is only the aggregate).
     state.savedMine[id] = saved;
@@ -1761,7 +1766,8 @@
             '<div class="nv-search-field">' +
               '<i data-lucide="search" style="width:16px;height:16px;"></i>' +
               '<input id="nvSearchInput" type="search" autocomplete="off" ' +
-                'placeholder="Search videos, #tags or @people" ' +
+                'placeholder="Search ' + (state.kind === 'photo' ? 'Moments' : 'videos') +
+                ', #tags or @people" ' +
                 'oninput="nexaVideosSearchInput(this.value)">' +
               '<button class="nv-search-clear" id="nvSearchClear" onclick="nexaVideosSearchClear()" ' +
                 'aria-label="Clear" style="display:none;">' +
@@ -1770,7 +1776,8 @@
           '</div>' +
           '<div class="nv-search-tabs">' +
             '<button class="nv-search-tab active" id="nvSearchTabVideos" ' +
-              'onclick="nexaVideosSearchTab(this.dataset.k)" data-k="videos">Videos</button>' +
+              'onclick="nexaVideosSearchTab(this.dataset.k)" data-k="videos">' +
+              (state.kind === 'photo' ? 'Moments' : 'Videos') + '</button>' +
             '<button class="nv-search-tab" id="nvSearchTabPeople" ' +
               'onclick="nexaVideosSearchTab(this.dataset.k)" data-k="people">People</button>' +
           '</div>' +
@@ -2073,10 +2080,11 @@
   }
 
   async function deleteVideo(id) {
+    const what = noun();
     const ok = window.nexaConfirm
-      ? await window.nexaConfirm('Delete this video? This cannot be undone.',
-          { title: 'Delete video?', okLabel: 'Delete', danger: true })
-      : window.confirm('Delete this video?');
+      ? await window.nexaConfirm('Delete this ' + what + '? This cannot be undone.',
+          { title: 'Delete ' + what + '?', okLabel: 'Delete', danger: true })
+      : window.confirm('Delete this ' + what + '?');
     if (!ok) return;
     try {
       const ref = window.db.collection('videos').doc(id);
@@ -2089,10 +2097,17 @@
       state.myVideos = state.myVideos.filter(v => v.id !== id);
       const card = document.querySelector('.nv-card[data-id="' + id + '"]');
       if (card) card.remove();
-      if (!state.videos.length) renderEmpty('No videos yet. Be the first to post one!');
-      toast('Video deleted', 'success');
+      if (!state.videos.length) {
+        renderEmpty(state.kind === 'photo'
+          ? 'No Moments yet. Be the first to post one!'
+          : 'No videos yet. Be the first to post one!');
+      }
+      toast(state.kind === 'photo' ? 'Moment deleted' : 'Video deleted', 'success');
       if (el('nvMyVideosList')) renderMyVideos();
-    } catch (err) { toast('Could not delete video', 'error'); console.warn(err); }
+    } catch (err) {
+      toast('Could not delete ' + noun(), 'error');
+      console.warn(err);
+    }
   }
 
   // ── long-press: playback speed ───────────────────────────────────────────

@@ -113,6 +113,16 @@ console.log('\n4b. Moment = post layout');
     fn.indexOf('nv-post-rail') < fn.indexOf('nv-post-foot'));
   ok('a photo card paints no reel watermark',
     !/watermarkHtml/.test(fn));
+  ok('the feed has a kind-aware noun helper',
+    /function noun\(\) \{ return state\.kind === 'photo' \? 'Moment' : 'video'; \}/.test(vids));
+  ok('deleting a Moment does not ask "Delete this video?"',
+    !/Delete this video\?/.test(vids) && /'Delete this ' \+ what \+ '\?/.test(vids));
+  ok('the Moments empty state says Moments, not videos',
+    /No Moments yet\. Be the first to post one!/.test(vids));
+  ok('the search box is kind-aware on Moments',
+    /state\.kind === 'photo' \? 'Moments' : 'videos'/.test(vids));
+  ok('the search tab reads Moments on the photo feed',
+    /state\.kind === 'photo' \? 'Moments' : 'Videos'/.test(vids));
   ok('a photo card no longer paints the full-bleed video shade',
     !/nv-shade/.test(fn));
   ok('the photo feed drops reel snapping',
