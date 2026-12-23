@@ -2953,12 +2953,23 @@ function openMoments() {
 
 /* Videos sub-page inside Home. nexa-videos.js still mounts into the same
    #nexaVideosRoot, so nothing in the feed changes - only how it is reached. */
+/* The two Home sub-pages are SIBLINGS, so a stale `open` on the other one
+   splits the pane height between them (each got half, so a Moment never filled
+   the screen). Whichever is opening closes the other. */
+function closeSiblingHomeSubPage(keepId) {
+  ['homeVideosPage', 'homeMomentsPage'].forEach(function (id) {
+    if (id === keepId) return;
+    const n = document.getElementById(id);
+    if (n) n.classList.remove('open');
+  });
+}
+
 function openHomeVideos() {
   activeMomentsSubTab = 'videos';
+  closeSiblingHomeSubPage('homeVideosPage');
   const page = document.getElementById('homeVideosPage');
   if (page) page.classList.add('open');
-  // The Home list must step aside: both are children of the pane, so leaving
-  // it displayed would push the feed below the fold.
+  // Both are children of the pane, so leaving the list up pushes the feed down.
   const pane = document.getElementById('tabPaneStories');
   if (pane) pane.classList.add('videos-open');
   syncVideosNavClearance(true);
@@ -2972,6 +2983,7 @@ function openHomeVideos() {
 }
 
 function openHomeMoments() {
+  closeSiblingHomeSubPage('homeMomentsPage');
   const page = document.getElementById('homeMomentsPage');
   if (page) page.classList.add('open');
   const pane = document.getElementById('tabPaneStories');

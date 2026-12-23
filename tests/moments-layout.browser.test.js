@@ -1,0 +1,389 @@
+const { chromium } = require('/tmp/node_modules/playwright');
+const fs = require('fs');
+
+/*
+ * Browser test (needs Playwright + a static server on :12000):
+ *   node tests/moments-layout.browser.js
+ *
+ * Drives the REAL nexa-videos.js module against a stubbed Firestore, then
+ * measures where the photo actually lands on screen. The point is to prove a
+ * Moment renders as a POST in the Moments feed (header / picture / actions in
+ * flow) and that the picture is genuinely visible, not pushed off-screen.
+ */
+(async () => {
+  const browser = await chromium.launch();
+  const results = [];
+  const check = (n, c, d) => results.push({ n, ok: !!c, d });
+
+  const VW = Number(process.env.VW || 420);
+  const THEME = process.env.THEME || '';
+  const page = await browser.newPage({ viewport: { width: VW, height: 900 } });
+  page.on('pageerror', (e) => console.log('PAGEERR', e.message));
+
+  // Stub Firestore before any app script runs.
+  await page.addInitScript(() => {
+    const DOCS = [
+      {
+        id: 'v1', kind: 'video', uid: 'u2', authorName: 'Ada', authorPhoto: '',
+        caption: 'A clip', videoUrl: 'https://example.com/v.mp4',
+        likes: 1, commentsCount: 0, shares: 0, views: 4, createdAt: Date.now() - 7200000,
+      },
+      {
+        id: 'p1', kind: 'photo', uid: 'u2', authorName: 'Ada', authorPhoto: '',
+        caption: 'Sunset over the bay',
+        images: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAyCAIAAACh0Q7HAAAAMElEQVR4nO3NsQ0AAAgDoJ7u5/YMB0nYSWZviMVisVgsFovFYrFYLBaLxWKxWPw5Lk5VsNbByljPAAAAAElFTkSuQmCC', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAyCAIAAACh0Q7HAAAAMElEQVR4nO3NsQ0AAAgDoJ7u5/YMB0nYSWZviMVisVgsFovFYrFYLBaLxWKxWPw5Lk5VsNbByljPAAAAAElFTkSuQmCC'],
+        likes: 3, commentsCount: 1, shares: 0, views: 9, createdAt: Date.now() - 3600000,
+      },
+      {
+        id: 'p2', kind: 'photo', uid: 'u3', authorName: 'Kwame', authorPhoto: '',
+        caption: 'Lagos traffic, as usual',
+        images: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAyCAIAAACh0Q7HAAAAMElEQVR4nO3NsQ0AAAgDoJ7u5/YMB0nYSWZviMVisVgsFovFYrFYLBaLxWKxWPw5Lk5VsNbByljPAAAAAElFTkSuQmCC'],
+        likes: 12, commentsCount: 4, shares: 1, views: 40, createdAt: Date.now() - 7200000,
+      },
+    ];
+    const snapFor = (docs) => ({
+      docs: docs.map((d) => ({ id: d.id, data: () => d })),
+      forEach(fn) { docs.forEach((d) => fn({ id: d.id, data: () => d })); },
+      size: docs.length,
+      empty: docs.length === 0,
+    });
+    const query = {
+      where: () => query,
+      orderBy: () => query,
+      limit: () => query,
+      startAfter: () => query,
+      onSnapshot: (cb) => { setTimeout(() => cb(snapFor(DOCS)), 0); return () => {}; },
+      get: () => Promise.resolve(snapFor(DOCS)),
+    };
+    const docRef = () => ({
+      get: () => Promise.resolve({ exists: false, data: () => ({}), id: 'x' }),
+      set: () => Promise.resolve(),
+      update: () => Promise.resolve(),
+      delete: () => Promise.resolve(),
+      onSnapshot: (cb) => { setTimeout(() => cb({ exists: false, data: () => ({}) }), 0); return () => {}; },
+    });
+    const coll = () => Object.assign({}, query, { doc: docRef, add: () => Promise.resolve({ id: 'x' }) });
+    window.db = {
+      collection: coll,
+      doc: docRef,
+      batch: () => ({ set() {}, update() {}, delete() {}, commit: () => Promise.resolve() }),
+      fieldValue: { serverTimestamp: () => 0, increment: (n) => n, arrayUnion: () => [], arrayRemove: () => [] },
+    };
+    window.nexaCurrentUser = { uid: 'me', displayName: 'Me', photoURL: '' };
+    window.currentUser = window.nexaCurrentUser;
+    window.nexaRelationshipWith = () => ({ following: 'none', followers: 'none' });
+    window.nexaProfileOpen = () => {};
+    window.nexaHandleOf = (v) => (v && v.authorName) || '';
+    window.nexaNoteQuotaError = () => {};
+    window.nexaVideosOpenComposer = () => {};
+    window.__viewerCalls = [];
+    window.openMediaViewer = (url, kind) => { window.__viewerCalls.push({ url, kind }); };
+    window.lucide = { createIcons: () => {} };
+    window.__stubDb = window.db;
+    window.localStorage.setItem('nexa_videos_sound', '0');
+  });
+
+  // Keep the dashboard from bouncing to login.html (no Firebase session here).
+  await page.route('**/app-main.js*', async (route) => {
+    let src = fs.readFileSync('/workspace/project/Nexa/app-main.js', 'utf8');
+    src = src.replace(/window\.location\.href\s*=\s*wanted[\s\S]*?"login\.html";/g, 'void 0;');
+    src = src.replace(/window\.location\.href\s*=\s*"login\.html[^"]*";/g, 'void 0;');
+    await route.fulfill({ status: 200, contentType: 'application/javascript', body: src });
+  });
+  if (THEME) await page.addInitScript((t) => { window.__THEME__ = t; }, THEME);
+  await page.goto('http://localhost:12000/dashboard.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2600);
+
+  const out = await page.evaluate(async () => {
+    const sp = document.getElementById('nexaSplash'); if (sp) sp.style.display = 'none';
+    // app-main.js has since replaced window.db with the real Firestore.
+    window.db = window.__stubDb;
+    window.nexaCurrentUser = window.currentUser = { uid: 'me', displayName: 'Me', photoURL: '' };
+    if (window.__THEME__ === 'nexa') document.documentElement.setAttribute('data-theme', 'nexa');
+    // Open the Moments page the same way the Home rail does.
+    const pageEl = document.getElementById('homeMomentsPage');
+    if (pageEl) pageEl.classList.add('open');
+    if (typeof openHomeMoments === 'function') openHomeMoments();
+    else if (window.nexaMomentsOpen) window.nexaMomentsOpen();
+    await new Promise((r) => setTimeout(r, 700));
+
+    const diag = {
+      hasApi: typeof window.nexaMomentsOpen === 'function',
+      root: !!document.getElementById('nexaMomentsRoot'),
+      rootBuilt: (document.getElementById('nexaMomentsRoot') || {}).dataset,
+      rootHtml: (document.getElementById('nexaMomentsRoot') || {}).innerHTML,
+    };
+    const feed = document.querySelector('#nexaMomentsRoot .nv-feed');
+    const card = feed && feed.querySelector('.nv-card-photo');
+    if (!card) return { error: 'no photo card rendered', diag, feedHtml: feed ? feed.innerHTML.slice(0, 300) : 'no feed' };
+
+    const r = (sel) => {
+      const n = card.querySelector(sel);
+      if (!n) return null;
+      const b = n.getBoundingClientRect();
+      return { x: +b.x.toFixed(1), y: +b.y.toFixed(1), w: +b.width.toFixed(1), h: +b.height.toFixed(1), bottom: +b.bottom.toFixed(1) };
+    };
+    const cs = (sel, prop) => {
+      const n = card.querySelector(sel);
+      return n ? getComputedStyle(n)[prop] : null;
+    };
+
+    const head = r('.nv-post-head');
+    const media = r('.nv-post-media');
+    const rail = r('.nv-post-rail');
+    const feedBox = feed.getBoundingClientRect();
+
+    return {
+      hasPostClass: feed.classList.contains('nv-feed-posts'),
+      cardH: +card.getBoundingClientRect().height.toFixed(1),
+      feedH: +feedBox.height.toFixed(1),
+      head, media, rail,
+      snapType: getComputedStyle(feed).scrollSnapType,
+      cardSnap: getComputedStyle(card).scrollSnapAlign,
+      metaPos: cs('.nv-post-head .nv-meta', 'position'),
+      imgFit: cs('.nv-slide img', 'objectFit'),
+      soundDisplay: (() => {
+        const b = document.querySelector('#nexaMomentsRoot .nv-sound');
+        return b ? getComputedStyle(b).display : 'absent';
+      })(),
+      captionText: (card.querySelector('.nv-caption') || {}).textContent || '',
+      slideCount: card.querySelectorAll('.nv-slide').length,
+      hasLike: !!card.querySelector('[data-act="like"]'),
+      hasComment: !!card.querySelector('[data-act="comment"]'),
+      hasShare: !!card.querySelector('[data-act="share"]'),
+      // Is the picture actually within the visible feed area?
+      mediaVisible: media ? (media.y + media.h) > feedBox.y && media.y < (feedBox.y + feedBox.height) : false,
+    };
+  });
+
+  console.log(JSON.stringify(out, null, 1));
+
+  if (out.error) {
+    check('a Moment renders', false, out.error);
+  } else {
+    check('the Moments feed scrolls like a post feed (no snap)', out.snapType === 'none', 'snap=' + out.snapType);
+    check('the post card does not snap', out.cardSnap === 'none', 'snap=' + out.cardSnap);
+    check('the card is a post, not a full-screen reel', out.cardH < out.feedH, 'card=' + out.cardH + ' feed=' + out.feedH);
+    check('the header sits ABOVE the picture', out.head && out.media && out.head.y < out.media.y,
+      out.head && out.media ? 'head.y=' + out.head.y + ' media.y=' + out.media.y : 'missing');
+    check('the actions sit BELOW the picture', out.media && out.rail && out.rail.y >= out.media.bottom - 1,
+      out.media && out.rail ? 'rail.y=' + out.rail.y + ' media.bottom=' + out.media.bottom : 'missing');
+    check('the picture has real height on screen', out.media && out.media.h > 150, 'h=' + (out.media && out.media.h));
+    check('the picture is inside the visible feed area', out.mediaVisible);
+    check('the meta block is in flow (not floating on the image)', out.metaPos === 'static', 'position=' + out.metaPos);
+    check('the picture fills the post frame (cover)', out.imgFit === 'cover', 'fit=' + out.imgFit);
+    check('the sound toggle is hidden for posts', out.soundDisplay === 'none', 'display=' + out.soundDisplay);
+    check('all photos in the post are present', out.slideCount === 2, 'slides=' + out.slideCount);
+    check('the caption renders', /Sunset/.test(out.captionText), 'caption=' + out.captionText);
+    check('the post keeps like/comment/share actions',
+      out.hasLike && out.hasComment && out.hasShare,
+      'like=' + out.hasLike + ' comment=' + out.hasComment + ' share=' + out.hasShare);
+  }
+
+  // ── Tapping a Moment's picture opens it full-size ───────────────────────
+  const tap = await page.evaluate(async () => {
+    window.db = window.__stubDb;
+    window.nexaCurrentUser = window.currentUser = { uid: 'me', displayName: 'Me', photoURL: '' };
+    window.__viewerCalls = [];
+    // app-main.js declares openMediaViewer as a top-level function, which
+    // replaces the init-script stub - re-install it here.
+    window.openMediaViewer = (url, kind) => { window.__viewerCalls.push({ url, kind }); };
+    const card = document.querySelector('#nexaMomentsRoot .nv-card-photo');
+    if (!card) return { error: 'no card' };
+    const img = card.querySelector('.nv-slide img');
+    img.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 300 }));
+    await new Promise((r) => setTimeout(r, 120));
+    return { calls: window.__viewerCalls.slice(), imgSrc: img.getAttribute('src') };
+  });
+  console.log('tap: ' + JSON.stringify(tap));
+  if (tap.error) {
+    check('tapping a Moment opens the picture', false, tap.error);
+  } else {
+    check('tapping a Moment opens the picture full-size', tap.calls.length === 1, 'calls=' + tap.calls.length);
+    check('it opens as an image (not a video)', tap.calls[0] && tap.calls[0].kind === 'image',
+      'kind=' + (tap.calls[0] && tap.calls[0].kind));
+    check('it opens the photo that was tapped', tap.calls[0] && tap.calls[0].url === tap.imgSrc,
+      'url=' + (tap.calls[0] && tap.calls[0].url));
+  }
+
+  // ── The Videos reel must be completely unaffected ──────────────────────
+  const vid = await page.evaluate(async () => {
+    window.db = window.__stubDb;
+    window.nexaCurrentUser = window.currentUser = { uid: 'me', displayName: 'Me', photoURL: '' };
+    if (typeof openHomeVideos === 'function') openHomeVideos();
+    else if (window.NexaVideos) window.NexaVideos.open(null, { kind: 'video', hostId: 'nexaVideosRoot' });
+    await new Promise((r) => setTimeout(r, 800));
+    const feed = document.querySelector('#nexaVideosRoot .nv-feed');
+    const card = feed && feed.querySelector('.nv-card');
+    if (!card) return { error: 'no video card' };
+    const fb = feed.getBoundingClientRect();
+    const cb = card.getBoundingClientRect();
+    return {
+      isPostFeed: feed.classList.contains('nv-feed-posts'),
+      snapType: getComputedStyle(feed).scrollSnapType,
+      cardSnap: getComputedStyle(card).scrollSnapAlign,
+      cardH: +cb.height.toFixed(1),
+      feedH: +fb.height.toFixed(1),
+      isPhotoClass: card.classList.contains('nv-card-photo'),
+      soundDisplay: (() => {
+        const b = document.querySelector('#nexaVideosRoot .nv-sound');
+        return b ? getComputedStyle(b).display : 'absent';
+      })(),
+      railPos: (() => {
+        const n = card.querySelector('.nv-rail');
+        return n ? getComputedStyle(n).position : null;
+      })(),
+    };
+  });
+  console.log('videos: ' + JSON.stringify(vid));
+
+  if (vid.error) {
+    check('the Videos feed still renders', false, vid.error);
+  } else {
+    check('the video feed did NOT switch to post mode', vid.isPostFeed === false);
+    check('the video feed still snaps one-per-screen', vid.snapType === 'y mandatory', 'snap=' + vid.snapType);
+    check('a video card still snaps', vid.cardSnap === 'start', 'snap=' + vid.cardSnap);
+    check('a video card is still full-screen', Math.abs(vid.cardH - vid.feedH) < 2, 'card=' + vid.cardH + ' feed=' + vid.feedH);
+    check('the video card is not the photo variant', vid.isPhotoClass === false);
+    check('the video sound toggle is still visible', vid.soundDisplay !== 'none', 'display=' + vid.soundDisplay);
+    check('the video action rail still floats over the clip', vid.railPos === 'absolute', 'position=' + vid.railPos);
+  }
+
+  // Opening Videos closed the Moments sub-page (they are mutually exclusive,
+  // so the open one owns the pane height). Re-open it before measuring.
+  await page.evaluate(async () => {
+    window.db = window.__stubDb;
+    window.nexaCurrentUser = window.currentUser = { uid: 'me', displayName: 'Me', photoURL: '' };
+    if (typeof openHomeMoments === 'function') openHomeMoments();
+    await new Promise((r) => setTimeout(r, 900));
+  });
+  await page.waitForTimeout(400);
+
+  const stack = await page.evaluate(() => {
+    const feed = document.querySelector('#nexaMomentsRoot .nv-feed');
+    const cards = feed ? Array.from(feed.querySelectorAll('.nv-card-photo')) : [];
+    if (cards.length < 2) return { cards: cards.length };
+    const a = cards[0].getBoundingClientRect();
+    const b = cards[1].getBoundingClientRect();
+    return {
+      cards: cards.length,
+      snapType: getComputedStyle(feed).scrollSnapType,
+      scrollable: feed.scrollHeight > feed.clientHeight + 4,
+      // A POST stacks BELOW the previous one; a reel means each card owns the screen.
+      secondBelowFirst: b.y >= a.bottom - 2,
+      firstShorterThanFeed: a.height < feed.clientHeight - 2,
+      cardH: Math.round(a.height), feedH: feed.clientHeight,
+      vh: window.innerHeight, cardW: Math.round(a.width),
+      pages: ['homeVideosPage','homeMomentsPage'].map(id => {
+        const n = document.getElementById(id);
+        return [id, n ? n.classList.contains('open') : null,
+                n ? Math.round(n.getBoundingClientRect().height) : null,
+                n ? getComputedStyle(n).display : null];
+      }),
+      paneOpen: (()=>{const p=document.getElementById('tabPaneStories');
+        return p ? [p.classList.contains('videos-open'), Math.round(p.getBoundingClientRect().height)] : null;})(),
+      chain: (()=>{ const out=[]; let n=feed;
+        while(n && n!==document.body){ const r=n.getBoundingClientRect();
+          out.push([n.id||n.className.split(' ')[0]||n.tagName, Math.round(r.width), Math.round(r.height)]);
+          n=n.parentElement; }
+        return out; })(),
+    };
+  });
+  check('both Moments posts render in one feed', stack.cards >= 2, 'cards=' + stack.cards);
+  check('posts STACK vertically (second sits below the first)',
+        stack.secondBelowFirst === true, JSON.stringify(stack));
+  check('a post is shorter than the feed, so several share the screen',
+        stack.firstShorterThanFeed === true, JSON.stringify(stack));
+  check('the Moments feed does NOT snap per card', stack.snapType === 'none', 'snap=' + stack.snapType);
+  check('the Moments feed scrolls', stack.scrollable === true, JSON.stringify(stack));
+  // The Home sub-pages are siblings, so a stale `open` on the other one halves
+  // the pane and no post ever fills the screen.
+  check('only ONE Home sub-page is open at a time', (stack.pages || []).filter((p) => p[1]).length === 1,
+        JSON.stringify(stack.pages));
+
+  const content = await page.evaluate(() => {
+    const feed = document.querySelector('#nexaMomentsRoot .nv-feed');
+    const cards = Array.from(feed.querySelectorAll('.nv-card-photo'));
+    return cards.map((c) => ({
+      caption: (()=>{const n=c.querySelector('.nv-caption'); return n ? n.textContent.trim() : null;})(),
+      author: (()=>{const n=c.querySelector('.nv-author-name'); return n ? n.textContent.trim() : null;})(),
+      imgs: c.querySelectorAll('.nv-post-media img').length,
+      likeCount: (()=>{const n=c.querySelector('.nv-rail-like .nv-rail-count'); return n ? n.textContent.trim() : null;})(),
+    }));
+  });
+  check('every Moment shows its author handle', content.every((c) => /^@\w/.test(c.author || '')),
+        JSON.stringify(content.map((c) => c.author)));
+  check('every Moment shows its caption', content.every((c) => !!c.caption),
+        JSON.stringify(content.map((c) => c.caption)));
+  check('the first Moment renders its whole carousel', content[0] && content[0].imgs === 2,
+        'imgs=' + (content[0] && content[0].imgs));
+  check('the action rail shows the real like count', content[0] && content[0].likeCount === '3',
+        'likes=' + (content[0] && content[0].likeCount));
+
+  const painted = await page.evaluate(() => {
+    const card = document.querySelector('#nexaMomentsRoot .nv-card-photo');
+    const img = card && card.querySelector('.nv-post-media img, .nv-carousel img');
+    if (!img) return null;
+    const r = img.getBoundingClientRect();
+    return { w: img.naturalWidth, h: img.naturalHeight, complete: img.complete,
+             visW: Math.round(r.width), visH: Math.round(r.height),
+             fit: getComputedStyle(img).objectFit };
+  });
+  check('the Moment picture actually decodes', !!painted && painted.w > 0 && painted.h > 0,
+        JSON.stringify(painted));
+  check('the Moment picture occupies the post stage', !!painted && painted.visW > 100 && painted.visH > 100,
+        painted ? painted.visW + 'x' + painted.visH : 'none');
+
+  await page.waitForTimeout(600);   // .nv-rail-btn transitions its colour
+  const contrast = await page.evaluate(() => {
+    const card = document.querySelector('#nexaMomentsRoot .nv-card-photo');
+    if (!card) return null;
+    const lum = (c) => {
+      const m = c.match(/\d+(\.\d+)?/g);
+      if (!m) return null;
+      const p = m.slice(0, 3).map(Number).map((v) => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    };
+    const cr = (fg, bg) => {
+      const a = lum(fg), b = lum(bg);
+      if (a == null || b == null) return null;
+      return +(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(2));
+    };
+    const bg = getComputedStyle(card).backgroundColor;
+    const pick = (sel) => {
+      const n = card.querySelector(sel);
+      return n ? cr(getComputedStyle(n).color, bg) : null;
+    };
+    return {
+      bg,
+      caption: pick('.nv-caption'),
+      author: pick('.nv-author-name'),
+      follow: pick('.nv-follow-btn'),
+      rail: pick('.nv-post-rail .nv-rail-btn'),
+    };
+  });
+  if (contrast) {
+    console.log('contrast: ' + JSON.stringify(contrast));
+    const MIN = 4.5;
+    check('the post caption is readable', contrast.caption >= MIN, 'ratio=' + contrast.caption);
+    check('the post author is readable', contrast.author >= MIN, 'ratio=' + contrast.author);
+    check('the Follow pill is readable on the card surface', contrast.follow >= MIN, 'ratio=' + contrast.follow);
+    check('the action rail is readable', contrast.rail >= MIN, 'ratio=' + contrast.rail);
+  } else {
+    check('contrast could be measured', false, 'no card');
+  }
+
+  const overflow = await page.evaluate(() => {
+    const d = document.documentElement;
+    return d.scrollWidth - d.clientWidth;
+  });
+  check('no horizontal overflow at ' + VW + 'px', overflow <= 1, 'overflowX=' + overflow);
+  results.forEach((x) => console.log((x.ok ? '  OK   ' : '  FAIL ') + x.n + (x.ok ? '' : '   >> ' + x.d)));
+  const bad = results.filter((x) => !x.ok).length;
+  console.log('\n' + (results.length - bad) + '/' + results.length + ' passed');
+  await browser.close();
+  process.exit(bad ? 1 : 0);
+})();

@@ -5128,11 +5128,53 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   ("Uploading n of N"). `postMoment()` writes `images[]`, `photoUrl`, and ALSO
   `videoUrl`/`thumbUrl` = the first image, because legacy consumers (search, share
   preview, profile grid) read `videoUrl` as "the media URL".
-- **Card:** `photoCardHtml()` reuses the video card's `.nv-meta` + `.nv-rail` +
-  delegated handlers and swaps only the media stage for a native snap carousel
-  (`.nv-carousel` / `.nv-slide`, `object-fit: contain` so nothing is cropped) with
-  dots + a `1/N` counter (`bindCarousel`). The intersection observer skips
-  `attachVideoTime`/`tryPlay` for `.nv-card-photo`. Progress bar/duration hidden.
+- **Card = a POST, not a reel (do NOT regress).** `photoCardHtml()` reuses the video
+  card's `.nv-meta` (header) and delegated like/comment/share/save/download handlers,
+  but the LAYOUT is a normal social post: `.nv-post-head` → `.nv-post-media` →
+  `.nv-post-rail`, all in flow. A photo used to share the video stage exactly
+  (full-bleed, one card per screen, caption + rail floating ON the picture); that
+  read as "a video that isn't playing" and the snapping full-height card pushed the
+  picture off-screen, so photos looked like they'd landed in the wrong place. The
+  photo feed therefore also carries `.nv-feed-posts` (`scroll-snap-type: none`,
+  `height: auto` cards, centred `max-width: 620px`) — the VIDEO reel keeps its
+  `y mandatory` snap and full-bleed shade untouched. The meta block is
+  `position: static` inside `.nv-post-head`, so `metaHtml()` still owns the author
+  row, follow pill and caption (one implementation, no photo-only copy).
+- **The post frame crops (`object-fit: cover`) and tapping opens the full photo.**
+  A fixed `4/5` stage (capped `62vh`) keeps a feed of mixed phone photos tidy, so the
+  uncropped view must stay one tap away: `onFeedClick` short-circuits
+  `.nv-card-photo` to `openMediaViewer(img.src, 'image')` BEFORE the reel
+  play/pause logic, and `bindCarousel`'s tap-pager stands down on a post
+  (`if (car.closest('.nv-card-photo')) return`) so the carousel doesn't scroll under
+  the open viewer. Multi-photo posts keep the snap carousel + dots + `1/N` counter.
+  The intersection observer still skips `attachVideoTime`/`tryPlay` for
+  `.nv-card-photo`, and the card carries NO playback chrome (no `.nv-progress`, no
+  `<video>`); `#nexaMomentsRoot .nv-sound` is hidden (the button is a SIBLING of the
+  feed, so the rule keys off the host, not the feed).
+- **The two Home sub-pages are MUTUALLY EXCLUSIVE (do NOT regress).**
+  `#homeMomentsPage` and `#homeVideosPage` are SIBLINGS inside `#tabPaneStories`, so
+  any `open` class left on the other one splits the pane height between them. They
+  used to open independently, so once a user had visited Videos the Moments page kept
+  only HALF the pane (379px of 757px) — a post could never fill the screen and the
+  feed looked clipped/broken. `closeSiblingHomeSubPage(keepId)` (app-main.js, next to
+  the Home sub-page openers) removes `open` from the other page and is called by BOTH
+  `openHomeVideos()` and `openHomeMoments()`. Keep the helper call as the FIRST
+  statement after the mode assignments: `tests/videos-layout.test.js` asserts
+  `syncVideosNavClearance(true)` appears within 400 chars of `function
+  openHomeVideos()`, so the body must stay compact.
+- **Browser regression test:** `node tests/moments-layout.browser.test.js` (needs a
+  static server on :12000) drives the real module against a stubbed Firestore and
+  measures the rendered geometry — header above the picture, actions below it, the
+  picture on-screen, no snapping, posts stacked below each other and shorter than the
+  feed, the picture actually decoding (`naturalWidth > 0`) and occupying the stage,
+  captions/author handles/carousel counts/like counts present, only ONE Home sub-page
+  open, and text contrast on the card surface. It also re-measures the Videos reel to
+  prove it is still a full-screen snapping reel. 40 checks. `THEME=` (light) and
+  `THEME=nexa` (dark) x `VW=360|420|1280`.
+- **Fixtures must be inline decodable PNGs, never remote URLs.** The suite used
+  `https://picsum.photos/...`, which the sandbox 302s to nothing — every image probe
+  passed vacuously on an unloaded `<img>`. Use a `data:image/png;base64,...` constant
+  so `naturalWidth`/paint assertions mean something.
 - **Profile:** a `moments` tab (`#nxPtabMoments` → `nexaLoadMomentsGrid`), the Videos
   tab filters `kind !== 'photo'`, and a photo tile skips `nexaCloudThumb()` (a
   video-only transform). `nexaWatchVideo()` routes a photo tap to the Moments feed

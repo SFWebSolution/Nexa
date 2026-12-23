@@ -630,6 +630,8 @@
     }
     if (focusVideoId) state.focusVideoId = focusVideoId;
     renderShell();
+    const shellFeed = el('nvFeed');
+    if (shellFeed) shellFeed.classList.toggle('nv-feed-posts', state.kind === 'photo');
     if (!state.started) start();
     else if (state.focusVideoId) focusPendingVideo();
   }
@@ -720,6 +722,11 @@
           '<i data-lucide="volume-x" style="width:20px;height:20px;"></i></button>' +
         '<div class="nv-load-older" id="nvLoadOlder" style="display:none;">Loading…</div>';
       const feed = el('nvFeed');
+      /* Videos are full-bleed reels that snap one-per-screen; Moments are a
+         scrolling POST feed, so the same element carries a different layout
+         class. Without this the posts snap like reels - each one taller than
+         the viewport, so scrolling felt like it was fighting back. */
+      feed.classList.toggle('nv-feed-posts', state.kind === 'photo');
       feed.addEventListener('click', onFeedClick);
       feed.addEventListener('pointerdown', onFeedPointerDown);
       feed.addEventListener('pointerup', onFeedPointerUp);
@@ -915,6 +922,16 @@
      delegated handlers - no parallel photo implementation to keep in sync.
      Only the media stage differs: a horizontal snap carousel instead of a
      <video>. */
+  /* A Moment is a POST, not a reel.
+
+     It used to be built as a full-bleed, full-height card with the caption and
+     the action rail floating ON the picture - the exact same stage as a video.
+     A photo therefore read as "a video that isn't playing", and people kept
+     asking where the picture was supposed to show up. A Moment now reads like
+     a social post: header, picture, actions, caption. Only the placement
+     differs; metaHtml/rail are the SAME blocks a video card uses, so likes,
+     comments, shares, save, download and follow are the identical delegated
+     handlers - there is no parallel photo implementation to keep in sync. */
   function photoCardHtml(v) {
     const imgs = (Array.isArray(v.images) && v.images.length)
       ? v.images
@@ -933,32 +950,32 @@
     const badge = multi ? '<div class="nv-slide-count" id="nvCount-' + esc(v.id) + '">1/' + imgs.length + '</div>' : '';
     return '' +
       '<div class="nv-card nv-card-photo" data-id="' + esc(v.id) + '" data-uid="' + esc(v.uid || '') + '">' +
-        '<div class="nv-carousel" id="nvCar-' + esc(v.id) + '">' + slides + '</div>' +
-        badge +
-        dots +
-        watermarkHtml(v) +
-        '<div class="nv-shade"></div>' +
-        '<div class="nv-heart" id="nvHeart-' + esc(v.id) + '">' +
-          '<i data-lucide="heart" style="width:84px;height:84px;"></i></div>' +
-        metaHtml(v) +
-        '<div class="nv-rail">' +
+        '<div class="nv-post-head">' + metaHtml(v) + '</div>' +
+        '<div class="nv-post-media">' +
+          '<div class="nv-carousel" id="nvCar-' + esc(v.id) + '">' + slides + '</div>' +
+          badge +
+          dots +
+          watermarkHtml(v) +
+          '<div class="nv-heart" id="nvHeart-' + esc(v.id) + '">' +
+            '<i data-lucide="heart" style="width:84px;height:84px;"></i></div>' +
+        '</div>' +
+        '<div class="nv-post-rail">' +
           '<button class="nv-rail-btn nv-rail-like' + (liked ? ' liked' : '') + '" data-act="like" data-id="' + esc(v.id) + '" aria-label="Like">' +
-            '<i data-lucide="heart" style="width:26px;height:26px;"></i>' +
+            '<i data-lucide="heart" style="width:22px;height:22px;"></i>' +
             '<span class="nv-rail-count" id="nvLikeCount-' + esc(v.id) + '">' + fmtCount(v.likes) + '</span></button>' +
           '<button class="nv-rail-btn" data-act="comment" data-id="' + esc(v.id) + '" aria-label="Comments">' +
-            '<i data-lucide="message-circle" style="width:26px;height:26px;"></i>' +
+            '<i data-lucide="message-circle" style="width:22px;height:22px;"></i>' +
             '<span class="nv-rail-count" id="nvCommentCount-' + esc(v.id) + '">' + fmtCount(v.commentsCount) + '</span></button>' +
           '<button class="nv-rail-btn nv-rail-share" data-act="share" data-id="' + esc(v.id) + '" aria-label="Share">' +
-            '<i data-lucide="share-2" style="width:25px;height:25px;"></i>' +
+            '<i data-lucide="share-2" style="width:21px;height:21px;"></i>' +
             '<span class="nv-rail-count" id="nvShareCount-' + esc(v.id) + '">' + fmtCount(v.shares) + '</span></button>' +
           '<button class="nv-rail-btn nv-rail-download" data-act="download" data-id="' + esc(v.id) + '" aria-label="Download">' +
-            '<i data-lucide="download" style="width:25px;height:25px;"></i></button>' +
+            '<i data-lucide="download" style="width:21px;height:21px;"></i></button>' +
           '<button class="nv-rail-btn nv-rail-save" data-act="save" data-id="' + esc(v.id) + '" aria-label="Save">' +
-            '<i data-lucide="bookmark" style="width:25px;height:25px;"></i></button>' +
+            '<i data-lucide="bookmark" style="width:21px;height:21px;"></i></button>' +
           '<div class="nv-rail-more" data-act="more" data-id="' + esc(v.id) + '">' +
-            '<i data-lucide="more-vertical" style="width:22px;height:22px;"></i></div>' +
+            '<i data-lucide="more-vertical" style="width:20px;height:20px;"></i></div>' +
         '</div>' +
-        '<div class="nv-progress"><i></i></div>' +
       '</div>';
   }
 
@@ -978,8 +995,11 @@
       dots.forEach((d, di) => d.classList.toggle('on', di === i));
     }, { passive: true });
     // A tap on the left/right third pages the carousel instead of liking.
+    // A Moment opens its picture full-size instead (see onFeedClick), so the
+    // pager stands down there rather than scrolling under the open viewer.
     car.addEventListener('click', (e) => {
       if (e.target.closest('[data-act]')) return;
+      if (car.closest('.nv-card-photo')) return;
       const rect = car.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const forward = x > rect.width / 2;
@@ -1373,6 +1393,20 @@
        guard the tap also falls through to the card and toggles playback -
        opening search would silently pause the video. */
     if (e.target.closest && e.target.closest('.nv-tag, .nv-mention')) return;
+
+    /* A Moment's post frame crops to a tidy shape, so tapping the picture is
+       how you see the WHOLE photo. This has to run before the reel tap logic
+       below, which would otherwise treat it as play/pause and do nothing. */
+    const photoCard = e.target.closest && e.target.closest('.nv-card-photo');
+    if (photoCard) {
+      const slideImg = e.target.closest('.nv-slide') &&
+                       e.target.closest('.nv-slide').querySelector('img');
+      const src = slideImg ? slideImg.getAttribute('src') : null;
+      if (src && typeof window.openMediaViewer === 'function') {
+        window.openMediaViewer(src, 'image');
+      }
+      return;
+    }
     // Tap the video surface. Single tap = pause/play. Double tap: LEFT third
     // seeks back 10s, RIGHT third seeks forward 10s, CENTRE likes (the habit).
     const card = cardAt(e.target);

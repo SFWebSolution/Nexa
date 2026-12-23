@@ -83,8 +83,52 @@ ok('the observer skips playback work for photos',
 ok('carousel dots + counter track the scroll', /function bindCarousel\(/.test(vids));
 ok('photos are never cropped (object-fit contain)', /object-fit: contain/.test(css));
 ok('the carousel is a native snap track', /scroll-snap-type: x mandatory/.test(css));
-ok('playback chrome is hidden on a photo card',
-  /\.nv-card-photo \.nv-progress/.test(css));
+ok('a photo card carries NO playback chrome at all',
+  (() => {
+    const fn = vids.slice(vids.indexOf('function photoCardHtml'),
+                           vids.indexOf('function cardHtml'));
+    return !/nv-progress/.test(fn) && !/<video/.test(fn);
+  })());
+
+// ── 4b. A Moment is a POST, not a reel ─────────────────────────────────────
+// It used to share the video stage exactly: full-bleed, one card per screen,
+// caption and rail floating ON the picture. That read as "a video that isn't
+// playing" and pushed the picture off-screen. A Moment now lays out as a
+// normal post - header, picture, actions - and the photo feed scrolls.
+console.log('\n4b. Moment = post layout');
+{
+  const fn = vids.slice(vids.indexOf('function photoCardHtml'),
+                         vids.indexOf('function cardHtml'));
+  ok('a photo card has a header block above the picture',
+    /class="nv-post-head"/.test(fn) && fn.indexOf('nv-post-head') < fn.indexOf('nv-post-media'));
+  ok('a photo card has a picture stage', /class="nv-post-media"/.test(fn));
+  ok('a photo card has an action row below the picture',
+    /class="nv-post-rail"/.test(fn) && fn.indexOf('nv-post-media') < fn.indexOf('nv-post-rail'));
+  ok('the post reuses the shared meta block (no parallel implementation)',
+    /metaHtml\(v\)/.test(fn));
+  ok('a photo card no longer paints the full-bleed video shade',
+    !/nv-shade/.test(fn));
+  ok('the photo feed drops reel snapping',
+    /\.nv-feed-posts \{[^}]*scroll-snap-type: none/.test(css));
+  ok('post cards are not full-height',
+    /\.nv-feed-posts \.nv-card\.nv-card-photo \{[^}]*height: auto/.test(css));
+  ok('the meta block is in flow on a post, not floating on the image',
+    /\.nv-feed-posts \.nv-post-head \.nv-meta \{[^}]*position: static/.test(css));
+  ok('the action rail is in flow on a post',
+    /\.nv-feed-posts \.nv-post-rail \{\s*\n?\s*display: flex/.test(css));
+  ok('the feed carries the post-mode class only for photos',
+    /classList\.toggle\('nv-feed-posts', state\.kind === 'photo'\)/.test(vids));
+  ok('the sound toggle is hidden on the Moments host',
+    /#nexaMomentsRoot \.nv-sound \{ display: none/.test(css));
+  ok('tapping a Moment picture opens it full-size',
+    /photoCard[\s\S]{0,400}openMediaViewer/.test(vids) &&
+    /window\.openMediaViewer\(src, 'image'\)/.test(vids));
+  ok('the carousel pager stands down on a post (viewer wins)',
+    /if \(car\.closest\('\.nv-card-photo'\)\) return;/.test(vids));
+  // The reel must stay a reel.
+  ok('the video card keeps its full-bleed shade', /class="nv-shade"/.test(
+    vids.slice(vids.indexOf('function cardHtml'), vids.indexOf('function cardHtml') + 3000)));
+}
 
 // ── 5. Composer ────────────────────────────────────────────────────────────
 console.log('\n5. Composer');
@@ -143,7 +187,7 @@ ok('a kind+createdAt index exists for the Moments feed',
 // ── 9. Cache bust ──────────────────────────────────────────────────────────
 console.log('\n9. Cache');
 ok('the service worker cache was bumped for this release',
-  /CACHE_NAME = 'nexa-v32-moments'/.test(read('firebase-messaging-sw.js')));
+  /CACHE_NAME = 'nexa-v33-moments-posts'/.test(read('firebase-messaging-sw.js')));
 
 console.log('\n' + (fail ? '\u2717 FAILED' : '\u2713 PASSED') + ' \u2014 ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
