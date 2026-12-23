@@ -41,6 +41,15 @@
   const MAX_VIDEO_MB = 100;
   const MAX_VIDEO_BYTES = MAX_VIDEO_MB * 1024 * 1024;
   const SEEK_STEP = 10; // seconds moved by a double-tap on the left/right zone
+  /* Moments (photo posts) live in the SAME `videos` collection with a `kind`
+     field. Reusing the collection means likes, comments, saves, shares, views,
+     mentions, search and the profile grid all work for photos with no second
+     implementation to keep in sync. A doc with no `kind` predates Moments and
+     is a video, so nothing needs migrating. */
+  const MAX_PHOTOS = 6;   // hard cap per Moment; deliberately NOT shown in the UI
+  const MAX_PHOTO_MB = 25; // per photo, before the client-side downscale
+  const PHOTO_MAX_EDGE = 1600; // longest edge after downscale (plenty for a feed card)
+  const PHOTO_QUALITY = 0.85;
 
   const state = {
     started: false,
@@ -58,7 +67,11 @@
     followBusy: {},         // uid -> a follow write is in flight (blocks a double tap)
     sharesExact: {},        // videoId -> exact share count (the badge label is rounded)
     sharing: {},            // videoId -> a share is in flight (blocks a double tap)
+    kind: 'video',          // 'video' | 'photo' — which feed this instance is driving
+    hostId: 'nexaVideosRoot', // DOM host the feed renders into
     pendingFile: null,      // File chosen in the composer
+    pendingPhotos: [],      // [{ file, url }] for a Moment (url = local preview)
+    photoUpload: null,      // { done, total } while a Moment uploads
     previewObjectUrl: null, // blob URL backing the composer preview
     pendingDuration: 0,     // seconds (from the preview metadata)
     posting: false,
@@ -116,7 +129,19 @@
   }
   function esc(v) { return window.escapeHtml ? window.escapeHtml(v) : String(v == null ? '' : v); }
   function safeUrl(u) { return window.safeMediaUrl ? window.safeMediaUrl(u) : u; }
-  function el(id) { return document.getElementById(id); }
+  /* One id namespace, two feeds. The video feed mounts into #nexaVideosRoot and
+     Moments into #nexaMomentsRoot, so every lookup inside this module has to
+     resolve within the host that is currently driving it - otherwise the two
+     feeds would share one #nvFeed and overwrite each other. */
+  function hostEl() { return document.getElementById(state.hostId || 'nexaVideosRoot'); }
+  function el(id) {
+    const host = hostEl();
+    if (host) {
+      const hit = host.querySelector('#' + id);
+      if (hit) return hit;
+    }
+    return document.getElementById(id);
+  }
   function whoAmI() { return myUid(); }
   // Follow state for a uid. Prefers our OWN recent action (state.followOverride)
   // until the follows listener catches up, so the button doesn't flicker back.
@@ -524,8 +549,85 @@
   }
 
   // ── feed: subscribe / page ───────────────────────────────────────────────
-  function open(focusVideoId) {
+  /* The videos collection is filtered by `kind`. A Moment is kind 'photo'; a
+     video is kind 'video' OR has no kind at all (every doc posted before
+     Moments existed). Keeping the legacy branch in ONE place means a missing
+     `kind` never silently hides the whole back catalogue. */
+  function isPhoto(v) { return !!v && v.kind === 'photo'; }
+  /* IMPORTANT: never filter videos with an inequality such as `kind != 'photo'`.
+     Firestore range/inequality filters DROP documents where the field is
+     missing, so `!=` would silently hide every video posted before Moments
+     existed - i.e. the entire back catalogue. The video feed therefore reads
+     the collection unfiltered and rejects photos client-side; only the Moments
+     feed (an equality on 'photo') is filtered in the query. */
+  function kindFilter(kind) {
+    return kind === 'photo'
+      ? window.db.collection('videos').where('kind', '==', 'photo')
+      : window.db.collection('videos');
+  }
+  function keepKind(v, kind) {
+    return kind === 'photo' ? v.kind === 'photo' : v.kind !== 'photo';
+  }
+  /* A photo post's first image, used anywhere a single thumbnail is needed. */
+  function photoCover(v) {
+    if (!v) return '';
+    if (v.photoUrl) return v.photoUrl;
+    if (Array.isArray(v.images) && v.images.length) return v.images[0];
+    return '';
+  }
+
+  /* Downscale before upload. Phone cameras hand over 4-12 MB files, so a
+     multi-photo post is a slow upload on mobile data and a lot of Cloudinary
+     quota for an image that renders at ~400px wide. Resize is instant. */
+  function shrinkPhoto(file) {
+    return new Promise((resolve) => {
+      const fail = () => resolve(file);
+      if (!file || !/^image\//.test(file.type)) { resolve(file); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onerror = () => { URL.revokeObjectURL(url); fail(); };
+      img.onload = () => {
+        try {
+          const longest = Math.max(img.width, img.height) || 0;
+          if (longest <= PHOTO_MAX_EDGE) { URL.revokeObjectURL(url); resolve(file); return; }
+          const scale = PHOTO_MAX_EDGE / longest;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { URL.revokeObjectURL(url); resolve(file); return; }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => {
+            URL.revokeObjectURL(url);
+            if (!blob) { resolve(file); return; }
+            // Keep the base name so the stored file still reads sensibly.
+            resolve(new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg',
+              { type: 'image/jpeg' }));
+          }, 'image/jpeg', PHOTO_QUALITY);
+        } catch (e) { URL.revokeObjectURL(url); resolve(file); }
+      };
+      img.src = url;
+    });
+  }
+
+  function open(focusVideoId, opts) {
     if (!window.db || !myUid()) return;
+    const wantKind = (opts && opts.kind) || 'video';
+    const wantHost = (opts && opts.hostId) || 'nexaVideosRoot';
+    // Switching between Videos and Moments reuses this module, so the previous
+    // feed's listener and cards have to go or the two would interleave.
+    if (state.kind !== wantKind || state.hostId !== wantHost) {
+      if (state.unsub) { try { state.unsub(); } catch (e) {} state.unsub = null; }
+      state.kind = wantKind;
+      state.hostId = wantHost;
+      state.started = false;
+      state.videos = [];
+      state.oldestCreatedAt = null;
+      state.exhausted = false;
+      state.activeId = null;
+      const oldHost = document.getElementById(wantHost);
+      if (oldHost) { oldHost.dataset.built = ''; oldHost.innerHTML = ''; }
+    }
     if (focusVideoId) state.focusVideoId = focusVideoId;
     renderShell();
     if (!state.started) start();
@@ -538,12 +640,15 @@
     state.oldestCreatedAt = null;
     state.videos = [];
     try {
-      state.unsub = window.db.collection('videos')
+      state.unsub = kindFilter(state.kind)
         .orderBy('createdAt', 'desc')
         .limit(PAGE)
         .onSnapshot(snap => {
           const fresh = [];
-          snap.forEach(d => { fresh.push(Object.assign({ id: d.id }, d.data())); });
+          snap.forEach(d => {
+            const v = Object.assign({ id: d.id }, d.data());
+            if (keepKind(v, state.kind)) fresh.push(v);
+          });
           // Merge with any older pages already loaded (dedupe by id, keep order).
           const older = state.videos.filter(v => {
             const t = Number(v.createdAt) || 0;
@@ -576,7 +681,7 @@
     state.loadingOlder = true;
     const pill = el('nvLoadOlder');
     if (pill) pill.style.display = 'block';
-    window.db.collection('videos')
+    kindFilter(state.kind)
       .orderBy('createdAt', 'desc')
       .startAfter(state.oldestCreatedAt)
       .limit(PAGE)
@@ -585,6 +690,7 @@
         const add = [];
         snap.forEach(d => {
           const v = Object.assign({ id: d.id }, d.data());
+          if (!keepKind(v, state.kind)) return;
           if (!state.videos.some(x => x.id === v.id)) add.push(v);
         });
         if (!add.length) { state.exhausted = true; }
@@ -601,7 +707,10 @@
 
   // ── render ───────────────────────────────────────────────────────────────
   function renderShell() {
-    const host = el('nexaVideosRoot');
+    // The active host, not a hardcoded one: Moments mounts into #nexaMomentsRoot
+    // and building the shell into the videos root would leave the photo feed
+    // invisible (and two #nvFeed elements fighting over one id).
+    const host = hostEl();
     if (!host) return;
     if (!host.dataset.built) {
       host.dataset.built = '1';
@@ -631,7 +740,9 @@
     const feed = el('nvFeed');
     if (!feed) return;
     if (!state.videos.length) {
-      renderEmpty('No videos yet. Be the first to post one!');
+      renderEmpty(state.kind === 'photo'
+        ? 'No Moments yet. Share your first photo!'
+        : 'No videos yet. Be the first to post one!');
       return;
     }
     const empty = feed.querySelector('.nv-empty');
@@ -649,8 +760,9 @@
       let card = existing[v.id];
       if (!card) {
         const t = document.createElement('div');
-        t.innerHTML = cardHtml(v);
+        t.innerHTML = isPhoto(v) ? photoCardHtml(v) : cardHtml(v);
         card = t.firstElementChild;
+        if (isPhoto(v)) bindCarousel(card, v);
         existing[v.id] = card;
       } else {
         patchCard(card, v);
@@ -749,7 +861,11 @@
     if (!feed) return;
     const empty = feed.querySelector('.nv-empty');
     if (empty) empty.remove();
-    feed.insertAdjacentHTML('beforeend', list.map(cardHtml).join(''));
+    feed.insertAdjacentHTML('beforeend', list.map(v => isPhoto(v) ? photoCardHtml(v) : cardHtml(v)).join(''));
+    feed.querySelectorAll('.nv-card-photo').forEach(c => {
+      const v = list.find(x => x.id === c.getAttribute('data-id'));
+      if (v) bindCarousel(c, v);
+    });
     applySound();
     if (window.lucide) window.lucide.createIcons();
     setupObserver();
@@ -760,9 +876,10 @@
     if (!feed) return;
     feed.innerHTML = '<div class="nv-empty">' +
       '<div class="nv-empty-ic"><i data-lucide="clapperboard" style="width:38px;height:38px;"></i></div>' +
-      '<div class="nv-empty-title">Videos</div>' +
+      '<div class="nv-empty-title">' + (state.kind === 'photo' ? 'Moments' : 'Videos') + '</div>' +
       '<div class="nv-empty-text">' + esc(msg) + '</div>' +
-      '<button class="nv-empty-btn" onclick="nexaVideosOpenComposer()">Upload a video</button>' +
+      '<button class="nv-empty-btn" onclick="nexaVideosOpenComposer()">' +
+        (state.kind === 'photo' ? 'Post a Moment' : 'Upload a video') + '</button>' +
       '</div>';
     if (window.lucide) window.lucide.createIcons();
   }
@@ -791,6 +908,83 @@
         '</div>' +
         (v.caption ? '<div class="nv-caption">' + taggedTextHtml(v.caption) + '</div>' : '') +
       '</div>';
+  }
+
+  /* A Moment card. Deliberately built from the SAME blocks as cardHtml (meta,
+     rail, shade) so likes/comments/shares/save/download are the exact same
+     delegated handlers - no parallel photo implementation to keep in sync.
+     Only the media stage differs: a horizontal snap carousel instead of a
+     <video>. */
+  function photoCardHtml(v) {
+    const imgs = (Array.isArray(v.images) && v.images.length)
+      ? v.images
+      : (v.photoUrl ? [v.photoUrl] : []);
+    const liked = !!state.likedMine[v.id];
+    const multi = imgs.length > 1;
+    const slides = imgs.map((u, i) =>
+      '<div class="nv-slide" data-slide="' + i + '">' +
+        '<img src="' + esc(safeUrl(u)) + '" alt="" loading="' + (i === 0 ? 'eager' : 'lazy') + '">' +
+      '</div>').join('');
+    const dots = multi
+      ? '<div class="nv-slide-dots" id="nvDots-' + esc(v.id) + '">' +
+          imgs.map((_, i) => '<i class="nv-slide-dot' + (i === 0 ? ' on' : '') + '"></i>').join('') +
+        '</div>'
+      : '';
+    const badge = multi ? '<div class="nv-slide-count" id="nvCount-' + esc(v.id) + '">1/' + imgs.length + '</div>' : '';
+    return '' +
+      '<div class="nv-card nv-card-photo" data-id="' + esc(v.id) + '" data-uid="' + esc(v.uid || '') + '">' +
+        '<div class="nv-carousel" id="nvCar-' + esc(v.id) + '">' + slides + '</div>' +
+        badge +
+        dots +
+        watermarkHtml(v) +
+        '<div class="nv-shade"></div>' +
+        '<div class="nv-heart" id="nvHeart-' + esc(v.id) + '">' +
+          '<i data-lucide="heart" style="width:84px;height:84px;"></i></div>' +
+        metaHtml(v) +
+        '<div class="nv-rail">' +
+          '<button class="nv-rail-btn nv-rail-like' + (liked ? ' liked' : '') + '" data-act="like" data-id="' + esc(v.id) + '" aria-label="Like">' +
+            '<i data-lucide="heart" style="width:26px;height:26px;"></i>' +
+            '<span class="nv-rail-count" id="nvLikeCount-' + esc(v.id) + '">' + fmtCount(v.likes) + '</span></button>' +
+          '<button class="nv-rail-btn" data-act="comment" data-id="' + esc(v.id) + '" aria-label="Comments">' +
+            '<i data-lucide="message-circle" style="width:26px;height:26px;"></i>' +
+            '<span class="nv-rail-count" id="nvCommentCount-' + esc(v.id) + '">' + fmtCount(v.commentsCount) + '</span></button>' +
+          '<button class="nv-rail-btn nv-rail-share" data-act="share" data-id="' + esc(v.id) + '" aria-label="Share">' +
+            '<i data-lucide="share-2" style="width:25px;height:25px;"></i>' +
+            '<span class="nv-rail-count" id="nvShareCount-' + esc(v.id) + '">' + fmtCount(v.shares) + '</span></button>' +
+          '<button class="nv-rail-btn nv-rail-download" data-act="download" data-id="' + esc(v.id) + '" aria-label="Download">' +
+            '<i data-lucide="download" style="width:25px;height:25px;"></i></button>' +
+          '<button class="nv-rail-btn nv-rail-save" data-act="save" data-id="' + esc(v.id) + '" aria-label="Save">' +
+            '<i data-lucide="bookmark" style="width:25px;height:25px;"></i></button>' +
+          '<div class="nv-rail-more" data-act="more" data-id="' + esc(v.id) + '">' +
+            '<i data-lucide="more-vertical" style="width:22px;height:22px;"></i></div>' +
+        '</div>' +
+        '<div class="nv-progress"><i></i></div>' +
+      '</div>';
+  }
+
+  /* Keep the counter and the dots in step with the carousel's scroll position.
+     Bound once per card; the scroll itself is native snap, so this only reads. */
+  function bindCarousel(card, v) {
+    const car = card.querySelector('.nv-carousel');
+    if (!car || car._nvBound) return;
+    car._nvBound = true;
+    const dots = card.querySelectorAll('.nv-slide-dot');
+    const count = card.querySelector('.nv-slide-count');
+    const total = car.querySelectorAll('.nv-slide').length;
+    car.addEventListener('scroll', () => {
+      const w = car.clientWidth || 1;
+      const i = Math.min(total - 1, Math.max(0, Math.round(car.scrollLeft / w)));
+      if (count) count.textContent = (i + 1) + '/' + total;
+      dots.forEach((d, di) => d.classList.toggle('on', di === i));
+    }, { passive: true });
+    // A tap on the left/right third pages the carousel instead of liking.
+    car.addEventListener('click', (e) => {
+      if (e.target.closest('[data-act]')) return;
+      const rect = car.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const forward = x > rect.width / 2;
+      car.scrollBy({ left: forward ? rect.width : -rect.width, behavior: 'smooth' });
+    });
   }
 
   function cardHtml(v) {
@@ -847,11 +1041,14 @@
         const card = entry.target;
         const video = card.querySelector('.nv-video');
         const id = card.getAttribute('data-id');
+        const isPhotoCard = card.classList.contains('nv-card-photo');
         if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
           card.classList.add('nv-visible');
           state.activeId = id;
-          attachVideoTime(card, video);
-          tryPlay(video);
+          if (!isPhotoCard) {
+            attachVideoTime(card, video);
+            tryPlay(video);
+          }
           bumpView(id, card.getAttribute('data-uid'));
           ensureLikedState(id, card);
           ensureSavedState(id, card);
@@ -2297,6 +2494,9 @@
   // ── composer ─────────────────────────────────────────────────────────────
   function openComposer() {
     let box = el('nvComposer');
+    // The overlay is built once and cached on <body>, so a video composer would
+    // otherwise be reused by Moments (wrong title, wrong accept, no strip).
+    if (box && box.getAttribute('data-kind') !== state.kind) { box.remove(); box = null; }
     if (!box) {
       box = document.createElement('div');
       box.id = 'nvComposer';
@@ -2306,16 +2506,19 @@
         '<div class="nv-composer" onclick="event.stopPropagation()">' +
           '<div class="nv-composer-head">' +
             '<button class="nv-composer-cancel" onclick="nexaVideosCloseComposer()">Cancel</button>' +
-            '<span class="nv-composer-title">New Video</span>' +
+            '<span class="nv-composer-title">' + (state.kind === 'photo' ? 'New Moment' : 'New Video') + '</span>' +
             '<button class="nv-composer-post" id="nvComposerPost" onclick="nexaVideosPost()">Post</button>' +
           '</div>' +
           '<div class="nv-composer-stage" id="nvComposerStage">' +
             '<div class="nv-composer-pick" id="nvComposerPick" onclick="nexaVideosPickFile()">' +
-              '<div class="nv-pick-ic"><i data-lucide="video" style="width:34px;height:34px;"></i></div>' +
-              '<div class="nv-pick-title">Select a video</div>' +
+              '<div class="nv-pick-ic"><i data-lucide="' + (state.kind === 'photo' ? 'image' : 'video') + '" style="width:34px;height:34px;"></i></div>' +
+              '<div class="nv-pick-title">' + (state.kind === 'photo' ? 'Select photos' : 'Select a video') + '</div>' +
               '<div class="nv-pick-sub">From your gallery or camera</div>' +
               '<div class="nv-pick-cta">Tap to browse</div>' +
             '</div>' +
+            /* Moments preview: a local thumbnail strip you can add to or prune
+               before posting. Empty for the video composer. */
+            '<div class="nv-photo-strip" id="nvPhotoStrip" style="display:none;"></div>' +
             '<video class="nv-composer-preview" id="nvComposerPreview" playsinline loop style="display:none;"></video>' +
             '<button class="nv-composer-mute" id="nvComposerMute" onclick="nexaVideosTogglePreviewSound()" aria-label="Toggle preview sound" style="display:none;">' +
               '<i data-lucide="volume-2" style="width:18px;height:18px;"></i></button>' +
@@ -2338,14 +2541,19 @@
               '<span class="nv-caption-count" id="nvCaptionCount">0/300</span>' +
             '</div>' +
           '</div>' +
-          '<input type="file" id="nvFileInput" accept="video/*" hidden>' +
+          '<input type="file" id="nvFileInput" accept="' + (state.kind === 'photo' ? 'image/*' : 'video/*') + '"' +
+            (state.kind === 'photo' ? ' multiple' : '') + ' hidden>' +
         '</div>';
+      box.setAttribute('data-kind', state.kind);
       document.body.appendChild(box);
-      const fi = el('nvFileInput');
+      const fi = box.querySelector('#nvFileInput');
       fi.addEventListener('change', onFileChosen);
       if (window.lucide) window.lucide.createIcons();
     }
     state.pendingFile = null;
+    state.pendingPhotos.forEach(p => { if (p && p.url) { try { URL.revokeObjectURL(p.url); } catch (e) {} } });
+    state.pendingPhotos = [];
+    renderPhotoStrip();
     state.pendingDuration = 0;
     state.pendingDurationMs = 0;
     state.pendingTooLong = false;
@@ -2411,10 +2619,97 @@
     if (fi) fi.click();
   }
 
+  /* Moments: append the picked photos to the draft. The cap is silent - the
+     picker simply stops accepting more rather than announcing a limit. */
+  function addPhotos(files) {
+    const list = Array.prototype.slice.call(files || []).filter(f => f && /^image\//.test(f.type));
+    if (!list.length) { toast('Please choose photos', 'error'); return; }
+    const room = MAX_PHOTOS - state.pendingPhotos.length;
+    // Silent cap: the extra photos are simply not added. The toast deliberately
+    // does NOT name the number - the limit is an implementation detail.
+    if (room <= 0) { toast('That is all the photos one post can hold', 'error'); return; }
+    const accepted = list.slice(0, room);
+    if (list.length > room) toast('Some photos were not added', 'error');
+    accepted.forEach(f => {
+      if (f.size > MAX_PHOTO_MB * 1024 * 1024) {
+        toast('One photo is over ' + MAX_PHOTO_MB + ' MB and was skipped', 'error');
+        return;
+      }
+      state.pendingPhotos.push({ file: f, url: URL.createObjectURL(f) });
+    });
+    renderPhotoStrip();
+  }
+
+  /* Thumbnail strip under the composer stage. Each tile can be removed before
+     posting; the "+" tile reopens the picker. */
+  function renderPhotoStrip() {
+    const strip = el('nvPhotoStrip');
+    const pick = el('nvComposerPick');
+    const postBtn = el('nvComposerPost');
+    const n = state.pendingPhotos.length;
+    if (pick) pick.style.display = n ? 'none' : '';
+    if (postBtn) postBtn.disabled = state.posting || (!n && !state.pendingFile);
+    if (!strip) return;
+    if (!n) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
+    strip.style.display = '';
+    strip.innerHTML = state.pendingPhotos.map((p, i) =>
+      '<div class="nv-strip-tile">' +
+        '<img src="' + esc(p.url) + '" alt="">' +
+        '<button class="nv-strip-x" type="button" data-rm="' + i + '" aria-label="Remove photo">' +
+          '<i data-lucide="x" style="width:13px;height:13px;"></i></button>' +
+      '</div>').join('') +
+      (n < MAX_PHOTOS
+        ? '<button class="nv-strip-add" type="button" onclick="nexaVideosPickFile()" aria-label="Add photos">' +
+            '<i data-lucide="plus" style="width:20px;height:20px;"></i></button>'
+        : '');
+    strip.querySelectorAll('[data-rm]').forEach(btn => {
+      btn.onclick = () => {
+        const i = Number(btn.getAttribute('data-rm'));
+        const gone = state.pendingPhotos.splice(i, 1)[0];
+        if (gone && gone.url) { try { URL.revokeObjectURL(gone.url); } catch (e) {} }
+        renderPhotoStrip();
+      };
+    });
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  /* Upload the draft photos one at a time so the ring shows real progress and a
+     single failure can be retried without losing the whole Moment. Resolves to
+     the ordered list of hosted URLs. */
+  function uploadPhotos(onProgress) {
+    const total = state.pendingPhotos.length;
+    const urls = [];
+    let i = 0;
+    const step = () => {
+      if (i >= total) return Promise.resolve(urls);
+      const n = i + 1;
+      const entry = state.pendingPhotos[i];
+      if (onProgress) onProgress(Math.round(((i) / total) * 100), 'Uploading ' + n + ' of ' + total + '\u2026');
+      return shrinkPhoto(entry.file)
+        .then(small => window.uploadFile(small, (pct) => {
+          if (onProgress) {
+            const overall = Math.round(((i + (Math.min(99, pct) / 100)) / total) * 100);
+            onProgress(Math.min(99, overall), 'Uploading ' + n + ' of ' + total + '\u2026');
+          }
+        }))
+        .then(url => {
+          if (!url) throw new Error('upload failed');
+          urls.push(url);
+          i += 1;
+          return step();
+        });
+    };
+    return step();
+  }
+
   function onFileChosen(e) {
-    const file = e.target.files && e.target.files[0];
+    // Copy BEFORE clearing: `e.target.files` is a LIVE FileList, so resetting
+    // the input empties the very list we are holding and every photo is lost.
+    const picked = Array.prototype.slice.call(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (!picked.length) return;
+    if (state.kind === 'photo') { addPhotos(picked); return; }
+    const file = picked[0];
     if (!/^video\//.test(file.type)) { toast('Please choose a video file', 'error'); return; }
     if (file.size > MAX_VIDEO_BYTES) {
       const mb = Math.round(file.size / (1024 * 1024));
@@ -2506,8 +2801,63 @@
     if (stageEl) stageEl.textContent = stage || '';
   }
 
+  /* Post a Moment. Same collection, same counters, same notification path as a
+     video - only the media fields and `kind` differ. `videoUrl` is filled with
+     the first image too, because every legacy consumer (search, share preview,
+     profile grid) reads videoUrl as "the media URL". */
+  function postMoment() {
+    if (state.posting) return;
+    if (!state.pendingPhotos.length) { toast('Pick a photo first', 'error'); pickFile(); return; }
+    const capEl = el('nvComposerCaption');
+    const caption = (capEl && capEl.value || '').trim();
+    state.posting = true;
+    const postBtn = el('nvComposerPost');
+    if (postBtn) { postBtn.disabled = true; postBtn.textContent = 'Posting\u2026'; }
+    setRing(true, 0, 'Uploading\u2026');
+    uploadPhotos((pct, stage) => setRing(true, Math.min(99, pct), stage || 'Uploading\u2026'))
+      .then(urls => {
+        if (!urls.length) throw new Error('no photos uploaded');
+        setRing(true, 100, 'Posting\u2026');
+        const first = urls[0];
+        return window.db.collection('videos').add({
+          kind: 'photo',
+          uid: myUid(),
+          authorName: myName(),
+          authorUsername: myUsername(),
+          authorPhoto: myPhoto(),
+          images: urls,
+          photoUrl: first,
+          videoUrl: first,
+          thumbUrl: first,
+          caption: caption,
+          tags: parseTags(caption),
+          searchTokens: searchTokensFor(caption),
+          mentions: resolvedMentions(caption),
+          createdAt: Date.now(),
+          views: 0, likes: 0, commentsCount: 0, shares: 0, saves: 0,
+          visibility: 'public'
+        });
+      })
+      .then(ref => {
+        setRing(true, 100, 'Posted!');
+        notifyMentionedInVideo(ref && ref.id, caption);
+        return new Promise(r => setTimeout(r, 320));
+      })
+      .then(() => { closeComposer(); })
+      .catch(err => {
+        console.warn('moment post failed', err && err.message);
+        toast('Could not post your Moment. Please try again.', 'error');
+      })
+      .finally(() => {
+        state.posting = false;
+        if (postBtn) { postBtn.disabled = false; postBtn.textContent = 'Post'; }
+        setRing(false, 0, '');
+      });
+  }
+
   function post() {
     if (state.posting) return;
+    if (state.kind === 'photo') { postMoment(); return; }
     if (!state.pendingFile) { toast('Pick a video first', 'error'); pickFile(); return; }
     if (state.pendingTooLong) {
       toast('Video is longer than ' + MAX_VIDEO_MIN + ' min … please trim it.', 'error');
@@ -2760,15 +3110,34 @@
   window.NexaVideos = {
     open: open,
     close: stop,
-    refresh: () => { state.started = false; if (el('nexaVideosRoot')) { el('nexaVideosRoot').dataset.built = ''; } open(); },
+    refresh: () => { state.started = false; const h = hostEl(); if (h) h.dataset.built = ''; open(); },
     renderMyVideos: renderMyVideos,
     closeMyVideos: closeMyVideos,
-    openFocus: (id) => { state.focusVideoId = id; open(id); },
+    openFocus: (id, opts) => { state.focusVideoId = id; open(id, opts); },
     openComments: openComments
   };
   window.nexaVideosToggleSound = toggleSound;
   window.nexaVideosTogglePreviewSound = togglePreviewSound;
   window.nexaVideosOpenComposer = openComposer;
+  /* Moments reuses this whole module against a second host element. */
+  window.nexaMomentsOpen = function () { open(null, { kind: 'photo', hostId: 'nexaMomentsRoot' }); };
+  window.nexaMomentsClose = function () {
+    if (state.kind !== 'photo') return;
+    stop();
+    state.kind = 'video';
+    state.hostId = 'nexaVideosRoot';
+  };
+  window.nexaMomentsComposer = function () {
+    state.kind = 'photo';
+    state.hostId = 'nexaMomentsRoot';
+    openComposer();
+  };
+  window.nexaMomentsRefresh = function () {
+    if (state.kind !== 'photo') return;
+    stop();
+    state.started = false;
+    start();
+  };
   window.nexaVideosCloseComposer = closeComposer;
   window.nexaVideosComposerBackdrop = composerBackdrop;
   window.nexaVideosPickFile = pickFile;

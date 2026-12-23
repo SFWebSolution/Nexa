@@ -1457,3 +1457,127 @@ html.nexa-native .nv-watermark {
   font-size: 12px;
   color: var(--nv-text-dim, #9fb0c8);
 }
+
+/* ── MOMENTS (photo posts) ───────────────────────────────────────────────
+   Moments reuse .nv-card wholesale, so the rail, meta block, shade and every
+   delegated handler are identical to a video. Only the media stage changes. */
+
+/* The carousel is a horizontal snap track: one photo per "page", paged by a
+   swipe or by tapping the left/right half. Native snap keeps it smooth on
+   Android where a JS drag loop would fight the WebView's scroller. */
+.nv-carousel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.nv-carousel::-webkit-scrollbar { display: none; }
+.nv-slide {
+  position: relative;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.nv-slide img {
+  width: 100%;
+  height: 100%;
+  /* `contain` matches the video stage: nothing is cropped, so what you posted
+     is what you see. The card's black background letterboxes the rest. */
+  object-fit: contain;
+  display: block;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.nv-slide-count {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  pointer-events: none;
+}
+.nv-slide-dots {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  gap: 5px;
+  pointer-events: none;
+}
+.nv-slide-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .4);
+  transition: background .2s, transform .2s;
+}
+.nv-slide-dot.on { background: #fff; transform: scale(1.15); }
+
+/* A photo card has no playback, so the progress bar and duration badge are
+   meaningless. Hidden rather than removed so patchCard's selectors still work. */
+.nv-card-photo .nv-progress,
+.nv-card-photo .nv-dur { display: none; }
+
+/* ── Composer: photo draft strip ── */
+.nv-photo-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 2px 2px;
+  scrollbar-width: none;
+}
+.nv-photo-strip::-webkit-scrollbar { display: none; }
+.nv-strip-tile {
+  position: relative;
+  flex: 0 0 auto;
+  width: 68px;
+  height: 68px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, .06);
+}
+.nv-strip-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nv-strip-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .65);
+  color: #fff;
+  cursor: pointer;
+  padding: 0;
+}
+.nv-strip-add {
+  flex: 0 0 auto;
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed rgba(255, 255, 255, .35);
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, .75);
+  cursor: pointer;
+}
+.nv-strip-add:active { background: rgba(255, 255, 255, .08); }

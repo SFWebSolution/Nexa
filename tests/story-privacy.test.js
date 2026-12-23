@@ -309,9 +309,15 @@ function videoIndependenceChecks() {
      videos.indexOf('storyExclusions') === -1);
   ok('video feed is NOT filtered by connections',
      videos.indexOf('isConnectedTo') === -1 && videos.indexOf('myConnections') === -1);
+  // The feed reads `videos` through kindFilter() (Moments shares the module), so
+  // the guarantee is that the VIDEO branch is unfiltered and newest-first.
   ok('video feed is a plain newest-first public query',
-     /collection\('videos'\)[\s\S]{0,80}orderBy\('createdAt',\s*'desc'\)/.test(videos) ||
-     /collection\("videos"\)[\s\S]{0,80}orderBy\("createdAt",\s*"desc"\)/.test(videos));
+     /window\.db\.collection\('videos'\);/.test(videos) &&
+     /kindFilter\(state\.kind\)[\s\S]{0,120}orderBy\('createdAt',\s*'desc'\)/.test(videos));
+  // Never `kind != 'photo'`: an inequality DROPS docs with no `kind` field, so
+  // every video posted before Moments existed would silently disappear.
+  ok('video feed never filters with an inequality on kind',
+     !/\.where\(\s*['"]kind['"]\s*,\s*['"](!=|not-in)['"]/.test(videos));
 
   // The exclusion list must only ever be applied to `status` (stories).
   // Count CALL sites, not the function definition itself.

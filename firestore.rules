@@ -548,11 +548,21 @@ service cloud.firestore {
     // any other field is denied.
     match /videos/{videoId} {
       allow read: if isRealUser();
+      /* A video carries videoUrl; a Moment carries images[]. Both keep
+         videoUrl filled (the first image) so legacy consumers still work, but
+         the rule validates whichever field the post actually relies on. */
       allow create: if isRealUser()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.createdAt is int
-        && request.resource.data.videoUrl is string
-        && request.resource.data.videoUrl.size() > 0;
+        && (!('kind' in request.resource.data)
+             || request.resource.data.kind in ['video', 'photo'])
+        && (
+          (request.resource.data.videoUrl is string
+            && request.resource.data.videoUrl.size() > 0)
+          || (request.resource.data.images is list
+            && request.resource.data.images.size() > 0
+            && request.resource.data.images.size() <= 6)
+        );
       allow update: if isRealUser() && (
         resource.data.uid == request.auth.uid
         // A non-author may only nudge the counters, and each must stay a

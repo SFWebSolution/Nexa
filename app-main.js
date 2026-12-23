@@ -2971,6 +2971,27 @@ function openHomeVideos() {
   if (window.lucide) lucide.createIcons();
 }
 
+function openHomeMoments() {
+  const page = document.getElementById('homeMomentsPage');
+  if (page) page.classList.add('open');
+  const pane = document.getElementById('tabPaneStories');
+  if (pane) pane.classList.add('videos-open');
+  syncVideosNavClearance(true);
+  syncWideVideosMode(currentTab);
+  if (window.nexaMomentsOpen) window.nexaMomentsOpen();
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeHomeMoments() {
+  const page = document.getElementById('homeMomentsPage');
+  if (page) page.classList.remove('open');
+  const pane = document.getElementById('tabPaneStories');
+  if (pane) pane.classList.remove('videos-open');
+  syncVideosNavClearance(false);
+  syncWideVideosMode(currentTab);
+  if (window.nexaMomentsClose) window.nexaMomentsClose();
+}
+
 function closeHomeVideos() {
   const page = document.getElementById('homeVideosPage');
   if (page) page.classList.remove('open');
@@ -6995,7 +7016,12 @@ function autoGrowComposer(ta) {
 }
 
 document.addEventListener("input", function(e) {
-  if (e.target.id !== "text" || !selectedUser) return;
+  if (e.target.id !== "text") return;
+  // Typing has to work in a group as well as a 1:1 chat. Gating on selectedUser
+  // meant a group wrote NOTHING, so nobody ever saw "X is typing" in a group.
+  const peerUid = (selectedUser && currentChatMode === "direct") ? selectedUser.uid : null;
+  const groupId = (selectedGroup && currentChatMode === "group") ? selectedGroup.id : null;
+  if (!peerUid && !groupId) return;
   const ta = document.getElementById("text");
   autoGrowComposer(ta);
   // Only write typing:true ONCE per typing session (transition from idle→typing),
@@ -7003,7 +7029,12 @@ document.addEventListener("input", function(e) {
   // was many writes/second during fast typing.
   if (!typingCurrentlyActive) {
     typingCurrentlyActive = true;
-    db.collection("typing").doc(currentUser.uid).set({ typing: true, to: selectedUser.uid, timestamp: Date.now() }, { merge: true });
+    db.collection("typing").doc(currentUser.uid).set({
+      typing: true,
+      to: peerUid || null,
+      typingGroup: groupId || null,
+      timestamp: Date.now()
+    }, { merge: true });
   }
   clearTimeout(typingTimeout);
   typingTimeout = setTimeout(() => {
@@ -7015,6 +7046,11 @@ document.addEventListener("input", function(e) {
 function listenTyping() {
   if (unsubTyping) { unsubTyping(); unsubTyping = null; }
   if (unsubGroupTyping) { unsubGroupTyping(); unsubGroupTyping = null; }
+  if (typeof groupTypingUnsub !== 'undefined' && groupTypingUnsub) {
+    try { groupTypingUnsub(); } catch (e) {}
+    groupTypingUnsub = null;
+  }
+  if (typeof groupTypingState !== 'undefined') groupTypingState = {};
   if (!selectedUser) return;
   unsubTyping = db.collection("typing").doc(selectedUser.uid).onSnapshot(doc => {
     const bar = document.getElementById("typingBar");
@@ -7031,6 +7067,16 @@ function listenTyping() {
   });
 }
 
+/* Group typing state: uid -> last typing timestamp. Populated by the listener
+   in listenGroupTyping() and read by renderGroupTypingFromCache(). Declared
+   BEFORE those functions run - a `let` declared further down would throw a TDZ
+   ReferenceError the first time a group is opened. */
+let groupTypingState = {};
+let groupTypingUnsub = null;
+/* A typist that closes the tab mid-word never writes typing:false, so the same
+   freshness model as recording applies: trust the timestamp, not the boolean. */
+const GROUP_TYPING_STALE_MS = 6000;
+
 /* Group recording presence. Groups have no per-user typing listener (there is
    no group typing indicator), so this is scoped to the group's own memberUids —
    the same set the message listener is already gated on, so no new exposure. */
@@ -7040,14 +7086,18 @@ function listenGroupTyping(groupId) {
   const memberUids = (selectedGroup && Array.isArray(selectedGroup.memberUids) && selectedGroup.memberUids.length)
     ? selectedGroup.memberUids.slice(0, 30)
     : [currentUser.uid];
+  /* One listener covers BOTH group indicators. A recording wins (it is the
+     more specific state); otherwise anyone typing in this group gets the
+     standard "X is typing" line. Two separate listeners would mean two reads
+     per change for the same doc set. */
   unsubGroupTyping = db.collection("typing")
     .where("recordingGroup", "==", groupId)
     .where("recording", "==", true)
-    .onSnapshot(snap => {
+    .onSnapshot(recSnap => {
       const bar = document.getElementById("typingBar");
       if (!bar) return;
       const speakers = [];
-      snap.forEach(doc => {
+      recSnap.forEach(doc => {
         const d = doc.data() || {};
         if (doc.id === currentUser.uid) return;
         if (memberUids.indexOf(doc.id) === -1) return;
@@ -7055,9 +7105,55 @@ function listenGroupTyping(groupId) {
         const u = (allUsersData || []).find(x => x && x.uid === doc.id);
         speakers.push((u && (u.displayName || u.username)) || "Someone");
       });
-      if (speakers.length) renderRecordingIndicator(bar, true, speakers);
-      else { bar.innerHTML = ""; bar.classList.remove("recording"); }
+      if (speakers.length) { renderRecordingIndicator(bar, true, speakers); return; }
+      renderGroupTypingFromCache(bar, memberUids);
     }, err => { console.warn("group recording listener", err); });
+
+  /* Typing needs its own query because the recording query above pins
+     `recording == true` (a typist has recording false). This returns ONLY docs
+     that are actually typing in THIS group - not one doc per member - so the
+     snapshot stays empty (and costs nothing to re-render) when nobody types.
+     Needs the (typingGroup, typing) composite index in firestore.indexes.json.
+     Do NOT switch this to a documentId `in` list of every member: that re-reads
+     up to 30 docs on every unrelated change, which is the exact read pattern
+     that blew the Spark quota before. */
+  if (groupTypingUnsub) { try { groupTypingUnsub(); } catch (e) {} groupTypingUnsub = null; }
+  groupTypingState = {};
+  groupTypingUnsub = db.collection("typing")
+    .where("typingGroup", "==", groupId)
+    .where("typing", "==", true)
+    .onSnapshot(snap => {
+      const now = Date.now();
+      const fresh = {};
+      snap.forEach(doc => {
+        if (doc.id === currentUser.uid) return;
+        if (memberUids.indexOf(doc.id) === -1) return;
+        const d = doc.data() || {};
+        if ((now - (d.timestamp || 0)) >= GROUP_TYPING_STALE_MS) return;
+        fresh[doc.id] = d.timestamp || now;
+      });
+      groupTypingState = fresh;
+      const bar = document.getElementById("typingBar");
+      if (bar && !bar.classList.contains("recording")) renderGroupTypingFromCache(bar, memberUids);
+    }, err => { console.warn("group typing listener", err); });
+}
+
+function renderGroupTypingFromCache(bar, memberUids) {
+  if (!bar) return;
+  const now = Date.now();
+  const names = [];
+  Object.keys(groupTypingState || {}).forEach(uid => {
+    const at = groupTypingState[uid];
+    if (!at || (now - at) >= GROUP_TYPING_STALE_MS) { delete groupTypingState[uid]; return; }
+    if (memberUids && memberUids.indexOf(uid) === -1) return;
+    const u = (allUsersData || []).find(x => x && x.uid === uid);
+    names.push((u && (u.displayName || u.username)) || "Someone");
+  });
+  if (!names.length) { bar.innerHTML = ""; bar.classList.remove("recording"); return; }
+  bar.classList.remove("recording");
+  bar.innerHTML = names.length === 1
+    ? '<div class="t-dots"><div class="t-dot"></div><div class="t-dot"></div><div class="t-dot"></div></div> ' + escapeHtml(names[0]) + ' is typing…'
+    : '<div class="t-dots"><div class="t-dot"></div><div class="t-dot"></div><div class="t-dot"></div></div> ' + names.length + ' people are typing…';
 }
 
 /* Freshness gate: a recorder killed mid-capture never writes recording:false,
@@ -12474,6 +12570,7 @@ let nxProfileTabName = 'videos';
 let nxProfileVideos = [];     // videos shown in the grid
 let nxProfileUnsub = null;    // live listener for the OPEN profile's videos
 let nxProfileSavedUnsub = null; // live listener for the (self) Saved grid
+let nxProfileMomentsUnsub = null; // live listener for the Moments grid
 let nxProfileLikesReceived = 0; // likes RECEIVED, shown in the stats row
 let nxFollowSheetKind = 'followers';
 let nxFollowSheetUid = null;
@@ -12524,6 +12621,7 @@ function nexaProfileShow(user) {
   nxProfileLikesReceived = 0;
   if (nxProfileUnsub) { try { nxProfileUnsub(); } catch (e) {} nxProfileUnsub = null; }
   if (nxProfileSavedUnsub) { try { nxProfileSavedUnsub(); } catch (e) {} nxProfileSavedUnsub = null; }
+  if (nxProfileMomentsUnsub) { try { nxProfileMomentsUnsub(); } catch (e) {} nxProfileMomentsUnsub = null; }
 
   const isSelf = (user.uid === currentUser.uid);
   // Saved is personal — the tab only exists on your own profile.
@@ -12533,6 +12631,7 @@ function nexaProfileShow(user) {
   // Saved chip is filled by the cheap preload below.
   nexaSetTabCount('videos', 0);
   nexaSetTabCount('saved', 0);
+  nexaSetTabCount('moments', 0);
   const photo = safeMediaUrl(user.photo || user.photoUrl || user.photoURL) || 'https://i.imgur.com/HeIi0wU.png';
 
   const coverEl = document.getElementById('nxProfileCover');
@@ -12684,8 +12783,11 @@ function nxProfileTab(tab) {
   // listener alive behind the Saved grid).
   if (nxProfileUnsub) { try { nxProfileUnsub(); } catch (e) {} nxProfileUnsub = null; }
   if (nxProfileSavedUnsub) { try { nxProfileSavedUnsub(); } catch (e) {} nxProfileSavedUnsub = null; }
+  if (nxProfileMomentsUnsub) { try { nxProfileMomentsUnsub(); } catch (e) {} nxProfileMomentsUnsub = null; }
   if (nxProfileTabName === 'saved') {
     nexaLoadSavedGrid(nxProfileUid);
+  } else if (nxProfileTabName === 'moments') {
+    nexaLoadMomentsGrid(nxProfileUid);
   } else {
     nexaLoadVideoGrid(nxProfileUid);
   }
@@ -12749,7 +12851,10 @@ function nexaCloudThumb(url) {
 }
 
 function nexaGridTileHtml(v) {
-  const thumb = safeMediaUrl(v.thumbUrl || v.thumbnail || nexaCloudThumb(v.videoUrl) || '') || '';
+  // A Moment already stores its first image as thumbUrl, so this covers both;
+  // the cloud-thumb fallback is video-only and would produce a broken URL.
+  const isPhoto = v.kind === 'photo';
+  const thumb = safeMediaUrl(v.thumbUrl || v.thumbnail || (isPhoto ? '' : nexaCloudThumb(v.videoUrl)) || '') || '';
   const views = formatCount(Number(v.views) || 0);
   // The id lands inside single-quoted inline handlers, so strip anything that
   // could break out of the attribute before interpolating it.
@@ -12773,7 +12878,7 @@ function nexaGridTileHtml(v) {
   return '<div class="nx-pv-tile" onclick="nexaWatchVideo(\'' + id + '\')">' +
     (thumb
       ? '<img src="' + escapeHtml(thumb) + '" alt="" loading="lazy">'
-      : '<div class="nx-pv-fallback"><i data-lucide="video" style="width:22px;height:22px;"></i></div>') +
+      : '<div class="nx-pv-fallback"><i data-lucide="' + (isPhoto ? 'image' : 'video') + '" style="width:22px;height:22px;"></i></div>') +
     '<span class="nx-pv-views"><i data-lucide="play" style="width:12px;height:12px;"></i> ' + views + '</span>' +
     '<span class="nx-pv-likes"><i data-lucide="heart" style="width:11px;height:11px;"></i> ' + likes + '</span>' +
     manage +
@@ -12783,17 +12888,24 @@ function nexaGridTileHtml(v) {
 function nexaWatchVideo(id) {
   // Leave the profile first so the video feed isn't buried under the overlay.
   closeNexaProfile();
+  const v = (nxProfileVideos || []).find(x => x.id === id);
+  // A Moment opens in the Moments feed; a video opens in the Videos feed. Both
+  // feeds render inside a Home sub-page, so switch and open it first or the
+  // focus paints into a hidden pane and the tap looks dead.
+  const isPhoto = !!v && v.kind === 'photo';
   if (window.NexaVideos && window.NexaVideos.openFocus) {
-    // The feed renders inside Home > Videos, so switch there and open the
-    // sub-page first - otherwise openFocus paints into a hidden pane and the
-    // tap looks dead.
     switchTab('stories');
-    if (typeof openHomeVideos === 'function') openHomeVideos();
-    window.NexaVideos.openFocus(id);
+    if (isPhoto) {
+      if (typeof openHomeMoments === 'function') openHomeMoments();
+    } else if (typeof openHomeVideos === 'function') {
+      openHomeVideos();
+    }
+    window.NexaVideos.openFocus(id, isPhoto ? { kind: 'photo', hostId: 'nexaMomentsRoot' } : null);
     return;
   }
-  const v = (nxProfileVideos || []).find(x => x.id === id);
-  if (v && window.openMediaViewer) window.openMediaViewer(v.videoUrl, 'video');
+  if (v && window.openMediaViewer) {
+    window.openMediaViewer(v.videoUrl, isPhoto ? 'image' : 'video');
+  }
 }
 
 // Videos grid — cache-first paint, then ONE live listener while the profile is
@@ -12820,6 +12932,10 @@ function nexaLoadVideoGrid(uid) {
     .onSnapshot(snap => {
       const items = [];
       snap.forEach(d => items.push(Object.assign({ id: d.id }, d.data())));
+      // The profile's Videos tab is videos only; Moments has its own tab.
+      const vids = items.filter(x => x.kind !== 'photo');
+      items.length = 0;
+      items.push.apply(items, vids);
       items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
       nxProfileVideos = items;
       nexaCacheWrite(cacheKey, items);
@@ -12843,6 +12959,40 @@ function nexaLoadVideoGrid(uid) {
 }
 
 // Saved grid — the SELF-only mirror of the videos this user bookmarked.
+/* The profile's Moments tab: the same collection, filtered to photo posts. */
+function nexaLoadMomentsGrid(uid) {
+  const grid = document.getElementById('nxProfileGrid');
+  if (!grid || !uid) return;
+  const cacheKey = 'moments_grid_' + uid;
+  const hit = nexaCacheRead(cacheKey, NEXA_PROFILE_TTL_MS);
+  const isActive = () => nxProfileTabName === 'moments';
+  if (hit && hit.fresh && Array.isArray(hit.value)) {
+    if (isActive()) nexaPaintGrid(hit.value, 'No Moments yet.');
+    nexaSetTabCount('moments', hit.value.length);
+  } else if (isActive()) {
+    grid.innerHTML = '<div class="nx-profile-empty">Loading…</div>';
+  }
+  if (nxProfileMomentsUnsub) { try { nxProfileMomentsUnsub(); } catch (e) {} nxProfileMomentsUnsub = null; }
+  // Filtered client-side from the same uid-only query the Videos tab uses.
+  // A `where('kind','==')` + orderBy would need its own composite index, and
+  // the result set here is already capped by NEXA_VIDEO_GRID_MAX.
+  nxProfileMomentsUnsub = db.collection('videos').where('uid', '==', uid).limit(NEXA_VIDEO_GRID_MAX)
+    .onSnapshot(snap => {
+      const items = [];
+      snap.forEach(d => {
+        const x = Object.assign({ id: d.id }, d.data());
+        if (x.kind === 'photo') items.push(x);
+      });
+      items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+      nexaCacheWrite(cacheKey, items);
+      nexaSetTabCount('moments', items.length);
+      if (isActive()) nexaPaintGrid(items, 'No Moments yet.');
+    }, err => {
+      if (window.nexaNoteQuotaError) window.nexaNoteQuotaError(err);
+      if (!hit || !hit.fresh) grid.innerHTML = '<div class="nx-profile-empty">Could not load Moments.</div>';
+    });
+}
+
 function nexaLoadSavedGrid(uid) {
   if (!currentUser || uid !== currentUser.uid) return;
   nexaLoadMirrorGrid('saved', uid);

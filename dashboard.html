@@ -697,6 +697,17 @@
               <div class="moments-rail-name">&nbsp;</div>
             </div>
           </div>
+          <!-- Moments sits directly under the stories rail: both are "what my
+               people are sharing right now", so they read as one block. -->
+          <div class="home-section">
+            <div class="home-section-head"><span>Moments</span></div>
+            <button class="home-tile home-tile-moments" type="button" onclick="openHomeMoments()">
+              <span class="home-tile-ico"><i data-lucide="images"></i></span>
+              <span class="home-tile-body"><strong>Moments</strong><small>Photos from your people</small></span>
+              <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+            </button>
+          </div>
+
           <div class="home-section">
             <div class="home-section-head"><span>Explore</span></div>
             <div class="home-tiles">
@@ -745,6 +756,26 @@
           </div>
           <div class="connect-view active moments-videos-view" id="momentsVideosView">
             <div id="nexaVideosRoot"></div>
+          </div>
+        </div>
+
+        <!-- MOMENTS SUB-PAGE: same shape as the Videos page, driven by the
+             same module against #nexaMomentsRoot. -->
+        <div class="home-videos-page" id="homeMomentsPage">
+          <div class="home-videos-head">
+            <button class="home-videos-back" type="button" onclick="closeHomeMoments()" title="Back" aria-label="Back">
+              <i data-lucide="arrow-left" style="width:18px;height:18px;"></i>
+            </button>
+            <span class="home-videos-title">Moments</span>
+            <button class="moments-action-btn icon-only" id="momentsRefreshPhotosBtn" onclick="nexaMomentsRefresh()" title="Refresh feed" aria-label="Refresh feed">
+              <i data-lucide="refresh-cw" style="width:15px;height:15px;"></i>
+            </button>
+            <button class="moments-action-btn primary" id="momentsNewPhotoBtn" onclick="nexaMomentsComposer()" title="Post a Moment">
+              <i data-lucide="plus" style="width:15px;height:15px;"></i><span>Moment</span>
+            </button>
+          </div>
+          <div class="connect-view active moments-videos-view" id="momentsPhotosView">
+            <div id="nexaMomentsRoot"></div>
           </div>
         </div>
       </div>
@@ -2563,6 +2594,7 @@
       </div>
       <div class="nx-profile-tabs" id="nxProfileTabs">
         <button class="nx-ptab active" data-tab="videos" onclick="nxProfileTab('videos')"><i data-lucide="grid-3x3" style="width:15px;height:15px;"></i> Videos<span class="nx-ptab-count" id="nxPtabCountVideos"></span></button>
+        <button class="nx-ptab" data-tab="moments" id="nxPtabMoments" onclick="nxProfileTab('moments')"><i data-lucide="images" style="width:15px;height:15px;"></i> Moments<span class="nx-ptab-count" id="nxPtabCountMoments"></span></button>
         <button class="nx-ptab" data-tab="saved" id="nxPtabSaved" onclick="nxProfileTab('saved')"><i data-lucide="bookmark" style="width:15px;height:15px;"></i> Saved<span class="nx-ptab-count" id="nxPtabCountSaved"></span></button>
       </div>
       <div class="nx-profile-grid" id="nxProfileGrid"></div>

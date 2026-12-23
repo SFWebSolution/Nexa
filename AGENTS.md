@@ -5090,3 +5090,53 @@ mode->tab mapping, each selector's kind, `returnToCommunity` on all three
 leave/delete paths, modal-activation-before-first-await for both info panels,
 the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
 `tests/tab-accuracy.test.js` section 3b asserts the mode-aware contract.
+
+## Moments (photo posts) — Home tile, feed, composer
+- **Moments are `kind: 'photo'` docs in the SAME `videos` collection**, driven by the
+  SAME `nexa-videos.js` module against a second host element (`#nexaMomentsRoot`).
+  That reuse is the whole design: likes, comments, saves, shares, views, mentions,
+  search (`searchTokens`) and the profile grid all work for photos with no second
+  implementation. A doc with **no `kind`** is a video (everything posted before
+  Moments existed), so nothing needed migrating.
+- **NEVER filter videos with an inequality (`kind != 'photo'`).** Firestore range
+  filters DROP documents where the field is missing, so `!=` would silently hide the
+  ENTIRE pre-Moments back catalogue. `kindFilter('video')` therefore returns the
+  collection UNFILTERED and `keepKind()` rejects photos client-side; only the Moments
+  feed uses a query filter (`where('kind','==','photo')`, needs the
+  `videos (kind, createdAt)` index in `firestore.indexes.json`). Guarded by
+  `tests/story-privacy.test.js` ("never filters with an inequality on kind").
+- **One module, two hosts.** `state.kind` / `state.hostId` select the feed;
+  `hostEl()` + `el()` resolve every lookup inside the ACTIVE host (a plain
+  `getElementById` would let the two feeds share one `#nvFeed`). `open(id, opts)`
+  tears down the previous listener when the kind/host changes, and `renderShell()`
+  builds into `hostEl()` — not a hardcoded `nexaVideosRoot`.
+- **Home layout:** the Moments tile (`.home-tile-moments`) sits directly BELOW the
+  stories rail (`#momentsRail`) and ABOVE Explore; it calls `openHomeMoments()`.
+  `#homeMomentsPage` mirrors `#homeVideosPage` (same `.home-videos-page` shell) with
+  a "Moment" composer button.
+- **Composer:** `accept="image/*" multiple`, a thumbnail strip (`#nvPhotoStrip`)
+  with per-tile remove + an add tile, and the overlay is rebuilt when
+  `data-kind` differs (it is cached on `<body>`, so a video composer would otherwise
+  be reused). `onFileChosen` **copies the FileList before clearing the input** —
+  `e.target.files` is LIVE, so `e.target.value = ''` empties the list you are holding
+  and every photo is silently lost.
+- **Cap is 6 photos and is SILENT.** `MAX_PHOTOS = 6` clamps in `addPhotos()`, the add
+  tile disappears at the cap, and NO copy states the number (toasts say "Some photos
+  were not added"). Do not add "up to 6" to any label.
+- `shrinkPhoto()` downscales to `PHOTO_MAX_EDGE` (1600px, JPEG 0.85) before upload;
+  `uploadPhotos()` uploads sequentially so the ring shows real progress
+  ("Uploading n of N"). `postMoment()` writes `images[]`, `photoUrl`, and ALSO
+  `videoUrl`/`thumbUrl` = the first image, because legacy consumers (search, share
+  preview, profile grid) read `videoUrl` as "the media URL".
+- **Card:** `photoCardHtml()` reuses the video card's `.nv-meta` + `.nv-rail` +
+  delegated handlers and swaps only the media stage for a native snap carousel
+  (`.nv-carousel` / `.nv-slide`, `object-fit: contain` so nothing is cropped) with
+  dots + a `1/N` counter (`bindCarousel`). The intersection observer skips
+  `attachVideoTime`/`tryPlay` for `.nv-card-photo`. Progress bar/duration hidden.
+- **Profile:** a `moments` tab (`#nxPtabMoments` → `nexaLoadMomentsGrid`), the Videos
+  tab filters `kind !== 'photo'`, and a photo tile skips `nexaCloudThumb()` (a
+  video-only transform). `nexaWatchVideo()` routes a photo tap to the Moments feed
+  via `openFocus(id, {kind:'photo', hostId:'nexaMomentsRoot'})`.
+- **Rules:** `videos` create accepts EITHER `videoUrl` OR a non-empty `images` list
+  capped at 6, and validates `kind in ['video','photo']`.
+- `tests/moments.test.js` (53 assertions) locks in all of the above.

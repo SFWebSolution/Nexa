@@ -588,7 +588,8 @@ console.log("\n8) group/channel instant-open message cache");
   ok("deep link opens the Moments feed at that video",
     /switchTab\('stories'\)[\s\S]{0,200}window\.NexaVideos\.openFocus\(vid\)/.test(appJs) &&
     /window\.NexaVideos\.openFocus\(vid\)/.test(appJs));
-  ok("NexaVideos exposes openFocus + focus scroll", /openFocus: \(id\) => \{ state\.focusVideoId = id; open\(id\); \}/.test(vids) &&
+  // openFocus forwards opts so a Moment deep-link can target the photo feed.
+  ok("NexaVideos exposes openFocus + focus scroll", /openFocus: \(id(,\s*opts)?\) => \{ state\.focusVideoId = id; open\(id(,\s*opts)?\); \}/.test(vids) &&
     /function focusPendingVideo\(\)/.test(vids));
   ok("leaving the Moments tab pauses playback (not just unsubscribes)",
     /feed\.querySelectorAll\('\.nv-video'\)\.forEach\(v => \{ try \{ v\.pause\(\); \}/.test(vids));
