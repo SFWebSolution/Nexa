@@ -5098,6 +5098,14 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   search (`searchTokens`) and the profile grid all work for photos with no second
   implementation. A doc with **no `kind`** is a video (everything posted before
   Moments existed), so nothing needed migrating.
+- **The two feeds never mix (asserted, not assumed).** `keepKind()`/`kindFilter()` are
+  the single point of separation: Moments queries `where('kind','==','photo')` and
+  rejects anything else client-side, Videos reads unfiltered and keeps only
+  `kind !== 'photo'`. Both hosts share ONE module, so a slip here would show videos in
+  Moments (or photos in the reel) with no other symptom. The browser suite opens each
+  feed through its real Home tile and asserts the card ids/kinds per host, no
+  `<video>` under `#nexaMomentsRoot`, and no `.nv-card-photo` under
+  `#nexaVideosRoot`. Verified it fails (44/48) when `keepKind()` is stubbed to `true`.
 - **NEVER filter videos with an inequality (`kind != 'photo'`).** Firestore range
   filters DROP documents where the field is missing, so `!=` would silently hide the
   ENTIRE pre-Moments back catalogue. `kindFilter('video')` therefore returns the
