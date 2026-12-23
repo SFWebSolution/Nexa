@@ -404,9 +404,55 @@ const fs = require('fs');
     return d.scrollWidth - d.clientWidth;
   });
   check('no horizontal overflow at ' + VW + 'px', overflow <= 1, 'overflowX=' + overflow);
+  // ── The two feeds never mix: photos only in Moments, videos only in Videos ──
+  const split = await page.evaluate(async () => {
+    const snap = () => ({
+      momentsOpen: document.getElementById('homeMomentsPage').classList.contains('open'),
+      videosOpen: document.getElementById('homeVideosPage').classList.contains('open'),
+      momentsCards: Array.from(document.querySelectorAll('#nexaMomentsRoot .nv-card'))
+        .map((c) => c.dataset.id + ':' + (c.classList.contains('nv-card-photo') ? 'photo' : 'video')),
+      videosCards: Array.from(document.querySelectorAll('#nexaVideosRoot .nv-card'))
+        .map((c) => c.dataset.id + ':' + (c.classList.contains('nv-card-photo') ? 'photo' : 'video')),
+      momentsVideoTags: document.querySelectorAll('#nexaMomentsRoot video').length,
+      videosPhotoCards: Array.from(document.querySelectorAll('#nexaVideosRoot .nv-card-photo')).length,
+    });
+    if (typeof closeHomeMoments === 'function') closeHomeMoments();
+    if (typeof closeHomeVideos === 'function') closeHomeVideos();
+    await new Promise((r) => setTimeout(r, 250));
+
+    document.querySelector('.home-tile-moments').click();
+    await new Promise((r) => setTimeout(r, 900));
+    const moments = snap();
+
+    document.querySelector('.home-videos-back').click();
+    await new Promise((r) => setTimeout(r, 400));
+    const tiles = Array.from(document.querySelectorAll('.home-tile'));
+    tiles.find((t) => /Videos/.test(t.textContent)).click();
+    await new Promise((r) => setTimeout(r, 1200));
+    return { moments, videos: snap() };
+  });
+
+  check('Moments shows ONLY photos (the video post stays out)',
+        split.moments.momentsCards.length === 2 &&
+        split.moments.momentsCards.every((c) => /:photo$/.test(c)),
+        JSON.stringify(split.moments.momentsCards));
+  check('Moments has no <video> element at all',
+        split.moments.momentsVideoTags === 0,
+        'videoTags=' + split.moments.momentsVideoTags);
+  check('Videos shows ONLY the video (photos stay out)',
+        split.videos.videosCards.length === 1 &&
+        split.videos.videosCards.every((c) => /:video$/.test(c)) &&
+        split.videos.videosPhotoCards === 0,
+        JSON.stringify(split.videos.videosCards) + ' photoCards=' + split.videos.videosPhotoCards);
+  check('opening Videos leaves Moments closed, and vice versa',
+        split.moments.momentsOpen && !split.moments.videosOpen &&
+        split.videos.videosOpen && !split.videos.momentsOpen,
+        JSON.stringify({ m: split.moments.momentsOpen, v: split.videos.videosOpen }));
+
   results.forEach((x) => console.log((x.ok ? '  OK   ' : '  FAIL ') + x.n + (x.ok ? '' : '   >> ' + x.d)));
   const bad = results.filter((x) => !x.ok).length;
   console.log('\n' + (results.length - bad) + '/' + results.length + ' passed');
+
   await browser.close();
   process.exit(bad ? 1 : 0);
 })();
