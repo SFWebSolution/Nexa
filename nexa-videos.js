@@ -663,7 +663,21 @@
         }, err => {
           console.warn('videos listener error', err && err.message);
           if (window.nexaNoteQuotaError) window.nexaNoteQuotaError(err);
-          renderEmpty('Could not load videos right now.');
+          /* A Moments feed is the only one that needs a composite index
+             (kind == + createdAt desc). When it is missing Firestore fails
+             preconditions with a console URL, and every photo silently
+             vanishes while the VIDEO feed still works - which reads as "my
+             pics never show up". Say so instead of a generic failure. */
+          const msg = String((err && (err.code || '') + ' ' + (err.message || '')) || '');
+          if (state.kind === 'photo' && /index|failed-precondition/i.test(msg)) {
+            const url = (msg.match(/https?:\/\/\S+/) || [])[0];
+            if (url) console.warn('Moments needs this index: ' + url);
+            renderEmpty('Moments needs a one-time database index. Open the browser console for the creation link.');
+            return;
+          }
+          renderEmpty(state.kind === 'photo'
+            ? 'Could not load Moments right now.'
+            : 'Could not load videos right now.');
         });
     } catch (e) {
       console.warn('videos subscribe failed', e);
