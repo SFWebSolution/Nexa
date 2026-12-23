@@ -561,10 +561,17 @@
      the collection unfiltered and rejects photos client-side; only the Moments
      feed (an equality on 'photo') is filtered in the query. */
   function kindFilter(kind) {
-    return kind === 'photo'
+    return (kind === 'photo' && !state.noIndex)
       ? window.db.collection('videos').where('kind', '==', 'photo')
       : window.db.collection('videos');
   }
+  /* The `kind ==` query is ordered by createdAt, so Firestore needs a composite
+     index for it. Until that index exists it rejects the query outright and
+     EVERY Moment disappears while videos keep working. Falling back to the
+     unfiltered read (exactly what the video feed does) plus keepKind() means a
+     missing index costs a few extra reads instead of the whole feed - so widen
+     the page to still reach the photos behind a run of videos. */
+  function feedLimit() { return state.noIndex ? PAGE * 5 : PAGE; }
   function keepKind(v, kind) {
     return kind === 'photo' ? v.kind === 'photo' : v.kind !== 'photo';
   }
@@ -649,7 +656,7 @@
     try {
       state.unsub = kindFilter(state.kind)
         .orderBy('createdAt', 'desc')
-        .limit(PAGE)
+        .limit(feedLimit())
         .onSnapshot(snap => {
           const fresh = [];
           snap.forEach(d => {
@@ -674,10 +681,13 @@
              vanishes while the VIDEO feed still works - which reads as "my
              pics never show up". Say so instead of a generic failure. */
           const msg = String((err && (err.code || '') + ' ' + (err.message || '')) || '');
-          if (state.kind === 'photo' && /index|failed-precondition/i.test(msg)) {
+          if (state.kind === 'photo' && !state.noIndex && /index|failed-precondition/i.test(msg)) {
             const url = (msg.match(/https?:\/\/\S+/) || [])[0];
-            if (url) console.warn('Moments needs this index: ' + url);
-            renderEmpty('Moments needs a one-time database index. Open the browser console for the creation link.');
+            console.warn('Moments: composite index missing, filtering client-side instead.'
+              + (url ? ' Create it to save reads: ' + url : ''));
+            state.noIndex = true;
+            if (state.unsub) { try { state.unsub(); } catch (e) {} state.unsub = null; }
+            start();
             return;
           }
           renderEmpty(state.kind === 'photo'
@@ -705,7 +715,7 @@
     kindFilter(state.kind)
       .orderBy('createdAt', 'desc')
       .startAfter(state.oldestCreatedAt)
-      .limit(PAGE)
+      .limit(feedLimit())
       .get()
       .then(snap => {
         const add = [];

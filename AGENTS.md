@@ -5098,6 +5098,17 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   search (`searchTokens`) and the profile grid all work for photos with no second
   implementation. A doc with **no `kind`** is a video (everything posted before
   Moments existed), so nothing needed migrating.
+- **A missing composite index must NOT blank Moments.** The photo query
+  (`where('kind','==','photo')` + `orderBy('createdAt')`) is the ONLY one needing a
+  composite index; Firestore rejects it with `failed-precondition` when the index is
+  absent, so every Moment vanishes while videos keep working. On that specific error
+  the feed sets `state.noIndex` and resubscribes through the UNFILTERED query (the one
+  the video feed already uses) with `keepKind()` doing the filtering client-side, and
+  widens the page (`feedLimit()` = 5× PAGE) so photos behind a run of videos are still
+  reached. Cost is extra reads, not a dead feed - so the index stays an optimisation,
+  not a deploy prerequisite. Asserted by the browser suite, which makes only the
+  `where()` path throw and checks the photos still render (verified: 49/50 with the
+  retry disabled, 50/50 with it). Do NOT replace this with an error message only.
 - **Moments copy must never say "video".** Both feeds run through the same module and
   `state.kind` is the only discriminator, so hardcoded copy leaks across: delete asked
   "Delete this video?" over a photo, the empty state said "No videos yet", search said

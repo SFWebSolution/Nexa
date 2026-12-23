@@ -449,6 +449,71 @@ const fs = require('fs');
         split.videos.videosOpen && !split.videos.momentsOpen,
         JSON.stringify({ m: split.moments.momentsOpen, v: split.videos.videosOpen }));
 
+  // ── Missing composite index must not blank the feed ──
+  // The stub's query object is shared/mutable, so instead of patching it we
+  // hand back a collection whose where() path rejects like Firestore does when
+  // the composite index is absent, while the unfiltered path still works. That
+  // is the exact production shape: Moments dies, Videos keeps working.
+  const fallback = await page.evaluate(async () => {
+    const realColl = window.__stubDb.collection;
+    const idxErr = Object.assign(new Error('The query requires an index.'), {
+      code: 'failed-precondition',
+    });
+    // Chain methods must return `this`, not the original object, or the failing
+    // onSnapshot is discarded as soon as .orderBy()/.limit() is applied.
+    const makeQ = (c, failWhere) => ({
+      doc: c.doc,
+      add: c.add,
+      where() { this._w = true; return this; },
+      orderBy() { return this; },
+      limit() { return this; },
+      startAfter() { return this; },
+      get() {
+        return this._w === failWhere ? Promise.reject(idxErr) : c.get();
+      },
+      onSnapshot(cb, errCb) {
+        if (this._w === failWhere && errCb) {
+          setTimeout(() => errCb(idxErr), 0);
+          return () => {};
+        }
+        return c.onSnapshot(cb);
+      },
+    });
+    window.__stubDb.collection = (name) => {
+      const c = realColl(name);
+      const q = makeQ(c, true);
+      return Object.assign(q, { doc: c.doc, add: c.add });
+    };
+    // open() only calls start() when the kind/host CHANGES, so a Moments feed
+    // left open from an earlier check would keep its painted cards and never
+    // touch the failing collection. Switch to Videos and back to force a real
+    // resubscribe through the where() path.
+    if (typeof closeHomeMoments === 'function') closeHomeMoments();
+    if (typeof closeHomeVideos === 'function') closeHomeVideos();
+    await new Promise((r) => setTimeout(r, 250));
+    const vTile = Array.from(document.querySelectorAll('.home-tile'))
+      .find((t) => /Videos/.test(t.textContent));
+    vTile.click();
+    await new Promise((r) => setTimeout(r, 900));
+    const back = document.querySelector('#homeVideosPage .home-videos-back');
+    if (back) back.click();
+    await new Promise((r) => setTimeout(r, 400));
+    document.querySelector('.home-tile-moments').click();
+    await new Promise((r) => setTimeout(r, 1800));
+    const out = {
+      cards: Array.from(document.querySelectorAll('#nexaMomentsRoot .nv-card'))
+        .map((c) => c.dataset.id + ':' + (c.classList.contains('nv-card-photo') ? 'photo' : 'video')),
+    };
+    window.__stubDb.collection = realColl;
+    return out;
+  });
+  check('a missing composite index still shows the photos',
+        fallback.cards.length === 2 && fallback.cards.every((c) => /:photo$/.test(c)),
+        JSON.stringify(fallback.cards));
+  check('the index fallback never leaks videos into Moments',
+        !fallback.cards.some((c) => /:video$/.test(c)),
+        JSON.stringify(fallback.cards));
+
   results.forEach((x) => console.log((x.ok ? '  OK   ' : '  FAIL ') + x.n + (x.ok ? '' : '   >> ' + x.d)));
   const bad = results.filter((x) => !x.ok).length;
   console.log('\n' + (results.length - bad) + '/' + results.length + ' passed');
