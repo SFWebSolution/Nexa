@@ -5098,6 +5098,19 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   search (`searchTokens`) and the profile grid all work for photos with no second
   implementation. A doc with **no `kind`** is a video (everything posted before
   Moments existed), so nothing needed migrating.
+- **The rail's three-dot button must always open the menu (`openMoreMenu`).** It
+  shipped with `data-act="more"` and NO branch in the click delegate, so the tap was
+  swallowed and the button was inert - the "three dots, what is it for, it does
+  nothing" report. It now opens `.nv-more-menu` (Copy link / Save / Download, plus
+  owner-only Edit caption / Delete, and a "Only the author can edit or delete this
+  Moment" note for everyone else). If you add a `data-act` value, add its branch in
+  the delegate at the same time - `e.stopPropagation()` runs before the switch, so an
+  unhandled act silently eats the tap instead of falling through. The menu is
+  positioned under the button and clamped into the viewport, closes on the next
+  outside tap (listener bound a frame later so the opening tap doesn't dismiss it),
+  and closes before its action runs. `nexa-videos.css` `.nv-more-*` block. Asserted by
+  the browser suite, which restores the original bug (dropping the delegate branch)
+  and confirms 53/64 -> 64/64.
 - **A missing composite index must NOT blank Moments.** The photo query
   (`where('kind','==','photo')` + `orderBy('createdAt')`) is the ONLY one needing a
   composite index; Firestore rejects it with `failed-precondition` when the index is

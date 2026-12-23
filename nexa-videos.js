@@ -1422,6 +1422,7 @@
       else if (act === 'save') toggleSave(id, btn);
       else if (act === 'edit') openEditVideo(id);
       else if (act === 'delete') deleteVideo(id);
+      else if (act === 'more') openMoreMenu(id, btn, btn.closest('.nv-card'));
       else if (act === 'follow') toggleFollow(btn.getAttribute('data-follow'), btn);
       return;
     }
@@ -2087,6 +2088,105 @@
       snap.forEach(d => batch.delete(d.ref));
       await batch.commit();
     } catch (e) { console.warn('purge ' + name + ' failed', e && e.message); }
+  }
+
+  /* The rail's three-dot button. `data-act="more"` previously had NO branch in
+     the click delegate, so it swallowed the tap and did nothing at all. Its only
+     actions are owner-only (edit/delete), so list them for the author and say
+     why for everyone else instead of being an inert dot. */
+  function ownerOf(v) {
+    return !!(v && myUid() && String(v.uid) === String(myUid()));
+  }
+
+  function closeMoreMenu() {
+    const m = el('nvMoreMenu');
+    if (m) m.remove();
+    if (document.__nvMoreOff) {
+      document.removeEventListener('click', document.__nvMoreOff, true);
+      document.__nvMoreOff = null;
+    }
+  }
+
+  function openMoreMenu(id, anchor, card) {
+    closeMoreMenu();
+    const v = findVideo(id) || rememberVideoForCard(card);
+    if (!v) { toast('This post is no longer available', 'error'); return; }
+    const mine = ownerOf(v);
+    const isPhoto = state.kind === 'photo';
+    const row = function (act, icon, label, cls) {
+      return '<button class="nv-more-item' + (cls ? ' ' + cls : '') +
+        '" data-more="' + act + '">' +
+        '<i data-lucide="' + icon + '" style="width:17px;height:17px;"></i>' +
+        '<span>' + label + '</span></button>';
+    };
+    const menu = document.createElement('div');
+    menu.id = 'nvMoreMenu';
+    menu.className = 'nv-more-menu';
+    menu.innerHTML =
+      row('copy', 'link', 'Copy link') +
+      row('save', 'bookmark', 'Save') +
+      row('download', 'download', 'Download') +
+      '<div class="nv-more-sep"></div>' +
+      (mine
+        ? row('edit', 'pencil', 'Edit caption') +
+          row('delete', 'trash-2', 'Delete ' + (isPhoto ? 'Moment' : 'video'),
+              'nv-more-danger')
+        : '<div class="nv-more-note">Only the author can edit or delete this ' +
+          (isPhoto ? 'Moment' : 'video') + '.</div>');
+    document.body.appendChild(menu);
+
+    const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+    const mw = menu.offsetWidth || 190;
+    const mh = menu.offsetHeight || 200;
+    let left = r ? r.right - mw : 16;
+    let top = r ? r.bottom + 6 : 80;
+    left = Math.max(8, Math.min(left, window.innerWidth - mw - 8));
+    if (r && top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+
+    menu.addEventListener('click', function (e) {
+      const item = e.target.closest('[data-more]');
+      if (!item) return;
+      e.stopPropagation();
+      const act = item.getAttribute('data-more');
+      closeMoreMenu();
+      if (act === 'copy') {
+        const url = shareUrlFor(id);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(
+            function () { toast('Link copied', 'success'); },
+            function () { toast(url, 'success'); });
+        } else { toast(url, 'success'); }
+      } else if (act === 'save') { toggleSave(id, anchor); }
+      else if (act === 'download') { downloadVideo(id, anchor); }
+      else if (act === 'edit') { openEditVideo(id); }
+      else if (act === 'delete') { deleteVideo(id); }
+    });
+    if (window.lucide) window.lucide.createIcons();
+
+    /* Dismiss on the next outside tap. Bound a frame later so the very tap that
+       opened the menu does not immediately close it again. */
+    requestAnimationFrame(function () {
+      const off = function (ev) { if (!menu.contains(ev.target)) closeMoreMenu(); };
+      document.addEventListener('click', off, true);
+      document.__nvMoreOff = off;
+    });
+  }
+
+  /* A card knows its own post, so the menu still resolves one that is outside
+     the loaded feed page (profile grid, deep link, older Moment). */
+  function rememberVideoForCard(card) {
+    if (!card || !card.getAttribute) return null;
+    const id = card.getAttribute('data-id');
+    if (!id) return null;
+    const known = findVideo(id);
+    if (known) return known;
+    try {
+      const doc = card.getAttribute('data-doc');
+      if (doc) return rememberVideo(Object.assign({ id: id }, JSON.parse(doc)));
+    } catch (e) {}
+    return null;
   }
 
   async function deleteVideo(id) {
@@ -3036,8 +3136,11 @@
       rememberVideo(Object.assign({ id: id }, doc));
     }
     const v = findVideo(id);
-    if (!v) { toast('Video not found', 'error'); return; }
+    if (!v) { toast('This post is no longer available', 'error'); return; }
     let sheet = el('nvEditSheet');
+    /* The sheet is cached on <body>, so a sheet built for a video would keep
+       its "Edit video" wording when a Moment is edited (and vice versa). */
+    if (sheet && sheet.getAttribute('data-kind') !== state.kind) { sheet.remove(); sheet = null; }
     if (!sheet) {
       sheet = document.createElement('div');
       sheet.id = 'nvEditSheet';
@@ -3046,16 +3149,22 @@
       sheet.innerHTML =
         '<div class="nv-sheet" onclick="event.stopPropagation()">' +
           '<div class="nv-sheet-grab"></div>' +
-          '<div class="nv-sheet-head"><span>Edit video</span>' +
+          '<div class="nv-sheet-head"><span>' +
+            (state.kind === 'photo' ? 'Edit Moment' : 'Edit video') + '</span>' +
             '<button class="nv-sheet-close" onclick="nexaVideosCloseEdit()">' +
               '<i data-lucide="x" style="width:16px;height:16px;"></i></button></div>' +
           '<div class="nv-edit-body">' +
             '<label class="nv-edit-label">Caption</label>' +
             '<textarea id="nvEditCaption" rows="3" maxlength="300" placeholder="Write a caption…"></textarea>' +
-            '<div class="nv-edit-note">The clip itself can’t be changed … delete and re-post to swap the video.</div>' +
+            '<div class="nv-edit-note">' +
+            (state.kind === 'photo'
+              ? 'The picture itself can’t be changed … delete and re-post to swap the photo.'
+              : 'The clip itself can’t be changed … delete and re-post to swap the video.') +
+            '</div>' +
             '<button class="nv-edit-save" id="nvEditSave" onclick="nexaVideosSaveEdit()">Save changes</button>' +
           '</div>' +
         '</div>';
+      sheet.setAttribute('data-kind', state.kind);
       document.body.appendChild(sheet);
       if (window.lucide) window.lucide.createIcons();
     }
@@ -3091,12 +3200,12 @@
       await window.db.collection('videos').doc(id).update({ caption: caption });
       const v = findVideo(id);
       if (v) { v.caption = caption; }
-      toast('Video updated', 'success');
+      toast(state.kind === 'photo' ? 'Moment updated' : 'Video updated', 'success');
       closeEdit();
       refreshCardMeta(id);
       if (el('nvMyVideosList')) renderMyVideos();
     } catch (err) {
-      toast('Could not update video', 'error');
+      toast('Could not update ' + noun(), 'error');
       console.warn(err);
     } finally {
       const b = el('nvEditSave');

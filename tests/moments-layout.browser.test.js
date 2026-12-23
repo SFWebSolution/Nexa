@@ -17,12 +17,13 @@ const fs = require('fs');
 
   const VW = Number(process.env.VW || 420);
   const THEME = process.env.THEME || '';
-  const page = await browser.newPage({ viewport: { width: VW, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: VW, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await context.newPage();
   page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 
   // Stub Firestore before any app script runs.
   await page.addInitScript(() => {
-    const DOCS = [
+    const DOCS = window.__stubDocs = [
       {
         id: 'v1', kind: 'video', uid: 'u2', authorName: 'Ada', authorPhoto: '',
         caption: 'A clip', videoUrl: 'https://example.com/v.mp4',
@@ -513,6 +514,179 @@ const fs = require('fs');
   check('the index fallback never leaks videos into Moments',
         !fallback.cards.some((c) => /:video$/.test(c)),
         JSON.stringify(fallback.cards));
+
+  // ── The three-dot menu must actually do something ──
+  // It shipped with data-act="more" and NO branch in the click delegate, so it
+  // swallowed the tap. These checks click the real button and inspect the menu.
+  const more = await page.evaluate(async () => {
+    const out = { steps: [] };
+    const tile = Array.from(document.querySelectorAll('.home-tile'))
+      .find((t) => /Moments/.test(t.textContent));
+    if (typeof closeHomeMoments === 'function') closeHomeMoments();
+    if (typeof closeHomeVideos === 'function') closeHomeVideos();
+    await new Promise((r) => setTimeout(r, 250));
+    tile.click();
+    await new Promise((r) => setTimeout(r, 1200));
+
+    const dots = document.querySelector('#nexaMomentsRoot .nv-rail-more');
+    if (!dots) { out.steps.push('no-dot'); return out; }
+    out.steps.push('dot-found');
+    dots.click();
+    await new Promise((r) => setTimeout(r, 250));
+
+    const menu = document.getElementById('nvMoreMenu');
+    if (!menu) { out.steps.push('menu-not-opened'); return out; }
+    out.steps.push('menu-opened');
+    out.items = Array.from(menu.querySelectorAll('[data-more]'))
+      .map((b) => b.getAttribute('data-more'));
+    out.labels = Array.from(menu.querySelectorAll('[data-more]'))
+      .map((b) => b.textContent.trim());
+    out.note = (menu.querySelector('.nv-more-note') || {}).textContent || '';
+    out.visible = menu.getBoundingClientRect().width > 0;
+    out.inViewport = menu.getBoundingClientRect().left >= 0
+      && menu.getBoundingClientRect().right <= window.innerWidth + 1;
+
+    // Outside tap dismisses it.
+    document.body.click();
+    await new Promise((r) => setTimeout(r, 200));
+    out.closedOnOutsideTap = !document.getElementById('nvMoreMenu');
+
+    /* The owner path: point the fixture's first photo at the signed-in user, so
+       Edit/Delete must appear. Restored afterwards because other checks assert
+       the fixture's original counts and authorship. */
+    const me = (window.nexaCurrentUser && window.nexaCurrentUser.uid) || 'me';
+    const docs = window.__stubDocs;
+    const owned = docs.filter((d) => d.kind === 'photo')[0];
+    const originalUid = owned ? owned.uid : null;
+    if (owned) {
+      owned.uid = me;
+      closeHomeMoments();
+      await new Promise((r) => setTimeout(r, 250));
+      tile.click();
+      await new Promise((r) => setTimeout(r, 1200));
+      const card = document.querySelector('#nexaMomentsRoot .nv-card[data-id="' + owned.id + '"]');
+      const dot = card && card.querySelector('.nv-rail-more');
+      if (dot) {
+        dot.click();
+        await new Promise((r) => setTimeout(r, 250));
+        const m2 = document.getElementById('nvMoreMenu');
+        out.ownerItems = m2 ? Array.from(m2.querySelectorAll('[data-more]'))
+          .map((b) => b.getAttribute('data-more')) : [];
+        out.ownerLabels = m2 ? Array.from(m2.querySelectorAll('[data-more]'))
+          .map((b) => b.textContent.trim()) : [];
+        if (m2) {
+          const del = Array.from(m2.querySelectorAll('[data-more]'))
+            .find((b) => b.getAttribute('data-more') === 'delete');
+          out.deleteLabel = del ? del.textContent.trim() : '';
+        }
+        document.body.click();
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      owned.uid = originalUid;
+      closeHomeMoments();
+      await new Promise((r) => setTimeout(r, 200));
+      tile.click();
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    return out;
+  });
+
+  check('the three-dot button opens a menu',
+        more.steps.indexOf('menu-opened') !== -1, JSON.stringify(more.steps));
+  check('the menu is visible and inside the viewport',
+        more.visible === true && more.inViewport === true,
+        'visible=' + more.visible + ' inViewport=' + more.inViewport);
+  check('the menu offers Copy link, Save and Download',
+        ['copy', 'save', 'download'].every((k) => (more.items || []).indexOf(k) !== -1),
+        JSON.stringify(more.items));
+  check('an outside tap closes the menu', more.closedOnOutsideTap === true,
+        String(more.closedOnOutsideTap));
+  check('the author sees Edit and Delete on their own Moment',
+        (more.ownerItems || []).indexOf('edit') !== -1
+        && (more.ownerItems || []).indexOf('delete') !== -1,
+        JSON.stringify(more.ownerItems));
+  check('a non-author is told why they cannot edit',
+        !(more.items || []).some((k) => k === 'edit' || k === 'delete')
+        && /Only the author/.test(more.note || ''),
+        'note=' + (more.note || ''));
+  check('the delete item says Moment, not video',
+        /Delete Moment/.test(more.deleteLabel || '')
+        && !/video/i.test(more.deleteLabel || ''),
+        more.deleteLabel || '(none)');
+  check('no menu label on Moments mentions video',
+        !(more.ownerLabels || []).concat(more.labels || []).some((l) => /video/i.test(l)),
+        JSON.stringify([more.labels, more.ownerLabels]));
+
+  // ── The menu's items must actually run, not just render ──
+  const acts = await page.evaluate(async () => {
+    const out = {};
+    const tile = Array.from(document.querySelectorAll('.home-tile'))
+      .find((t) => /Moments/.test(t.textContent));
+    closeHomeMoments();
+    await new Promise((r) => setTimeout(r, 250));
+    tile.click();
+    await new Promise((r) => setTimeout(r, 1200));
+
+    const me = (window.nexaCurrentUser && window.nexaCurrentUser.uid) || 'me';
+    const owned = window.__stubDocs.filter((d) => d.kind === 'photo')[0];
+    const originalUid = owned.uid;
+    owned.uid = me;
+    closeHomeMoments();
+    await new Promise((r) => setTimeout(r, 250));
+    tile.click();
+    await new Promise((r) => setTimeout(r, 1200));
+
+    /* Edit caption must open the edit sheet, and a Moment must not be offered
+       a sheet titled "Edit video". */
+    const card = document.querySelector('#nexaMomentsRoot .nv-card[data-id="' + owned.id + '"]');
+    card.querySelector('.nv-rail-more').click();
+    await new Promise((r) => setTimeout(r, 250));
+    const editBtn = document.querySelector('#nvMoreMenu [data-more="edit"]');
+    out.sawEdit = !!editBtn;
+    if (editBtn) {
+      editBtn.click();
+      await new Promise((r) => setTimeout(r, 400));
+      const sheet = document.getElementById('nvEditSheet');
+      out.sheetOpen = !!(sheet && sheet.classList.contains('active'));
+      const head = sheet ? (sheet.querySelector('.nv-sheet-head span') || {}).textContent : '';
+      const note = sheet ? (sheet.querySelector('.nv-edit-note') || {}).textContent : '';
+      out.head = (head || '').trim();
+      out.note = (note || '').trim();
+      out.caption = sheet ? (sheet.querySelector('#nvEditCaption') || {}).value : null;
+      window.nexaVideosCloseEdit && window.nexaVideosCloseEdit();
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    out.menuClosedAfterEdit = !document.getElementById('nvMoreMenu');
+
+    /* Copy link must put something on the clipboard. */
+    const c2 = document.querySelector('#nexaMomentsRoot .nv-card[data-id="' + owned.id + '"]');
+    c2.querySelector('.nv-rail-more').click();
+    await new Promise((r) => setTimeout(r, 250));
+    const copyBtn = document.querySelector('#nvMoreMenu [data-more="copy"]');
+    if (copyBtn) {
+      copyBtn.click();
+      await new Promise((r) => setTimeout(r, 300));
+      try { out.clip = await navigator.clipboard.readText(); } catch (e) { out.clip = 'unreadable'; }
+    }
+    out.menuClosedAfterCopy = !document.getElementById('nvMoreMenu');
+
+    owned.uid = originalUid;
+    return out;
+  });
+
+  check('the Edit item opens the edit sheet', acts.sheetOpen === true,
+        String(acts.sheetOpen));
+  check('the edit sheet is titled "Edit Moment" on the photo feed',
+        acts.head === 'Edit Moment' && !/video/i.test(acts.head || ''), acts.head);
+  check('the edit sheet does not talk about a clip or a video',
+        !/clip|video/i.test(acts.note || ''), acts.note);
+  check('the edit sheet is prefilled with the caption',
+        (acts.caption || '').length > 0, JSON.stringify(acts.caption));
+  check('the menu closes after choosing an item',
+        acts.menuClosedAfterEdit === true && acts.menuClosedAfterCopy === true,
+        'afterEdit=' + acts.menuClosedAfterEdit + ' afterCopy=' + acts.menuClosedAfterCopy);
+  check('Copy link writes a link to the clipboard',
+        /^https?:\/\//.test(acts.clip || ''), JSON.stringify(acts.clip));
 
   results.forEach((x) => console.log((x.ok ? '  OK   ' : '  FAIL ') + x.n + (x.ok ? '' : '   >> ' + x.d)));
   const bad = results.filter((x) => !x.ok).length;
