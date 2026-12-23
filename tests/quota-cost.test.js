@@ -87,8 +87,8 @@ const start = fnBody(APP, 'startSharedPresenceListener');
 ok('attachSharedPresence exists', !!attach);
 ok('detachSharedPresence exists', !!detach);
 
-ok('attaching is idempotent (no duplicate listeners)',
-  !!attach && /if\s*\(\s*sharedPresenceUnsub/.test(attach));
+ok('attaching is idempotent (no duplicate poll timers)',
+  !!attach && /if\s*\(\s*!presencePollTimer\s*\)/.test(attach));
 
 ok('attaching is refused while the tab is hidden',
   !!attach && /visibilityState\s*!==\s*"visible"/.test(attach));
@@ -96,9 +96,9 @@ ok('attaching is refused while the tab is hidden',
 ok('attaching requires an authenticated user',
   !!attach && /!currentUser/.test(attach));
 
-ok('detaching releases the subscription and clears the handle',
-  !!detach && /sharedPresenceUnsub\s*\(\s*\)/.test(detach) &&
-  /sharedPresenceUnsub\s*=\s*null/.test(detach));
+ok('detaching stops polling and clears the timer handle',
+  !!detach && /clearInterval\s*\(\s*presencePollTimer\s*\)/.test(detach) &&
+  /presencePollTimer\s*=\s*null/.test(detach));
 
 ok('the legacy entry point routes through attach (single implementation)',
   !!start && /attachSharedPresence\s*\(\s*\)/.test(start) &&
@@ -122,9 +122,23 @@ ok('presence attach/detach does not run inside the unread-sweep handler',
 /* ── 2. Presence write rate ────────────────────────────────────────────── */
 section('2. Presence write rate');
 
-ok('heartbeat interval is 60s, not 30s',
-  /setInterval\s*\(\s*\(\s*\)\s*=>\s*\{\s*heartbeat\s*\(\s*\)\s*;\s*\}\s*,\s*60000\s*\)/.test(APP) ||
-  /setInterval\(\(\) => \{\s*heartbeat\(\);\s*\}, 60000\)/.test(APP));
+/* The heartbeat is a billed write, and writes are the tighter free-tier limit.
+   At once a minute a single device spends 1,440 of the 20,000 daily writes on
+   its own, so 120s is the floor that keeps a small app viable. Guard against
+   anyone shortening it again. */
+const HEARTBEAT_MS = (() => {
+  const m = /setInterval\(\(\) => \{\s*heartbeat\(\);\s*\}, (\d+)\)/.exec(APP);
+  return m ? Number(m[1]) : null;
+})();
+
+ok('heartbeat interval is 120s or slower',
+  HEARTBEAT_MS !== null && HEARTBEAT_MS >= 120000,
+  String(HEARTBEAT_MS));
+
+ok('a single device cannot burn the daily write budget on heartbeats',
+  HEARTBEAT_MS !== null && (86400000 / HEARTBEAT_MS) <= 800,
+  HEARTBEAT_MS === null ? 'no interval found'
+    : (86400000 / HEARTBEAT_MS) + ' writes/user/day');
 
 ok('heartbeat is NOT gated on visibility (a hidden-but-open tab stays online)',
   (() => {
@@ -188,14 +202,47 @@ const unbounded = (() => {
   return out;
 })();
 
-ok('only users + presence listen unbounded (documented, both mitigated)',
-  unbounded.filter((c) => c !== 'users' && c !== 'presence').length === 0);
+ok('only users listens unbounded now',
+  unbounded.filter((c) => c !== 'users').length === 0);
 
-ok('presence is the one that is now visibility-gated',
+/* Presence used to be a full-collection listener. Every heartbeat from every
+   user re-fired it for every other open client, so reads scaled as N x N and
+   blew the free-tier quota. It is now a bounded query for users seen in the
+   last ~2 minutes, run once a minute. These assertions exist so nobody
+   "simplifies" it back into a listener. */
+ok('presence is never listened to as a whole collection',
+  !/db\.collection\(\s*["']presence["']\s*\)\s*\.onSnapshot\(/.test(APP));
+
+ok('presence is polled with a bounded window query',
   (() => {
-    const b = fnBody(APP, 'attachSharedPresence') || '';
+    const b = fnBody(APP, 'pollPresenceOnce') || '';
+    return /\.where\(\s*["']lastSeen["']\s*,\s*["']>=["']/.test(b) && /\.get\(\)/.test(b);
+  })());
+
+ok('presence polling stops while the tab is hidden',
+  (() => {
+    const b = fnBody(APP, 'pollPresenceOnce') || '';
     return /visibilityState/.test(b);
   })());
+
+ok('the poll interval exists, is slow enough to afford, and detach clears it',
+  (() => {
+    const m = /const PRESENCE_POLL_MS = (\d+)/.exec(APP);
+    return !!m && Number(m[1]) >= 120000 &&
+      /function detachSharedPresence\(\)[\s\S]{0,260}clearInterval\(presencePollTimer\)/.test(APP);
+  })());
+
+/* A poll every 60s that asked for the full 150s freshness window could cross
+   the boundary and omit a user who is genuinely online. The query window must
+   be shorter than the timeout by a comfortable margin. */
+ok('the poll window is shorter than the freshness timeout',
+  (() => {
+    const m = /const PRESENCE_WATCH_MS = PRESENCE_TIMEOUT_MS - (\d+)/.exec(APP);
+    return !!m && Number(m[1]) >= 20000;
+  })());
+
+ok('only one poll flies at a time',
+  /presencePollInFlight/.test(APP));
 
 console.log('\n' + (failed ? '\u2717 ' + failed + ' FAILED' : '\u2713 all passed') +
   ' \u2014 ' + passed + ' passed, ' + failed + ' failed' +

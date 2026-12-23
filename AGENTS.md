@@ -190,31 +190,44 @@
   both in sync with the main `renderUsers` if you touch username rendering.
 
 ## Presence / online status
-- Online dots + chat-header "last seen" are driven by a SINGLE shared
-  `db.collection("presence").onSnapshot` listener (`startSharedPresenceListener`)
-  that feeds `userPresenceCache`. Do NOT re-introduce per-user
-  `presence/{uid}` doc listeners — one per contact exploded Firestore read
-  counts and is what broke presence at scale / hit the Spark-plan quota.
+- **Presence is POLLED, never listened to.** `pollPresenceOnce()` runs a bounded
+  query — `presence.where("lastSeen", ">=", now - PRESENCE_WATCH_MS).get()` —
+  every `PRESENCE_POLL_MS` (120s), and only while the tab is visible, feeding
+  `userPresenceCache`. Do NOT bring back `db.collection("presence").onSnapshot`:
+  a full-collection listener re-fires for EVERY open client on EVERY heartbeat
+  from EVERY user, so its cost is N×N. At 25 daily actives that was ~450k reads
+  a day against a 50k free-tier limit — the single biggest reason the quota kept
+  dying. Polling costs `clients × polls/day × users-in-window`, which is flat and
+  independent of how many other people are online.
+- **Presence intervals are a RESOURCE decision, not taste.** See the budget table
+  under "Firestore free-tier budget" before changing any of them. Shipped values:
+  heartbeat **120s**, poll **120s**, `PRESENCE_TIMEOUT_MS` **300s** (2.5× the beat
+  so one missed tick never flickers a user offline). Users absent from a poll
+  result are left in the cache on purpose — `isUserOnline()` ages them out by
+  freshness, and the 10s ticker flips dots locally between polls.
+- Do NOT re-introduce per-user `presence/{uid}` doc listeners either.
 - **"Online" = the user's app is actively heartbeating RIGHT NOW** (the
   "in the app alone" rule). `isUserOnline(pdata)` returns true ONLY if
-  `lastSeen` (or `last_seen`) is fresher than `PRESENCE_TIMEOUT_MS` (150s),
-  i.e. the heartbeat wrote within the last ~150s. It does NOT trust a bare
+  `lastSeen` (or `last_seen`) is fresher than `PRESENCE_TIMEOUT_MS` (300s),
+  i.e. the heartbeat wrote within the last ~5 minutes. It does NOT trust a bare
   `online === true` / `status === "online"` flag — that flag lingers true
   forever when a mobile tab is swiped away without firing `beforeunload`.
   An explicit `online === false` / `status === "offline"` wins immediately
   (returns false) so a clean logout/`pagehide` shows offline at once; in every
   other case it's pure heartbeat freshness. This is what makes online status
   reflect ONLY people who currently have the app open.
-- **Heartbeat (`heartbeat()`):** runs every 60s via `setInterval` and is NOT
+- **Heartbeat (`heartbeat()`):** runs every 120s via `setInterval` and is NOT
   gated on `document.visibilityState === "visible"` — a backgrounded-but-open
   tab is still "in the app", so it keeps heartbeating and stays online. It
   refreshes `lastSeen`/`last_seen` + re-asserts `online:true` while PRESERVING
   the current `userStatus` (so the inactivity timer's "away" status isn't
   clobbered). A truly closed/killed app stops heartbeating → `lastSeen` goes
-  stale → within ~150s the user shows "last seen Xm ago", even when
-  `beforeunload`/`pagehide` failed to fire (mobile often doesn't). The 60s
-  interval (was 30s) halves presence writes; the 150s window keeps a 2.5x
-  margin so a single missed tick doesn't flicker a user offline.
+  stale → within ~300s the user shows "last seen Xm ago", even when
+  `beforeunload`/`pagehide` failed to fire (mobile often doesn't). The 120s
+  interval (was 60s, before that 30s) cuts presence writes: at 60s a single
+  open device consumed 1,440 of the 20,000 daily writes ALL BY ITSELF, which
+  made the write quota — not reads — the real ceiling. The 300s window keeps a
+  2.5x margin so a single missed tick doesn't flicker a user offline.
 - `updateOnline(on)` is now only for state transitions (init online, explicit
   offline on `beforeunload`/`pagehide`, back-to-online on interaction). Going
   online preserves "away" if idle; going offline sets `status:"offline"`.
@@ -230,6 +243,48 @@
   "🟡 away" (fresh + status away), or "⚪ last seen {formatLastSeen}".
 - `listenPresence()` (chat header) no longer opens its own listener — it just
   refreshes from the shared cache.
+
+## Firestore free-tier budget (the ceiling, in numbers)
+
+Spark allows **50,000 document reads and 20,000 writes per day**. Those numbers
+are far smaller than they feel, and the arithmetically useful way to read them is
+**per minute for the whole app**:
+
+| limit | per day | per minute | per second |
+|---|---|---|---|
+| reads | 50,000 | ~35 | ~0.6 |
+| writes | 20,000 | ~14 | ~0.23 |
+
+So one device doing one write a minute already spends **1/14th of the entire
+app's daily write budget.** Anything per-device-per-minute has to be justified.
+
+Current presence cost (devices visible 1/3 of the day, ~10% of users online):
+
+| daily actives | reads/day | writes/day | fits free tier? |
+|---|---|---|---|
+| 10 | 2,400 | 7,200 | yes |
+| 25 | 15,000 | 18,000 | yes (tight on writes) |
+| 50 | 60,000 | 36,000 | no |
+| 100 | 240,000 | 72,000 | no |
+
+**Ceiling on Spark: roughly 25–30 daily active users.** That is a plan limit, not
+a code defect — no amount of query tuning lifts it, because the floor is
+`devices × questions-per-day`. Moving to Blaze (pay-as-you-go) removes the cap at
+a cost of roughly cents per month at this scale; that is the real answer to
+"many users". Do NOT chase the ceiling by muting features the user wants.
+
+What was already fixed (all of it verified by `tests/quota-cost.test.js`):
+- presence listened → **polled** (kills the N×N fan-out)
+- heartbeat 30s → 60s → **120s**
+- stories scoped to the last 24h; expired stories actually deleted
+- unread counts query unread-only; read-marking batched into one write
+- typing writes once per session, not per keystroke
+- leaderboard / "Active Now" strip removed
+- message history paged (12 per direction, 25 per scroll)
+
+Before adding ANY new listener, periodic write, or per-user poll, do the
+arithmetic against the table above. The test file is the guard rail; extend it
+rather than relaxing it.
 
 ## Firestore quota / read+write optimization (do NOT undo)
 Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixed:

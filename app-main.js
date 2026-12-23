@@ -2243,7 +2243,17 @@ function confirmDeleteChat() {
   showNotifToast("Chat removed from user list", "info");
 }
 
-const PRESENCE_TIMEOUT_MS = 150000;
+/* Presence budget — the numbers here decide how many users the free tier holds.
+ * Spark allows 50k reads + 20k writes PER DAY, which is far less than it sounds:
+ * 20k writes/day is ~14 writes a minute for the ENTIRE app, and a single open
+ * device beating once a minute spends 1,440 of those writes a day on its own.
+ * So the intervals below are a resource decision, not a taste decision — see
+ * AGENTS.md for the ceiling table before shortening any of them.
+ *   heartbeat 120s -> 720 writes per user per day
+ *   poll      120s -> only while the tab is visible, bounded to online users
+ *   timeout   300s -> 2.5x the beat, so one missed tick never flickers offline
+ */
+const PRESENCE_TIMEOUT_MS = 300000;
 
 // Online = the user's app is actively heartbeating RIGHT NOW. The heartbeat
 // writes lastSeen every ~60s while the app/tab is alive, so a user is online
@@ -2334,49 +2344,81 @@ function startUsersListener() {
 let usersListenerUnsub = null;
 let _usersListenerRetry = 0;
 
-// Single shared presence listener — feeds userPresenceCache for the whole app
-// (online dots, chat-header last seen, voice-room invite list).
+// Presence — feeds userPresenceCache for the whole app (online dots,
+// chat-header last seen, the Live invite list).
 // Do NOT re-introduce per-user presence/{uid} doc listeners OR a second
-// full-collection presence listener — each duplicates reads and races with
-// this cache.
-let sharedPresenceUnsub = null;
+// full-collection presence listener — each duplicates reads.
+let presencePollTimer = null;
+let presencePollInFlight = null;
 
-/* The presence listener auto-detaches while the tab is hidden.
+/* Presence is POLLED as a bounded query, never listened to as a full collection.
  *
- * Presence is the single biggest read source in the app: it is a
- * full-collection listener, and every heartbeat from every user re-fires it
- * for every other user (N writers x N listeners). None of what it produces -
- * online dots, "last seen", the Live invite list - is visible while the tab
- * is in the background, so paying for those re-reads there is pure waste.
+ * The old design subscribed to the whole presence collection. Every
+ * heartbeat from every user re-fires that listener for every other open client,
+ * so reads grew as N x N: ~25 daily actives meant roughly a million reads a
+ * day against a 50k free-tier limit. That fan-out is what exhausted the quota.
  *
- * Detaching is free and loses nothing: isUserOnline() is a pure freshness
- * check against userPresenceCache, and the 60s ticker keeps re-evaluating it
- * locally, so a peer who went quiet still flips to offline with no listener
- * attached. The one thing the ticker cannot do is learn about a heartbeat
- * that arrived while we were hidden - so on re-attach we re-read once
- * instead of trusting a cache that may be minutes stale. */
-function attachSharedPresence() {
-  if (sharedPresenceUnsub || !db || !currentUser) return;
+ * Nothing about a heartbeat is urgent. A dot reads "online" when lastSeen is
+ * fresher than PRESENCE_TIMEOUT_MS, so being pushed every individual change
+ * bought nothing that a once-a-minute question does not buy. We instead ask for
+ * just the users seen inside a 120s window: a handful of documents, refreshed
+ * every 60s. Cost is (users genuinely online) reads per minute — flat, and no
+ * longer multiplied by how many people are also watching.
+ *
+ * Users missing from a result are deliberately left in the cache; isUserOnline()
+ * ages them out locally on freshness, so nobody lingers as a stale green dot.
+ * The 10s ticker re-evaluates dots between polls. */
+const PRESENCE_POLL_MS = 120000;
+// Slightly UNDER the freshness timeout: querying the full 150s window on a 60s
+// beat could shave a few seconds past the boundary and drop someone who is in
+// fact online. The 30s of slack guarantees every online user is returned.
+const PRESENCE_WATCH_MS = PRESENCE_TIMEOUT_MS - 60000;
+
+async function pollPresenceOnce() {
+  if (!db || !currentUser) return;
   if (document.visibilityState !== "visible") return;
-  sharedPresenceUnsub = db.collection("presence").onSnapshot(snap => {
-    snap.docChanges().forEach(change => {
-      const uid = change.doc.id;
-      const pdata = change.doc.data() || {};
-      userPresenceCache[uid] = pdata;
-      updateUserOnlineDot(uid, pdata);
-    });
-    // Coalesce the re-render: a single presence snapshot can carry many
-    // docChanges (a heartbeat wave), so render once per frame instead of
-    // once per change. The chat-header update is cheap and immediate.
-    if (selectedUser) updateChatHeaderPresence(userPresenceCache[selectedUser.uid]);
-    scheduleRender();
-  }, err => { console.error("Shared presence listener error:", err); nexaNoteQuotaError(err); });
+  if (presencePollInFlight) return presencePollInFlight;
+  const since = Date.now() - PRESENCE_WATCH_MS;
+  presencePollInFlight = (async () => {
+    try {
+      const snap = await db.collection("presence")
+        .where("lastSeen", ">=", since)
+        .get();
+      snap.forEach(doc => {
+        const pdata = doc.data() || {};
+        userPresenceCache[doc.id] = pdata;
+        updateUserOnlineDot(doc.id, pdata);
+      });
+      if (selectedUser) updateChatHeaderPresence(userPresenceCache[selectedUser.uid]);
+      scheduleRender();
+    } catch (err) {
+      console.error("Presence poll error:", err);
+      nexaNoteQuotaError(err);
+    } finally {
+      presencePollInFlight = null;
+    }
+  })();
+  return presencePollInFlight;
+}
+
+/* Presence stops entirely while the tab is hidden: none of it is visible there,
+ * and the ticker keeps flipping stale peers to offline with no polling at all.
+ * Re-attaching polls immediately instead of waiting for the next tick, because
+ * a cache built before backgrounding may be minutes out of date. */
+function attachSharedPresence() {
+  if (!db || !currentUser) return;
+  if (document.visibilityState !== "visible") return;
+  if (!presencePollTimer) {
+    presencePollTimer = setInterval(pollPresenceOnce, PRESENCE_POLL_MS);
+  }
+  pollPresenceOnce();
 }
 
 function detachSharedPresence() {
-  if (!sharedPresenceUnsub) return;
-  try { sharedPresenceUnsub(); } catch (e) {}
-  sharedPresenceUnsub = null;
+  if (presencePollTimer) {
+    clearInterval(presencePollTimer);
+    presencePollTimer = null;
+  }
 }
 
 /* Preserve the historical entry point: callers expect presence to be live
@@ -7319,12 +7361,12 @@ function setupHeartbeat() {
   // lastSeen freshness in isUserOnline(), so a truly closed/killed app stops
   // heartbeating and goes offline within the stale window even if beforeunload
   // didn't fire (mobile reliably fails to fire beforeunload on swipe-away).
-  // 60s halves presence writes versus 30s while staying far inside the 150s
-  // threshold. Each write re-fires the presence listener for every other open
-  // client, so this rate is multiplied by the user count - keep it slow.
+  // 120s. Every heartbeat is a billed WRITE, and writes are the tighter of the
+  // two free-tier limits (20k/day is ~14/min for the whole app). Shortening
+  // this is the fastest way to exhaust the quota - see the budget table above.
   setInterval(() => {
     heartbeat();
-  }, 60000);
+  }, 120000);
 
   // Periodic ticker every 10 seconds to re-evaluate active presence timeouts
   // (a user whose heartbeat went stale should flip to offline here, not wait
@@ -7362,13 +7404,13 @@ function setupHeartbeat() {
   });
 
   /* Presence has its own visibility lifecycle, kept separate from the
-     online/unread handling above. It is the only UNBOUNDED listener, and it
-     re-fires for every heartbeat from every user, so a backgrounded tab was
-     paying a full-collection re-read per heartbeat to update dots and "last
-     seen" text nobody can see. Detaching loses nothing: isUserOnline() is a
-     pure freshness check over userPresenceCache, and the ticker above keeps
-     re-evaluating it locally. Re-attaching does one fresh read, which is what
-     refreshes a cache that went stale while hidden. */
+     online/unread handling above. Polling while hidden would be pure waste -
+     dots and "last seen" text are not on screen - so detaching stops the timer
+     entirely. Losing nothing: isUserOnline() is a freshness check over
+     userPresenceCache and the 10s ticker above keeps re-evaluating it locally,
+     so a peer who went quiet still flips to offline with no polling at all.
+     Re-attaching polls once immediately, which is what refreshes a cache that
+     may be minutes stale after a long spell in the background. */
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") attachSharedPresence();
     else detachSharedPresence();
