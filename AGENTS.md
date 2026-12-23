@@ -5140,3 +5140,43 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
 - **Rules:** `videos` create accepts EITHER `videoUrl` OR a non-empty `images` list
   capped at 6, and validates `kind in ['video','photo']`.
 - `tests/moments.test.js` (53 assertions) locks in all of the above.
+
+## Group/Channel info panel entrance = cross-fade ONLY (do NOT regress)
+- `#groupInfoModal` / `#channelInfoModal` (shared `.comm-modal-card`) animate with
+  `@keyframes commModalFade` — **opacity only, no transform**. It used to pair the
+  fade with a `translateY(8px)` slide (`commModalPop`). Frame-by-frame measurement
+  showed that slide was the ONLY moving part (card top/left/width/height spans were
+  already exactly 0 thanks to the locked height), and an 8px vertical hop on open
+  reads on a phone as the panel "shaking once" before it settles. The 1:1 Chat Info
+  drawer (`.info-panel`, `right: -400px → 0` transition) feels right because nothing
+  but opacity/position changes smoothly, so the group/channel card now matches.
+  Do NOT reintroduce a transform in that keyframes block.
+- `.comm-modal-overlay.active` also runs `commModalFade`, so the backdrop fades in
+  WITH the card. It previously snapped to full opacity in one frame while the card
+  slid — a one-frame flash that compounded the shake.
+- Guarded by `tests/community-nav-stability.test.js` section 5b, which now asserts
+  "does not translate" / "does not scale" / "old pop keyframes are gone" plus the
+  backdrop cross-fade.
+- The same card class backs Create Group / Add Members / Invite modals, so they all
+  inherit the fade.
+
+## Notification importance tiers — CONFIRMED working end-to-end
+- `nexa-notif-tier.js` is the single classifier shared by the page AND the service
+  worker (`importScripts('/nexa-notif-tier.js')`), so the two can never disagree.
+  Tiers: **high** (message, group message, @mention, @all, connection request) →
+  always pushes; **normal** (reaction, comment, story reply, group added, story) →
+  pushes per preference; **low** (view, follow, channel broadcast) → **history only,
+  never an OS notification** (`DEFAULTS = {high:true, normal:true, low:false}`).
+- **History is written FIRST and independently of the tier** (`nexaLogPush` runs
+  before the `showOs` branch). Gating history on the tier would turn a low-priority
+  event into no event at all — the whole point is that ambient activity waits in
+  Notification History.
+- Calls bypass tiers entirely (`isCall` always rings, always `requireInteraction`,
+  never auto-dismissed, never logged to history).
+- `tests/notification-sw-tiers.test.js` executes the REAL `push` handler out of
+  `firebase-messaging-sw.js` in a stubbed SW global (fake `caches` serving the tier
+  prefs + a fake IndexedDB recording history rows) and asserts 9 behaviours:
+  follow → no buzz but history; DM → buzz + history; @mention → buzz; low forced on
+  → buzz; call rings with everything off; channel post → no buzz but history.
+  Note for future harnesses: the listener hands its work to `event.waitUntil()`, so
+  a test MUST capture and await that promise or every assertion runs too early.

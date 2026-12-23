@@ -10205,6 +10205,10 @@ input:user-valid {
 
 .comm-modal-overlay.active {
   display: flex;
+  /* The backdrop used to snap on at full opacity while the card slid up - a
+     one-frame flash that reads as a "shake" the instant the panel appears.
+     Fading both together makes the open feel like one motion. */
+  animation: commModalFade 0.16s ease-out;
 }
 
 /* The comm modals used to be dead-centre, so any late content (members list,
@@ -10229,7 +10233,10 @@ input:user-valid {
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-  animation: commModalPop 0.18s cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* Opacity ONLY. A translateY pop moves the whole card 8px on open, and on a
+     phone that reads as the panel "shaking once" before it settles. The 1:1
+     Chat Info panel feels right because nothing but opacity changes. */
+  animation: commModalFade 0.16s ease-out;
 }
 
 /* A STABLE height, not a content-sized one. The 1:1 Chat Info panel feels
@@ -10243,9 +10250,9 @@ input:user-valid {
   max-height: calc(100vh - max(16px, 4vh) - 16px);
 }
 
-@keyframes commModalPop {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes commModalFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .comm-modal-header {

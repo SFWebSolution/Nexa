@@ -150,19 +150,31 @@ ok('the media grid aligns to the start so the placeholder sits at the top',
 section('5b. The comm modal entrance does not scale');
 
 {
-  const kf = (CSS.match(/@keyframes commModalPop \{[^}]*\}[^}]*\}/) || [''])[0];
-  ok('commModalPop exists', kf.length > 0);
-  ok('commModalPop does not scale the card', !/scale\(/.test(kf));
-  ok('commModalPop still fades in', /opacity:\s*0/.test(kf) && /opacity:\s*1/.test(kf));
-  ok('commModalPop keeps a small slide', /translateY\(8px\)/.test(kf));
+  /* The entrance is an OPACITY CROSS-FADE ONLY.
+     It used to pair the fade with an 8px translateY slide. Measured
+     frame-by-frame, that slide was the ONLY thing moving in the panel (the
+     card's box was already locked: top/left/width/height spans all 0), and on
+     a phone an 8px vertical hop on open reads as the panel "shaking once"
+     before it settles. The 1:1 Chat Info drawer feels right precisely because
+     nothing but opacity changes, so the group/channel card now matches it.
+     Do NOT reintroduce a transform here - if this ever needs to move, it has
+     to move for the whole duration, not hop and stop. */
+  // `[^}]*` would stop at the first inner rule's closing brace, so match to
+  // the end of the whole block instead.
+  const kf = (CSS.match(/@keyframes commModalFade \{[\s\S]*?\n\}/) || [''])[0];
+  ok('commModalFade exists', kf.length > 0);
+  ok('the entrance does not scale the card', !/scale\(/.test(kf));
+  ok('the entrance does not translate the card', !/translate[XY]?\(/.test(kf));
+  ok('the entrance fades in', /opacity:\s*0/.test(kf) && /opacity:\s*1/.test(kf));
+  ok('the old translating pop keyframes are gone', !/commModalPop/.test(CSS));
 
   const rule = (CSS.match(/\.comm-modal-card \{[\s\S]*?\}/g) || []).join('\n');
   ok('the card animation does not use the overshooting --spring token',
-    !/animation:\s*commModalPop[^;]*var\(--spring\)/.test(CSS));
-  ok('the card animation uses a non-overshooting easing',
-    /animation:\s*commModalPop\s+[\d.]+s\s+cubic-bezier/.test(CSS));
+    !/animation:\s*commModalFade[^;]*var\(--spring\)/.test(CSS));
   ok('the entrance is short enough not to read as movement',
-    /animation:\s*commModalPop\s+0\.1[0-9]s/.test(CSS));
+    /animation:\s*commModalFade\s+0\.1[0-9]s/.test(CSS));
+  ok('the backdrop fades with the card (no one-frame flash)',
+    /\.comm-modal-overlay\.active\s*\{[^}]*animation:\s*commModalFade/.test(CSS));
 }
 
 /* ── 6. Line endings ───────────────────────────────────────────────────── */
