@@ -559,7 +559,7 @@ console.log("\n8) group/channel instant-open message cache");
   ok("like is idempotent (checks the marker exists first)",
     /if \(liked && !has\)/.test(vids) && /else if \(!liked && has\)/.test(vids));
   ok("share counts only when the share actually completed",
-    /navigator\.share\(\{ title: 'Nexa', text: text, url: url \}\)\s*\n\s*\.then\(\(\) => \{ countShare\(\); toast\('Shared', 'success'\); \}\)/.test(vids));
+    /navigator\.share\(\{[^}]*text: text, url: url[^}]*\}\)\s*\n\s*\.then\(\(\) => \{ countShare\(\); toast\('Shared', 'success'\); \}\)/.test(vids));
   ok("a dismissed share sheet is NOT counted",
     /if \(err && \(err\.name === 'AbortError' \|\| err\.name === 'NotAllowedError'\)\) return;/.test(vids));
   ok("a double tap cannot count the same share twice",
@@ -573,7 +573,14 @@ console.log("\n8) group/channel instant-open message cache");
     /function copyShareFallback\(id, payload\)/.test(vids) && /document\.execCommand\('copy'\)/.test(vids));
   ok("share link points at the per-video preview card",
     /const SHARE_CARD_ORIGIN = 'https:\/\/nexa-backend-e6pq\.onrender\.com';/.test(vids) &&
-    /function shareUrlFor\(id\) \{ return SHARE_CARD_ORIGIN \+ '\/s\/video\/' \+ encodeURIComponent\(id\); \}/.test(vids));
+    /function shareUrlFor\(id\) \{/.test(vids) &&
+    /SHARE_CARD_ORIGIN \+ '\/s\/video\/' \+ encodeURIComponent\(id\)/.test(vids));
+  /* A photo's link must tell the card renderer it is a Moment, otherwise the
+     preview said "video" for a picture - and a VIDEO's link must stay clean. */
+  ok("a photo share link is marked as a photo",
+    /state\.kind === 'photo' \? '\?t=photo' : ''/.test(vids));
+  ok("a video share link carries no photo marker",
+    /SHARE_CARD_ORIGIN \+ '\/s\/video\/' \+ encodeURIComponent\(id\) \+\s*\n\s*\(state\.kind === 'photo'/.test(vids));
 
   // ── Composer preview: sound + duration ────────────────────────────────────
   ok("composer preview is NOT hard-muted", /nv-composer-preview" id="nvComposerPreview" playsinline loop/.test(vids) &&
@@ -942,7 +949,7 @@ console.log("\n8) group/channel instant-open message cache");
   ok("liking a video notifies the author",
     /notifyVideoAuthor\(id, 'liked your video', \{ isVideoLike: true \}\)/.test(vids));
   ok("sharing a video notifies the author",
-    /notifyVideoAuthor\(id, 'shared your video', \{ isVideoShare: true \}\)/.test(vids));
+    /notifyVideoAuthor\(id, state\.kind === 'photo' \? 'shared your Moment' : 'shared your video', \{ isVideoShare: true \}\)/.test(vids));
   ok("commenting still notifies the author / parent",
     /'commented on your video'/.test(vids) && /isVideoComment: true/.test(vids));
   ok("an interaction never notifies yourself",

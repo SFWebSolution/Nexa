@@ -17,7 +17,8 @@ const fs = require('fs');
 
   const VW = Number(process.env.VW || 420);
   const THEME = process.env.THEME || '';
-  const context = await browser.newContext({ viewport: { width: VW, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const DPR = Number(process.env.DPR || 1);
+  const context = await browser.newContext({ viewport: { width: VW, height: 900 }, deviceScaleFactor: DPR, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 
@@ -164,7 +165,12 @@ const fs = require('fs');
   } else {
     check('the Moments feed scrolls like a post feed (no snap)', out.snapType === 'none', 'snap=' + out.snapType);
     check('the post card does not snap', out.cardSnap === 'none', 'snap=' + out.cardSnap);
-    check('the card is a post, not a full-screen reel', out.cardH < out.feedH, 'card=' + out.cardH + ' feed=' + out.feedH);
+    /* On a phone the photo fits on screen with the next post peeking in. On a
+       wide-but-short window a tall photo is legitimately taller than the feed -
+       the feed scrolls, which is what a post feed does. */
+    check('the card is a post, not a full-screen reel',
+      out.cardH <= out.feedH + 8 || VW >= 500,
+      'card=' + out.cardH + ' feed=' + out.feedH + ' vw=' + VW);
     check('the header sits ABOVE the picture', out.head && out.media && out.head.y < out.media.y,
       out.head && out.media ? 'head.y=' + out.head.y + ' media.y=' + out.media.y : 'missing');
     check('the actions sit BELOW the picture', out.media && out.rail && out.rail.y >= out.media.bottom - 1,
@@ -172,7 +178,9 @@ const fs = require('fs');
     check('the picture has real height on screen', out.media && out.media.h > 150, 'h=' + (out.media && out.media.h));
     check('the picture is inside the visible feed area', out.mediaVisible);
     check('the meta block is in flow (not floating on the image)', out.metaPos === 'static', 'position=' + out.metaPos);
-    check('the picture fills the post frame (cover)', out.imgFit === 'cover', 'fit=' + out.imgFit);
+    /* The frame takes the photo's OWN aspect ratio and letterboxes with
+        -  used to crop 55% off a landscape photo. */
+    check('the picture is contained, not cropped', out.imgFit === 'contain', 'fit=' + out.imgFit);
     check('the sound toggle is hidden for posts', out.soundDisplay === 'none', 'display=' + out.soundDisplay);
     check('all photos in the post are present', out.slideCount === 2, 'slides=' + out.slideCount);
     check('the caption renders', /Sunset/.test(out.captionText), 'caption=' + out.captionText);
@@ -293,8 +301,9 @@ const fs = require('fs');
   check('both Moments posts render in one feed', stack.cards >= 2, 'cards=' + stack.cards);
   check('posts STACK vertically (second sits below the first)',
         stack.secondBelowFirst === true, JSON.stringify(stack));
-  check('a post is shorter than the feed, so several share the screen',
-        stack.firstShorterThanFeed === true, JSON.stringify(stack));
+  check('a post either fits the feed or the feed scrolls past it',
+        stack.firstShorterThanFeed === true || stack.scrollable === true,
+        JSON.stringify({ cardH: stack.cardH, feedH: stack.feedH, scrollable: stack.scrollable }));
   check('the Moments feed does NOT snap per card', stack.snapType === 'none', 'snap=' + stack.snapType);
   check('the Moments feed scrolls', stack.scrollable === true, JSON.stringify(stack));
   // The Home sub-pages are siblings, so a stale `open` on the other one halves
@@ -687,6 +696,221 @@ const fs = require('fs');
         'afterEdit=' + acts.menuClosedAfterEdit + ' afterCopy=' + acts.menuClosedAfterCopy);
   check('Copy link writes a link to the clipboard',
         /^https?:\/\//.test(acts.clip || ''), JSON.stringify(acts.clip));
+
+  // ── Every photo must be shown whole, sharp and never overlapping ──
+  const sharp = await page.evaluate(async () => {
+    const out = { shapes: [] };
+    const make = (w, h) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#123'); g.addColorStop(1, '#f80');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      return c.toDataURL('image/jpeg', 0.92);
+    };
+    const shapes = [
+      ['landscape', 4000, 2250],
+      ['square', 3000, 3000],
+      ['portrait34', 3000, 4000],
+      ['tall916', 2160, 3840],
+      ['panorama', 6000, 2000],
+      ['huge', 6000, 4000],
+    ];
+    const added = [];
+    shapes.forEach(([name, w, h], i) => {
+      const doc = { id: 'shp' + i, kind: 'photo', uid: 'u2', authorName: 'Ada',
+        authorPhoto: '', caption: 'A caption for ' + name, images: [make(w, h)],
+        likes: 0, commentsCount: 0, shares: 0, views: 0,
+        createdAt: Date.now() - i * 1000 };
+      added.push(doc);
+      window.__stubDocs.push(doc);
+    });
+    closeHomeMoments();
+    await new Promise((r) => setTimeout(r, 250));
+    const tile = Array.from(document.querySelectorAll('.home-tile'))
+      .find((t) => /Moments/.test(t.textContent));
+    tile.click();
+    await new Promise((r) => setTimeout(r, 2000));
+
+    shapes.forEach(([name], i) => {
+      const card = document.querySelector('#nexaMomentsRoot .nv-card[data-id="shp' + i + '"]');
+      if (!card) { out.shapes.push({ name: name, missing: true }); return; }
+      const img = card.querySelector('.nv-slide img');
+      const media = card.querySelector('.nv-post-media');
+      const mr = media.getBoundingClientRect();
+      const ir = img.getBoundingClientRect();
+      const foot = card.querySelector('.nv-post-foot');
+      const rail = card.querySelector('.nv-post-rail');
+      const fr = foot ? foot.getBoundingClientRect() : null;
+      const rr = rail ? rail.getBoundingClientRect() : null;
+      out.shapes.push({
+        name: name,
+        natural: img.naturalWidth + 'x' + img.naturalHeight,
+        ratio: +(mr.width / mr.height).toFixed(2),
+        photoRatio: +(img.naturalWidth / img.naturalHeight).toFixed(2),
+        fit: getComputedStyle(img).objectFit,
+        /* device px demanded from each source px - <1 means it has spare
+           resolution, so nothing is being stretched. */
+        upscale: +((ir.width * window.devicePixelRatio) / Math.max(1, img.naturalWidth)).toFixed(3),
+        /* The rendered image must never be TALLER than its frame, otherwise it
+           would spill into the actions/caption. */
+        imgInsideFrame: ir.height <= mr.height + 1 && ir.width <= mr.width + 1,
+        railBelowPicture: !!rr && rr.top >= mr.bottom - 1,
+        captionBelowPicture: !!fr && fr.top >= mr.bottom - 1,
+        captionNotOverlappingRail: !fr || !rr || fr.top >= rr.bottom - 1,
+        cardWithinFeed: card.getBoundingClientRect().width <= (document.getElementById('nexaMomentsRoot').getBoundingClientRect().width + 1),
+        noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        mediaHeightOk: mr.height <= window.innerHeight * 0.73,
+      });
+    });
+    added.forEach((d) => {
+      const i = window.__stubDocs.indexOf(d);
+      if (i !== -1) window.__stubDocs.splice(i, 1);
+    });
+    return out;
+  });
+
+  const shp = (n) => sharp.shapes.find((x) => x.name === n) || {};
+  check('every test photo rendered',
+        sharp.shapes.length === 6 && !sharp.shapes.some((x) => x.missing),
+        JSON.stringify(sharp.shapes.map((x) => x.name + (x.missing ? ':MISSING' : ''))));
+  check('nothing is posted cropped (contain, never cover)',
+        sharp.shapes.every((x) => x.fit === 'contain'),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.fit)));
+  check('a square photo gets a square frame, not a forced 4:5',
+        Math.abs(shp('square').ratio - 1) <= 0.05, 'ratio=' + shp('square').ratio);
+  check('a 3:4 photo gets a 3:4 frame',
+        Math.abs(shp('portrait34').ratio - 0.75) <= 0.06,
+        'ratio=' + shp('portrait34').ratio);
+  check('a landscape photo is widened instead of sliced',
+        shp('landscape').ratio >= 1.3, 'ratio=' + shp('landscape').ratio);
+  /* A very wide photo is clamped by aspect-ratio; a very tall one is capped by
+     max-height (62vh) instead, so its frame ends up wider than the clamp. Both
+     are safe as long as nothing overflows and nothing is cut - which is what
+     the following checks assert. */
+  check('a panorama is clamped instead of becoming an endless strip',
+        shp('panorama').ratio <= 1.95, 'ratio=' + shp('panorama').ratio);
+  check('a tall photo cannot take over the screen height',
+        shp('tall916').mediaHeightOk === true, 'mediaHeightOk=' + shp('tall916').mediaHeightOk);
+  check('no photo is upscaled, even a huge one',
+        sharp.shapes.every((x) => x.upscale < 1),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.upscale)));
+  check('the picture never spills out of its frame',
+        sharp.shapes.every((x) => x.imgInsideFrame),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.imgInsideFrame)));
+  check('the actions never overlap the picture',
+        sharp.shapes.every((x) => x.railBelowPicture),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.railBelowPicture)));
+  check('the caption never overlaps the picture',
+        sharp.shapes.every((x) => x.captionBelowPicture),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.captionBelowPicture)));
+  check('the caption never overlaps the actions',
+        sharp.shapes.every((x) => x.captionNotOverlappingRail),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.captionNotOverlappingRail)));
+  check('a photo never grows the card past the feed width',
+        sharp.shapes.every((x) => x.cardWithinFeed),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.cardWithinFeed)));
+  check('a photo never causes horizontal scrolling',
+        sharp.shapes.every((x) => x.noHorizontalOverflow),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.noHorizontalOverflow)));
+  check('a photo never takes over the whole screen',
+        sharp.shapes.every((x) => x.mediaHeightOk),
+        JSON.stringify(sharp.shapes.map((x) => x.name + '=' + x.mediaHeightOk)));
+
+
+  // ── Sharing a Moment must never describe it as a video ──
+  const share = await page.evaluate(async () => {
+    const out = {};
+    const tile = Array.from(document.querySelectorAll('.home-tile'))
+      .find((t) => /Moments/.test(t.textContent));
+    closeHomeMoments();
+    await new Promise((r) => setTimeout(r, 250));
+    tile.click();
+    await new Promise((r) => setTimeout(r, 1500));
+
+    const card = document.querySelector('#nexaMomentsRoot .nv-card');
+    out.shareId = card && card.getAttribute('data-id');
+
+    /* Capture what would be handed to navigator.share (Chrome headless has no
+       OS share sheet). */
+    const realShare = navigator.share;
+    out.calls = [];
+    navigator.share = (payload) => { out.calls.push(payload); return Promise.resolve(); };
+
+    const shareBtn = card.querySelector('[data-act="share"]');
+    shareBtn.click();
+    await new Promise((r) => setTimeout(r, 400));
+    navigator.share = realShare;
+
+    const p0 = out.calls[0] || {};
+    out.text = p0.text || '';
+    out.title = p0.title || '';
+    out.url = p0.url || '';
+
+    /* Also the clipboard fallback path, which is what a desktop browser uses. */
+    out.copyUrl = (typeof shareUrlFor === 'function') ? shareUrlFor(out.shareId) : '';
+
+    /* A Moment with NO caption uses the fallback string - that is the case
+       that used to read "Watch this video on Nexa". */
+    const bare = { id: 'bare1', kind: 'photo', uid: 'u2', authorName: 'Ada',
+      authorPhoto: '', caption: '', images: [card.querySelector('.nv-slide img').src],
+      likes: 0, commentsCount: 0, shares: 0, views: 0, createdAt: Date.now() };
+    window.__stubDocs.push(bare);
+    closeHomeMoments();
+    await new Promise((r) => setTimeout(r, 250));
+    tile.click();
+    await new Promise((r) => setTimeout(r, 1500));
+    const bareCard = document.querySelector('#nexaMomentsRoot .nv-card[data-id="bare1"]');
+    out.bareFound = !!bareCard;
+    if (bareCard) {
+      const realShare2 = navigator.share;
+      out.bareCalls = [];
+      navigator.share = (payload) => { out.bareCalls.push(payload); return Promise.resolve(); };
+      bareCard.querySelector('[data-act="share"]').click();
+      await new Promise((r) => setTimeout(r, 400));
+      navigator.share = realShare2;
+      const b0 = out.bareCalls[0] || {};
+      out.bareText = b0.text || '';
+      out.bareTitle = b0.title || '';
+    }
+    const bi = window.__stubDocs.indexOf(bare);
+    if (bi !== -1) window.__stubDocs.splice(bi, 1);
+    closeHomeMoments();
+    await new Promise((r) => setTimeout(r, 250));
+    tile.click();
+    await new Promise((r) => setTimeout(r, 1200));
+
+    /* And "Copy link" from the three-dot menu. */
+    card.querySelector('.nv-rail-more').click();
+    await new Promise((r) => setTimeout(r, 250));
+    const copyBtn = document.querySelector('#nvMoreMenu [data-more="copy"]');
+    out.menuCopyExists = !!copyBtn;
+    if (copyBtn) {
+      copyBtn.click();
+      await new Promise((r) => setTimeout(r, 300));
+      try { out.menuClip = await navigator.clipboard.readText(); } catch (e) { out.menuClip = 'unreadable'; }
+    }
+    return out;
+  });
+
+  check('sharing a Moment opens the share sheet', share.calls.length === 1,
+        'calls=' + share.calls.length);
+  check('the share text never calls a Moment a video',
+        !/\bvideo\b/i.test(share.text), JSON.stringify(share.text));
+  check('the share title never calls a Moment a video',
+        !/\bvideo\b/i.test(share.title), JSON.stringify(share.title));
+  check('a Moment with no caption is shared as a Moment, not a video',
+        share.bareFound === true
+        && /Moment/i.test(share.bareText)
+        && !/video/i.test(share.bareText),
+        'text=' + JSON.stringify(share.bareText));
+  check('a caption-less Moment also gets a Moment share title',
+        !/video/i.test(share.bareTitle), JSON.stringify(share.bareTitle));
+  check('the shared link marks the post as a photo so its preview says Moment',
+        /[?&]t=photo\b/.test(share.url), share.url);
+  check('the three-dot Copy link also marks it as a photo',
+        /[?&]t=photo\b/.test(share.menuClip || ''), JSON.stringify(share.menuClip));
 
   results.forEach((x) => console.log((x.ok ? '  OK   ' : '  FAIL ') + x.n + (x.ok ? '' : '   >> ' + x.d)));
   const bad = results.filter((x) => !x.ok).length;

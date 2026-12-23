@@ -5098,6 +5098,31 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   search (`searchTokens`) and the profile grid all work for photos with no second
   implementation. A doc with **no `kind`** is a video (everything posted before
   Moments existed), so nothing needed migrating.
+- **A Moment is framed at the PHOTO's own aspect ratio, never a fixed 4:5.**
+  The post frame used to be `aspect-ratio: 4/5` + `object-fit: cover`, which sliced
+  55% off a landscape photo and 73% off a panorama - the "the pics should be sharp"
+  report is really "half my picture is gone". Measured: nothing was ever upscaled
+  (0.07-0.19 device px per source px), so resolution was never the problem.
+  `sizePhotoFromImage(img, media)` (called from `bindCarousel`, so every photo card
+  gets it) sets `--nv-photo-r` from `naturalWidth/naturalHeight`, clamped to
+  `PHOTO_RATIO_MIN` 0.5 / `PHOTO_RATIO_MAX` 1.9 (covers 9:16 and 16:9 phones
+  exactly; only a 3:1 panorama gets clamped). The stylesheet then sizes the frame
+  with BOTH constraints: `width: min(100%, calc(72vh * var(--nv-photo-r, .8)))` +
+  `aspect-ratio: var(--nv-photo-r)` + `max-height: 72vh`. Deriving the width is
+  essential - a box clamped only by `max-height` shrinks its height while keeping
+  full width, which silently distorted a square into 1.11:1. `object-fit` on the
+  post image is `contain`, NOT `cover`: the ratio already matches, so `cover` would
+  only reintroduce cropping. Verified 1.78/1.00/0.75/0.56/1.50 for
+  16:9/square/3:4/9:16/3:2, with the actions and caption always painted BELOW the
+  picture in flow (`.nv-post-foot` is `position: relative; flex: 0 0 auto`), so
+  nothing overlaps however tall or wide the photo is.
+- **A shared Moment must never preview as a video.** `shareUrlFor()` appends
+  `?t=photo` when `state.kind === 'photo'` so the backend's `/s/video/:id` card
+  renderer knows which preview to build (it cannot tell a photo from a video by id
+  alone - that is why a photo's link previewed as a video), and `shareVideo()`'s
+  no-caption fallback / share title / author notification are all kind-aware
+  ("A Moment on Nexa" / "shared your Moment"). Keep the video path clean: a video's
+  link must carry NO `?t=` marker.
 - **The rail's three-dot button must always open the menu (`openMoreMenu`).** It
   shipped with `data-act="more"` and NO branch in the click delegate, so the tap was
   swallowed and the button was inert - the "three dots, what is it for, it does

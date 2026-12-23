@@ -1607,28 +1607,47 @@ html.nexa-native .nv-watermark {
    capped so a very tall portrait still leaves the actions visible. */
 .nv-feed-posts .nv-post-media {
   position: relative;
-  width: 100%;
-  /* A square-ish default keeps the feed even while images decode; the
-     aspect-ratio set from the loaded photo overrides it. */
-  aspect-ratio: 4 / 5;
-  max-height: 62vh;
+  /* Starting shape only - sizePhotoFromImage overrides it with the real photo
+     ratio the moment the image decodes. Kept so the feed does not jump. */
+  aspect-ratio: var(--nv-photo-r, 4 / 5);
+  /* Width is derived from the height cap so the frame keeps the photo's exact
+     shape at ANY width: min(container, cap x ratio). Without this the cap only
+     shortened the box and squashed the ratio. */
+  width: min(100%, calc(72vh * var(--nv-photo-r, 0.8)));
+  max-height: 72vh;
+  margin-inline: auto;
   background: #05070c;
   overflow: hidden;
+  /* The card is a column: header, picture, actions, caption. The picture must
+     never be able to grow into the caption, so each band is laid out in flow
+     and the media is the only flexible one. */
+  flex: 0 0 auto;
 }
 .nv-feed-posts .nv-carousel {
   position: absolute;
   inset: 0;
 }
 .nv-feed-posts .nv-slide img {
-  /* `cover` here (unlike the video stage) is deliberate: the post frame is a
-     fixed, pleasant shape, so cropping the edges is what makes a feed of
-     different phone photos look tidy. Tapping opens the full picture. */
-  object-fit: cover;
+  /* `contain`, NOT `cover`: the frame now takes the photo's own aspect ratio
+     (see sizePhotoFromImage), so there is nothing to crop. `cover` here used to
+     slice 55% off a landscape photo and 73% off a panorama - which reads as
+     "the picture isn't sharp" when really most of it was simply gone. */
+  object-fit: contain;
   cursor: pointer;
+  /* Big source images get a high-quality downscale rather than a fast one. */
+  image-rendering: auto;
 }
 
 /* Actions sit BELOW the picture, left-aligned - the post gesture, not the
    floating reel rail. */
+/* The caption band sits under the actions in normal flow - it must never
+   overlap the picture, however tall or wide the photo is. */
+.nv-feed-posts .nv-post-foot {
+  position: relative;
+  flex: 0 0 auto;
+  background: var(--bg-1, #fff);
+}
+
 .nv-feed-posts .nv-post-rail {
   display: flex;
   align-items: center;

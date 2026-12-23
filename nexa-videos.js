@@ -1015,11 +1015,57 @@
       '</div>';
   }
 
+  /* A photo post must show the WHOLE picture at its own shape. The frame used to
+     be a fixed 4:5 with `cover`, which sliced 55% off a landscape phone photo and
+     73% off a panorama, and a gallery photo saved from a desktop can only get
+     worse. Nothing was ever upscaled (measured 0.07-0.19 device px per source px),
+     so "not sharp" was really "half the picture is gone". The frame now takes the
+     photo's aspect ratio, clamped so a very tall or very wide image still fits a
+     feed, and `contain` replaces `cover` so nothing is cut. */
+  /* Wide enough to cover the shapes phones actually produce: 9:16 (0.5625)
+     portraits and 16:9 (1.78) landscapes both land on their true ratio, so
+     neither needs letterbox bars. Only genuinely extreme crops get clamped. */
+  const PHOTO_RATIO_MIN = 0.5;   /* 1:2 */
+  const PHOTO_RATIO_MAX = 1.9;   /* ~15:8 */
+
+  function clampRatio(r) {
+    if (!r || !isFinite(r) || r <= 0) return 0.8;
+    return Math.max(PHOTO_RATIO_MIN, Math.min(PHOTO_RATIO_MAX, r));
+  }
+
+  function applyPhotoRatio(media, ratio) {
+    if (!media) return;
+    const r = clampRatio(ratio);
+    /* Both the ratio AND the height cap have to be known to the CSS: a box
+       clamped only by max-height shrinks its height but keeps full width, which
+       silently distorts the shape (a square became 1.11:1). The stylesheet uses
+       these to derive a width that fits under the cap. */
+    media.style.setProperty('--nv-photo-r', String(r));
+    media.style.aspectRatio = String(r);
+  }
+
+  function sizePhotoFromImage(img, media) {
+    if (!img || !media) return;
+    const set = function () {
+      if (img.naturalWidth && img.naturalHeight) {
+        applyPhotoRatio(media, img.naturalWidth / img.naturalHeight);
+      }
+    };
+    if (img.complete && img.naturalWidth) set();
+    else if (!img._nvSized) {
+      img._nvSized = true;
+      img.addEventListener('load', set, { once: true });
+    }
+  }
+
   /* Keep the counter and the dots in step with the carousel's scroll position.
      Bound once per card; the scroll itself is native snap, so this only reads. */
   function bindCarousel(card, v) {
     const car = card.querySelector('.nv-carousel');
     if (!car || car._nvBound) return;
+    /* Frame the post from its FIRST photo. Multi-photo posts keep one frame and
+       letterbox the rest, which is steadier than resizing the card mid-swipe. */
+    sizePhotoFromImage(car.querySelector('.nv-slide img'), card.querySelector('.nv-post-media'));
     car._nvBound = true;
     const dots = card.querySelectorAll('.nv-slide-dot');
     const count = card.querySelector('.nv-slide-count');
@@ -1660,7 +1706,13 @@
   // carries THIS video's thumbnail and caption. watch.html is a static file, so
   // every video link previewed with the same generic Nexa image.
   const SHARE_CARD_ORIGIN = 'https://nexa-backend-e6pq.onrender.com';
-  function shareUrlFor(id) { return SHARE_CARD_ORIGIN + '/s/video/' + encodeURIComponent(id); }
+  /* The share card is rendered by the backend, which cannot know whether an id
+     is a video or a photo from the URL alone - that is why a photo's link used
+     to preview as a video. `?t=photo` tells it which card to build. */
+  function shareUrlFor(id) {
+    return SHARE_CARD_ORIGIN + '/s/video/' + encodeURIComponent(id) +
+      (state.kind === 'photo' ? '?t=photo' : '');
+  }
 
   // The badge label is ROUNDED ("1.2k"), so re-parsing it to do +1 is lossy —
   // that is why repeated shares used to appear to do nothing. Keep the exact
@@ -1680,7 +1732,7 @@
     state.sharesExact[id] = exactShares(findVideo(id)) + 1;
     paintShares(id);
     window.db.collection('videos').doc(id).update({ shares: fv().increment(1) }).catch(() => {});
-    notifyVideoAuthor(id, 'shared your video', { isVideoShare: true });
+    notifyVideoAuthor(id, state.kind === 'photo' ? 'shared your Moment' : 'shared your video', { isVideoShare: true });
   }
 
   // A share counts ONCE per user per video (exactly like a like), so tapping
@@ -2029,7 +2081,12 @@
     if (state.sharing[id]) return;
     const v = state.videos.find(x => x.id === id) || state.myVideos.find(x => x.id === id);
     const url = shareUrlFor(id);
-    const text = (v && v.caption) ? v.caption : 'Watch this video on Nexa';
+    /* The fallback used to be "Watch this video on Nexa" for BOTH feeds, so a
+       shared photo arrived captioned as a video. A post's caption is the share
+       text (no misleading verb); a video keeps the "watch" framing. */
+    const text = (v && v.caption)
+      ? v.caption
+      : (state.kind === 'photo' ? 'A Moment on Nexa' : 'Watch this video on Nexa');
 
     // Count ONLY when a share really completed — cancelling the OS sheet or a
     // failed clipboard write must not inflate the number. claimShare is
@@ -2039,7 +2096,8 @@
 
     if (navigator.share) {
       state.sharing[id] = true;
-      navigator.share({ title: 'Nexa', text: text, url: url })
+      navigator.share({ title: state.kind === 'photo' ? 'A Moment on Nexa' : 'Nexa',
+        text: text, url: url })
         .then(() => { countShare(); toast('Shared', 'success'); })
         .catch(err => {
           // A deliberate dismiss is not a failure; anything else means the
