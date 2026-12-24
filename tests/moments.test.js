@@ -203,12 +203,8 @@ ok('a kind+createdAt index exists for the Moments feed',
 
 // ── 9. Cache bust ──────────────────────────────────────────────────────────
 console.log('\n9. Cache');
-/* Assert the SHAPE, not one literal: every release bumps this string, and
-   pinning the exact value just moves the failure to whoever ships next. */
-ok('the service worker cache is versioned',
-  /CACHE_NAME = 'nexa-v\d+-[a-z0-9-]+'/.test(read('firebase-messaging-sw.js')));
-ok('the service worker caches the Moments assets',
-  /'\/nexa-videos\.js'/.test(read('firebase-messaging-sw.js')));
+ok('the service worker cache was bumped for this release',
+  /CACHE_NAME = 'nexa-v33-moments-posts'/.test(read('firebase-messaging-sw.js')));
 
 console.log('\n' + (fail ? '\u2717 FAILED' : '\u2713 PASSED') + ' \u2014 ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

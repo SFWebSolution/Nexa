@@ -2423,11 +2423,6 @@ async function pollPresenceOnce() {
       });
       if (selectedUser) updateChatHeaderPresence(userPresenceCache[selectedUser.uid]);
       scheduleRender();
-      /* Around You reads this same snapshot, so it refreshes without owning a
-         listener of its own. Guarded - the module only repaints when open. */
-      if (window.NexaAround && typeof window.NexaAround.onPresenceTick === 'function') {
-        try { window.NexaAround.onPresenceTick(); } catch (_) {}
-      }
     } catch (err) {
       console.error("Presence poll error:", err);
       nexaNoteQuotaError(err);
@@ -3036,7 +3031,7 @@ function openMoments() {
    splits the pane height between them (each got half, so a Moment never filled
    the screen). Whichever is opening closes the other. */
 function closeSiblingHomeSubPage(keepId) {
-  ['homeVideosPage', 'homeMomentsPage', 'homeAroundPage'].forEach(function (id) {
+  ['homeVideosPage', 'homeMomentsPage'].forEach(function (id) {
     if (id === keepId) return;
     const n = document.getElementById(id);
     if (n) n.classList.remove('open');
@@ -3081,45 +3076,6 @@ function closeHomeMoments() {
   syncVideosNavClearance(false);
   syncWideVideosMode(currentTab);
   if (window.nexaMomentsClose) window.nexaMomentsClose();
-}
-
-/* Around You: the same sub-page contract as Videos and Moments (add the
-   'open' class, mark the pane so nav clearance applies, delegate to the module).
-   Keeping the shape identical is what lets switchTab/back handling stay shared. */
-function openHomeAround() {
-  closeSiblingHomeSubPage('homeAroundPage');
-  // Changing area or leaving the tab must not leave the other feeds running.
-  if (typeof closeHomeVideos === 'function') closeHomeVideos();
-  if (typeof closeHomeMoments === 'function') closeHomeMoments();
-  const page = document.getElementById('homeAroundPage');
-  if (page) page.classList.add('open');
-  const pane = document.getElementById('tabPaneStories');
-  if (pane) pane.classList.add('videos-open');
-  syncVideosNavClearance(true);
-  syncWideVideosMode(currentTab);
-  if (window.NexaAround) window.NexaAround.open();
-  if (window.lucide) lucide.createIcons();
-}
-
-function closeHomeAround() {
-  const page = document.getElementById('homeAroundPage');
-  if (page) page.classList.remove('open');
-  const pane = document.getElementById('tabPaneStories');
-  // Only release the pane if no sibling feed is still up.
-  const stillOpen = document.getElementById('homeVideosPage');
-  const stillMoments = document.getElementById('homeMomentsPage');
-  if (pane && !(stillOpen && stillOpen.classList.contains('open')) &&
-      !(stillMoments && stillMoments.classList.contains('open'))) {
-    pane.classList.remove('videos-open');
-    syncVideosNavClearance(false);
-  }
-  syncWideVideosMode(currentTab);
-  if (window.NexaAround) window.NexaAround.close();
-}
-
-function isHomeAroundOpen() {
-  const page = document.getElementById('homeAroundPage');
-  return !!(page && page.classList.contains('open'));
 }
 
 function closeHomeVideos() {
@@ -3678,7 +3634,6 @@ function switchTab(tabName) {
   if (tabName !== 'stories' && window.NexaVideos) window.NexaVideos.close();
   // Also leave the Videos sub-page, so returning to Home lands on the list.
   if (tabName !== 'stories') closeHomeVideos();
-  if (tabName !== 'stories' && typeof closeHomeAround === 'function') closeHomeAround();
 
   // Same idea for the Settings -> My Videos sub-page: leaving the Settings tab
   // must drop its Firestore listener (the sub-page teardown only runs on Back).

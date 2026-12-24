@@ -658,34 +658,6 @@ service cloud.firestore {
       }
     }
 
-    // ── Around You: local places ──
-    // A venue is public data about a business, not about a person. Any member
-    // may read; creation is attributed to the author and must be a well-formed
-    // cell key, because the client looks venues up by `cell in [...]`. A
-    // malformed cell would be silently undiscoverable, so reject it up front.
-    match /venues/{venueId} {
-      function validCell(v) {
-        return v is string
-            && v.matches('^-?[0-9]{1,3}_-?[0-9]{1,4}$');
-      }
-      allow read: if isRealUser();
-      allow create: if isRealUser()
-                    && request.resource.data.createdBy == request.auth.uid
-                    && request.resource.data.name is string
-                    && request.resource.data.name.size() > 0
-                    && request.resource.data.name.size() <= 120
-                    && validCell(request.resource.data.cell);
-      // Anyone signed in may nudge the counters a visitor generates; only the
-      // author may rewrite the descriptive fields.
-      allow update: if isRealUser() && (
-        request.auth.uid == resource.data.createdBy
-        || request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['postCount', 'rating', 'score', 'lastPostAt'])
-      );
-      allow delete: if isRealUser()
-                    && request.auth.uid == resource.data.createdBy;
-    }
-
     match /{document=**} {
       allow read, write: if false;
     }
