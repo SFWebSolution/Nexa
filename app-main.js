@@ -7412,6 +7412,13 @@ function updateTotalUnreadBadge() {
   };
   paint(document.getElementById("navBtnChats"), "nav-unread-badge");
   paint(document.getElementById("sTabChats"), "s-tab-unread-badge");
+
+  /* Same number, on the app ICON (tab favicon + tab title + installed-PWA
+     badge). Driven from here so the icon can never disagree with the in-app
+     badges - every path that changes a count already calls this function. */
+  if (typeof window.nexaUpdateAppIconBadge === "function") {
+    window.nexaUpdateAppIconBadge(total);
+  }
 }
 
 async function updateOnline(on) {

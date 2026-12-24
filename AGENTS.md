@@ -5506,3 +5506,53 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   (59 assertions). `tests/native-geolocation.test.js` (in the android repo) pins
   the manifest, the WebSettings flag, the prompt override, the approximate-grant
   rule and the recovery bridge.
+
+## Unread badge on the app ICON (`nexa-unread-icon.js`)
+- **Unread counts existed everywhere INSIDE the app** (chat rows, the Chats nav
+  button, the desktop rail, archived row) but nothing ever badged the app ICON,
+  so a backgrounded tab or a closed PWA/APK gave no signal at all. That is the
+  one place every other messenger puts the number.
+- **Three surfaces, driven from ONE function** (`nexaUpdateAppIconBadge(total)`),
+  because no single one covers every environment:
+  1. `document.title` prefix `(3) ` — works EVERYWHERE, including the Android
+     WebView (which has no favicon to paint and no Badging API). Universal
+     fallback.
+  2. favicon canvas pip — the browser tab icon. SKIPPED under
+     `html.nexa-native`/`NexaMobileNative` UA, where there is no visible tab.
+  3. `navigator.setAppBadge` / `clearAppBadge` — the installed-PWA icon. Feature
+     detected; a silent no-op elsewhere.
+- **Called from `updateTotalUnreadBadge()`**, guarded with
+  `typeof window.nexaUpdateAppIconBadge === "function"`. That function is the
+  single aggregation point every count-changing path already calls, so the icon
+  can never disagree with the in-app Chats badge. Do NOT call the icon badge
+  from a second place or the two can drift.
+- **The base title is captured ONCE** (`BASE_TITLE`). Reading `document.title`
+  each time would stack prefixes — `(2) (2) (2) Nexa…` — because each update
+  would read the string it just wrote.
+- **Zero restores the ORIGINAL icon and the bare title**; it does not just hide
+  a dot. The pip is a corner overlay on a copy of the real artwork, so the tab
+  never looks like a different app.
+- **`img.crossOrigin = 'anonymous'` is set unconditionally** so a hosted icon
+  cannot taint the canvas and throw on `toDataURL()`. Every failure path (no
+  canvas, tainted, icon 404) is swallowed — the title prefix always works.
+- **Never clear the badge on `visibilitychange`/`blur`.** An icon badge exists
+  precisely to survive being backgrounded; only an explicit count of 0 clears
+  it. There IS a `focus` handler, but it only RE-asserts the app badge (some
+  browsers drop it when the window is hidden).
+- **`CACHE_NAME` must be bumped when adding the file** (`nexa-v36-unread-icon`),
+  and `/nexa-unread-icon.js` added to `ASSETS_TO_CACHE` — `activate()` only
+  purges caches whose name differs, so an unbumped name keeps serving the old
+  first-party files on existing devices.
+- `tests/unread-icon.browser.test.js` (29 assertions) decodes the painted
+  canvas and asserts the pip pixels are actually present — asserting "the href
+  changed" would pass even if the pip were drawn off-canvas. Two harness traps
+  it had to fix, both worth remembering:
+  - **Wait for the href to CHANGE, not merely to be a `data:` URL.** After any
+    earlier paint a data URL is already present, so polling for "is a data URL"
+    silently returns the STALE icon.
+  - **`userAgent` is a `newContext()` option, not a page method.** Calling
+    `page.setUserAgent()` throws, and a `try/catch` around it hides the error
+    while leaving the default UA in place — so the native guard is never
+    exercised. Assert `navigator.userAgent` really took effect.
+  - Also: use NON-RED artwork in the fixture. A red pip over red artwork makes
+    "pip present" and "artwork preserved" indistinguishable.

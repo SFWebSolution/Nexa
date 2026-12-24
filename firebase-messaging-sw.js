@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v35-around-v2';
+const CACHE_NAME = 'nexa-v36-unread-icon';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -360,6 +360,7 @@ const ASSETS_TO_CACHE = [
   '/nexa-around.css',
   '/nexa-around.js',
   '/nexa-around-core.js',
+  '/nexa-unread-icon.js',
   '/nexa-season.css',
   '/nexa-season.js',
   '/nexa-season-ui.js',
