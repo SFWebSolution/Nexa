@@ -1235,7 +1235,14 @@ function notifTargetForData(data) {
   data = data || {};
   if (data.isVideo || data.isVideoComment || data.isVideoLike || data.isVideoShare) {
     const id = data.videoId || data.vid || null;
-    return id ? { type: 'video', id: String(id) } : { type: 'moments' };
+    if (!id) return { type: 'moments' };
+    /* `kind` decides which feed owns the id. A Moment tapped through the old
+       `type:'video'` target opened the video feed, which never contains it. */
+    return {
+      type: 'post',
+      id: String(id),
+      kind: notifIsPhotoPost(data) ? 'photo' : 'video',
+    };
   }
   if (data.isStory) return { type: 'moments' };
   if (data.isGroup || data.groupAdded) {
@@ -1256,8 +1263,21 @@ function notifTargetForData(data) {
 // expressed here; anything else opens the app root.
 function notifClickAction(data) {
   const t = notifTargetForData(data);
-  if (t && t.type === 'video') return '/dashboard.html?video=' + encodeURIComponent(t.id);
+  if (t && t.type === 'post') {
+    const kind = t.kind === 'photo' ? '&kind=photo' : '';
+    return '/dashboard.html?video=' + encodeURIComponent(t.id) + kind;
+  }
   return '/dashboard.html';
+}
+
+/* A Moments photo and a video are the SAME Firestore collection (`videos`,
+   discriminated by `kind`), but they are two different feeds with two different
+   hosts. A target that only said "video" therefore dropped a Moment's tap into
+   the video feed, where the id simply isn't in the query - the tap looked
+   dead. Targets carry the kind so the router can pick the right feed. */
+function notifIsPhotoPost(d) {
+  d = d || {};
+  return String(d.postKind || d.kind || '').toLowerCase() === 'photo' || d.isMoment === true;
 }
 
 /* Which "kind" a history entry belongs to, for the filter chips. Derived from
@@ -1265,6 +1285,7 @@ function notifClickAction(data) {
    heuristic can classify), then the target type. */
 function nhKindFor(icon, title, target) {
   const t = target && target.type;
+  if (t === 'post') return target.kind === 'photo' ? 'moment' : 'video';
   if (t === 'video') return 'video';
   if (t === 'chat') return 'chat';
   if (t === 'group') return 'group';
@@ -1534,19 +1555,30 @@ window.closeNotificationHistory = function () {
 window.nexaOpenNotifTarget = function (t) {
   if (!t || !t.type) return;
   try {
-    if (t.type === 'video') {
+    if (t.type === 'post' || t.type === 'video') {
       closeNotificationHistory();
       if (typeof switchTab === 'function') switchTab('stories');
-      // Videos is a sub-page of Home now, so open it before focusing - the feed
-      // would otherwise render into a hidden page and the tap look dead.
-      if (typeof openHomeVideos === 'function') openHomeVideos();
-      if (window.NexaVideos) {
-        if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(t.id);
-        else window.NexaVideos.open(t.id);
+      // Both feeds are sub-pages of Home, so the page has to be opened before
+      // focusing or the feed renders into a hidden page and the tap looks dead.
+      const isPhoto = t.type === 'post' && t.kind === 'photo';
+      if (isPhoto) {
+        if (typeof openHomeMoments === 'function') openHomeMoments();
+        if (window.NexaVideos && window.NexaVideos.openFocus) {
+          window.NexaVideos.openFocus(t.id, { kind: 'photo', hostId: 'nexaMomentsRoot' });
+        } else if (window.nexaMomentsOpen) {
+          window.nexaMomentsOpen();
+        }
+      } else {
+        if (typeof openHomeVideos === 'function') openHomeVideos();
+        if (window.NexaVideos) {
+          if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(t.id);
+          else window.NexaVideos.open(t.id);
+        }
       }
     } else if (t.type === 'moments') {
       closeNotificationHistory();
       if (typeof switchTab === 'function') switchTab('stories');
+      if (typeof openHomeMoments === 'function') openHomeMoments();
     } else if (t.type === 'community') {
       closeNotificationHistory();
       if (typeof switchTab === 'function') switchTab('community');
@@ -20938,6 +20970,15 @@ async function checkVideoUrlParam() {
     window.history.replaceState({}, document.title, window.location.pathname);
   } catch (e) {}
   switchTab('stories');
+  // A shared Moment must land in the Moments feed; the id lives in `videos`
+  // either way, so without the kind it opens the video feed and shows nothing.
+  if (params.get('kind') === 'photo') {
+    if (typeof openHomeMoments === 'function') openHomeMoments();
+    if (window.NexaVideos && window.NexaVideos.openFocus) {
+      window.NexaVideos.openFocus(vid, { kind: 'photo', hostId: 'nexaMomentsRoot' });
+    }
+    return;
+  }
   if (typeof openHomeVideos === 'function') openHomeVideos();
   if (window.NexaVideos) {
     if (window.NexaVideos.openFocus) window.NexaVideos.openFocus(vid);

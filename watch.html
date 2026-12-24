@@ -68,6 +68,9 @@
     }
     .wstage video { width: 100%; height: 100%; object-fit: contain; background: #05070c; display: block; }
     .wposter { width: 100%; height: 100%; object-fit: cover; display: block; }
+    /* A Moment is shown whole, never cropped and never behind a play button. */
+    .wstage-photo { background: #05070c; display: flex; align-items: center; justify-content: center; }
+    .wphoto { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
     .wplay {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
       background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.55));
@@ -195,10 +198,18 @@ function timeAgo(ms) {
   return Math.floor(d / 365) + "y ago";
 }
 
-// The dashboard deep-link that opens this exact video in the feed.
-function continueUrl() { return "/dashboard.html?video=" + encodeURIComponent(videoId); }
+// A Moments photo and a video live in the same `videos` collection, so the id
+// alone is ambiguous. `?t=photo` (set by shareUrlFor in nexa-videos.js) is what
+// says which feed owns it - without it a shared Moment opens the video feed and
+// shows nothing.
+const isPhoto = new URLSearchParams(window.location.search).get("t") === "photo";
+
+// The dashboard deep-link that opens this exact post in the right feed.
+function continueUrl() {
+  return "/dashboard.html?video=" + encodeURIComponent(videoId) + (isPhoto ? "&kind=photo" : "");
+}
 function loginUrl() {
-  const back = "/watch.html?v=" + encodeURIComponent(videoId);
+  const back = "/watch.html?v=" + encodeURIComponent(videoId) + (isPhoto ? "&t=photo" : "");
   return "/login.html?next=" + encodeURIComponent(back);
 }
 
@@ -280,6 +291,39 @@ function renderCard(v, signedIn) {
   const poster = safeUrl(v.thumbUrl) || "";
   const videoUrl = safeUrl(v.videoUrl);
   const dur = v.duration ? fmtDur(Number(v.duration) * 1000) : "";
+
+  /* A Moment is a photo. It used to render the image as a video poster behind a
+     play button that then loaded the JPEG into a <video> tag - a broken player
+     for something that is not a video. Show the picture, whole. */
+  if (isPhoto) {
+    body.innerHTML =
+      '<div class="wstage wstage-photo">' +
+        '<img class="wphoto" src="' + esc(poster) + '" alt="">' +
+      '</div>' +
+      '<div class="wmeta">' +
+        '<div class="wauthor">' +
+          '<img src="' + esc(safeUrl(v.authorPhoto) || "icon-192.png") + '" alt="" onerror="this.src=\'icon-192.png\'">' +
+          '<div><div class="wname">@' + esc(v.authorName || "user") + '</div>' +
+            '<div class="wsub">Moment · ' + esc(timeAgo(Number(v.createdAt))) + '</div></div>' +
+        '</div>' +
+        (v.caption ? '<div class="wcap">' + esc(v.caption) + '</div>' : '') +
+        '<div class="wstats">' +
+          '<span>' + esc(fmtCount(v.likes)) + ' likes</span>' +
+          '<span>' + esc(fmtCount(v.commentsCount)) + ' comments</span>' +
+        '</div>' +
+      '</div>' +
+      '<button class="wbtn wbtn-primary" id="wopen">' + (signedIn ? "Open in Nexa" : "Sign in to Nexa") + '</button>' +
+      (isNativeApp() ? '' : '<div class="whint">Opens the Nexa app if you have it \u2014 otherwise continues in your browser.</div>') +
+      (signedIn ? '' : '<a class="wbtn wbtn-ghost" href="/signup.html?next=' + encodeURIComponent("/watch.html?v=" + videoId + "&t=photo") + '">New to Nexa? Create an account</a>');
+
+    document.getElementById("wopen").addEventListener("click", () => {
+      openAppOrFallback(signedIn ? continueUrl() : loginUrl());
+    });
+    if (isNativeApp()) {
+      setTimeout(() => { window.location.replace(continueUrl()); }, 900);
+    }
+    return;
+  }
 
   body.innerHTML =
     '<div class="wstage" id="wstage">' +

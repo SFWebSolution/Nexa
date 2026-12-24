@@ -1580,7 +1580,10 @@
       else if (!liked && has) { tx.delete(likeRef); tx.update(vidRef, { likes: fv().increment(-1) }); }
     })).then(() => {
       // Tell the author (never yourself, never on an unlike).
-      if (liked) notifyVideoAuthor(id, 'liked your video', { isVideoLike: true });
+      if (liked) {
+        notifyVideoAuthor(id, state.kind === 'photo' ? 'liked your Moment' : 'liked your video',
+          { isVideoLike: true });
+      }
       // Mirror the like onto users/{me}/liked_videos so a profile's "Liked"
       // grid renders from a small per-user subcollection (no collection-group
       // query). Cosmetic cache — a miss just means the grid is stale.
@@ -1778,6 +1781,14 @@
   // Notify the video's author about an interaction — never yourself, and never
   // when the author is unknown. Best-effort (a push failure must not break the
   // interaction that triggered it).
+  /* Moments and videos share the `videos` collection, discriminated by `kind`.
+     Every notification about a post is stamped with the kind so the history row
+     can route back to the feed that actually contains it. */
+  function postKindOf(id) {
+    const v = findVideo(id);
+    return (v && v.kind === 'photo') ? 'photo' : 'video';
+  }
+
   function notifyVideoAuthor(id, what, flags) {
     try {
       const v = findVideo(id);
@@ -1788,14 +1799,14 @@
       // deep-link back to this video when tapped.
       if (typeof window.nexaNotifyEvent === 'function') {
         window.nexaNotifyEvent(
-          myName(), what, { type: 'video', id: String(id) },
-          Object.assign({ isVideo: true, chatUid: myUid(), videoId: id }, flags || {}),
+          myName(), what, { type: 'post', id: String(id), kind: postKindOf(id) },
+          Object.assign({ isVideo: true, chatUid: myUid(), videoId: id, postKind: postKindOf(id) }, flags || {}),
           target
         );
         return;
       }
       if (window.sendPushNotification) {
-        window.sendPushNotification(myName(), what, target, Object.assign({ isVideo: true, chatUid: myUid(), videoId: id }, flags || {}));
+        window.sendPushNotification(myName(), what, target, Object.assign({ isVideo: true, chatUid: myUid(), videoId: id, postKind: postKindOf(id) }, flags || {}));
       }
     } catch (e) { /* non-fatal */ }
   }
@@ -2065,7 +2076,7 @@
         if (!p.uid || p.uid === myUid()) return;
         const what = 'tagged you in a video';
         if (typeof window.nexaNotifyEvent === 'function') {
-          window.nexaNotifyEvent(myName(), what, { type: 'video', id: String(id) },
+          window.nexaNotifyEvent(myName(), what, { type: 'post', id: String(id), kind: postKindOf(id) },
             { isVideo: true, isMention: true, chatUid: myUid(), videoId: id }, p.uid);
         } else if (window.sendPushNotification) {
           window.sendPushNotification(myName(), what, p.uid,
@@ -2602,7 +2613,7 @@
       try {
         if (typeof window.nexaNotifyEvent === 'function') {
           window.nexaNotifyEvent(myName(), 'liked your comment',
-            { type: 'video', id: String(id) }, flags, c.uid);
+            { type: 'post', id: String(id), kind: postKindOf(id) }, flags, c.uid);
         } else if (window.sendPushNotification) {
           window.sendPushNotification(myName(), 'liked your comment', c.uid, flags);
         }
@@ -2677,7 +2688,7 @@
         const flags = { isVideo: true, isVideoComment: true, isMention: true,
           chatUid: myUid(), videoId: id };
         if (typeof window.nexaNotifyEvent === 'function') {
-          window.nexaNotifyEvent(myName(), what, { type: 'video', id: String(id) }, flags, p.uid);
+          window.nexaNotifyEvent(myName(), what, { type: 'post', id: String(id), kind: postKindOf(id) }, flags, p.uid);
         } else if (window.sendPushNotification) {
           window.sendPushNotification(myName(), what, p.uid, flags);
         }
@@ -2687,7 +2698,7 @@
         const what = reply ? 'replied to your comment' : 'commented on your video';
         const flags = { isVideo: true, isVideoComment: true, chatUid: myUid(), videoId: id };
         if (typeof window.nexaNotifyEvent === 'function') {
-          window.nexaNotifyEvent(myName(), what, { type: 'video', id: String(id) }, flags, target);
+          window.nexaNotifyEvent(myName(), what, { type: 'post', id: String(id), kind: postKindOf(id) }, flags, target);
         } else if (window.sendPushNotification) {
           window.sendPushNotification(myName(), what, target, flags);
         }
@@ -3064,6 +3075,9 @@
           authorUsername: myUsername(),
           authorPhoto: myPhoto(),
           images: urls,
+          /* The upload renames the file; keep what the user actually picked so
+             the shared link can still offer it under a recognisable name. */
+          filenames: fileNames,
           photoUrl: first,
           videoUrl: first,
           thumbUrl: first,
@@ -3110,6 +3124,7 @@
     state.posting = true;
     const postBtn = el('nvComposerPost');
     if (postBtn) { postBtn.disabled = true; postBtn.textContent = 'Posting…'; }
+    const fileNames = state.pendingPhotos.map(p => (p && p.file && p.file.name) || '').filter(Boolean);
     setRing(true, 0, 'Uploading…');
 
     // Real byte progress 0->99 while uploading (never 100 until the bytes are

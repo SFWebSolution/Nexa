@@ -885,6 +885,45 @@ Several patterns burned the Spark-plan quota. These are fixed and MUST stay fixe
   attribution, and a `tier:"low"` payload omits the `android.notification`
   block (the data message still ships, so the app records it silently).
 
+## Moments are never delivered as videos (do NOT regress)
+
+Moments photos and videos live in the **same `videos` collection**, discriminated
+by `kind` (`'photo'` | `'video'`). They are served by **two different feeds with
+two different host elements** (`nexaMomentsRoot` vs `nexaVideosRoot`). So a post
+id alone is ambiguous — anything that routes a post MUST carry the kind.
+
+- **Notification targets are `{type:'post', id, kind}`**, NOT `{type:'video', id}`.
+  `nexa-videos.js` builds them with `kind: postKindOf(id)` at all five sites
+  (`notifyVideoAuthor`, comment, comment-like, mention, reply). Push flags also
+  carry `postKind` so `notifTargetForData` can recover it from a raw FCM payload.
+- **`notifTargetForData`** returns `{type:'post', id, kind}` for any post event
+  (`notifIsPhotoPost(data)` checks `postKind`/`kind`/`isMoment`). A bare
+  `{type:'video'}` is still accepted by the router for legacy rows only.
+- **`nexaOpenNotifTarget`** branches on `kind`: photo → `openHomeMoments()` +
+  `NexaVideos.openFocus(id, {kind:'photo', hostId:'nexaMomentsRoot'})`; video →
+  `openHomeVideos()` + `openFocus(id)`. The bug it fixes: a Moment's tap opened
+  the VIDEO feed, where that id is not in the query, so the tap looked dead —
+  "I tap a Moment and it carries me to video".
+- **Deep links carry the kind**: `notifClickAction` emits
+  `?video=<id>&kind=photo`, `checkVideoUrlParam()` honours `kind=photo`, and
+  `watch.html` forwards it (`continueUrl()` → `&kind=photo`, `loginUrl()` →
+  `&t=photo`) so the kind survives sign-in.
+- **`watch.html` renders a photo card, not a `<video>`.** It used to paint the
+  Moment's JPEG as a video poster behind a play button that loaded the image into
+  a `<video>` element — a broken player for something that is not video. `isPhoto`
+  (from `?t=photo`) short-circuits to `.wstage-photo` + `.wphoto`
+  (`object-fit: contain`, shown whole, no play button, no view count).
+- **Wording follows the kind**: "liked your Moment" / "shared your Moment" for
+  photos, "...your video" for videos.
+- **History filter chips** include `moment` (`nhKindFor` returns `'moment'` for
+  photo posts, `'video'` for video posts) so the two are separable in the sheet.
+- Note `fcmTokenInfo`/push routing is unaffected — the kind is a payload field
+  only. Nothing about delivery changed, only which feed a tap lands in.
+- Guard rail: `tests/moment-not-video.test.js` (38 assertions) executes the real
+  `notifTargetForData`, `nexaOpenNotifTarget`, `notifClickAction` and `nhKindFor`
+  and asserts a Moment never reaches the video feed. Reverting the router makes it
+  fail with `openVideos focus:p1:video`.
+
 ## Notification History (app-main.js + dashboard.html/dashboard.css)
 - **LOCAL, not Firestore.** Stored per-user per-device in `localStorage` under
   `nexa_notif_history_<uid>` (`_nhKey`/`_nhLoad`/`_nhSave`) as

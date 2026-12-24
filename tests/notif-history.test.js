@@ -79,8 +79,13 @@ t("video likes/comments/replies/shares go through nexaNotifyEvent", () => {
   const fn = extractFn(VIDEOS, "notifyVideoAuthor");
   ok(/window\.nexaNotifyEvent/.test(fn),
     "notifyVideoAuthor must call nexaNotifyEvent so the row is filed");
-  ok(/\{ type: 'video', id: String\(id\) \}/.test(fn),
-    "the row must carry a video target so a tap opens it");
+  /* A post target carries the KIND as well as the id, because Moments and
+     videos share the `videos` collection. A bare `type: 'video'` target sent a
+     Moment's tap into the video feed, which never contains it. */
+  ok(/type:\s*'post'/.test(fn),
+    "the row must carry a post target so a tap opens it");
+  ok(/kind:/.test(fn),
+    "the post target must say which feed owns the id");
 });
 
 t("the comment/reply path files a row with a video target", () => {
@@ -88,7 +93,7 @@ t("the comment/reply path files a row with a video target", () => {
   ok(i > 0, "reply copy must exist");
   const near = VIDEOS.slice(i - 700, i + 500);
   ok(/nexaNotifyEvent/.test(near), "comments/replies must file a history row");
-  ok(/type: 'video'/.test(near), "comments/replies must target the video");
+  ok(/type:\s*'post'/.test(near), "comments/replies must target the post");
 });
 
 t("a new follower files a row with a profile target", () => {
@@ -148,22 +153,30 @@ console.log("\n\u2500\u2500 rows deep-link to the content \u2500\u2500");
 const sandbox = { window: {}, console, Date };
 vm.createContext(sandbox);
 
-t("notifTargetForData maps every video event to its video", () => {
+t("notifTargetForData maps every post event to its post and kind", () => {
   const fn = extractFn(APP, "notifTargetForData");
-  vm.runInContext(fn + "\n;this.fn = notifTargetForData;", sandbox);
+  /* Posts route as type 'post' + a kind, because Moments photos and videos live
+     in the same `videos` collection but are served by different feeds. */
+  vm.runInContext(
+    "function notifIsPhotoPost(d) { d = d || {};" +
+    "  return String(d.postKind || d.kind || '').toLowerCase() === 'photo' || d.isMoment === true; }\n" +
+    fn + "\n;this.fn = notifTargetForData;", sandbox);
   const f = sandbox.fn;
   const cases = [
-    [{ isVideo: true, videoId: "v1" }, "video", "v1"],
-    [{ isVideoLike: true, videoId: "v2" }, "video", "v2"],
-    [{ isVideoComment: true, videoId: "v3" }, "video", "v3"],
-    [{ isVideoShare: true, videoId: "v4" }, "video", "v4"],
+    [{ isVideo: true, videoId: "v1" }, "post", "v1", "video"],
+    [{ isVideoLike: true, videoId: "v2" }, "post", "v2", "video"],
+    [{ isVideoComment: true, videoId: "v3" }, "post", "v3", "video"],
+    [{ isVideoShare: true, videoId: "v4" }, "post", "v4", "video"],
+    [{ isVideoShare: true, videoId: "p1", postKind: "photo" }, "post", "p1", "photo"],
+    [{ isVideoLike: true, videoId: "p2", isMoment: true }, "post", "p2", "photo"],
     [{ isFollow: true, chatUid: "u9" }, "profile", "u9"],
     [{ chatUid: "u5" }, "chat", "u5"]
   ];
-  cases.forEach(([data, type, id]) => {
+  cases.forEach(([data, type, id, kind]) => {
     const r = f(data);
     ok(r && r.type === type, "expected " + type + " for " + JSON.stringify(data));
     ok((r.id || r.uid) === id, "expected id " + id + " for " + JSON.stringify(data));
+    if (kind) ok(r.kind === kind, "expected kind " + kind + " for " + JSON.stringify(data));
   });
 });
 
