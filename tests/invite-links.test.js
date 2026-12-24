@@ -318,7 +318,7 @@ console.log("\n9) in-app update gate");
   // in order. The NEWEST patch's target ("+") versionName must equal the web
   // constant. If a future patch bumps the APK version, publish the build first
   // and raise the constant in the same commit — otherwise this fails.
-  const patchOrder = ["android-deeplink.patch", "android-download.patch", "android-native-auth.patch", "android-biometric-lock.patch", "android-theme-flash.patch", "android-native-splash.patch", "android-splash-alignment.patch", "android-splash-two-stage.patch", "android-gallery-download.patch", "android-geolocation.patch"];
+  const patchOrder = ["android-deeplink.patch", "android-download.patch", "android-native-auth.patch", "android-biometric-lock.patch", "android-theme-flash.patch", "android-native-splash.patch", "android-splash-alignment.patch", "android-splash-two-stage.patch", "android-gallery-download.patch", "android-geolocation.patch", "android-unread-badge.patch"];
   let removedVer = null;
   let addedVer = null;
   for (const name of patchOrder) {
@@ -328,8 +328,21 @@ console.log("\n9) in-app update gate");
     if (r) removedVer = r;
     if (a) addedVer = a;
   }
-  eq("newest patch bumps the version", (removedVer && removedVer[1]) + "->" + (addedVer && addedVer[1]), "1.9.0->1.10.0");
+  eq("newest patch bumps the version", (removedVer && removedVer[1]) + "->" + (addedVer && addedVer[1]), "1.10.0->1.11.0");
   eq("NEXA_LATEST_APP_VERSION == published APK version", latest, addedVer && addedVer[1]);
+
+  // The launcher-icon unread badge is NATIVE-only: an Android WebView cannot
+  // touch the home-screen icon, and the web app's setAppBadge is a no-op there.
+  // Without setNumber() + setShowBadge() + a badging-enabled channel, the icon
+  // never shows a count no matter what the web layer does.
+  const badgePatch = read("android-unread-badge.patch");
+  ok("notification sets the icon number", /builder\.setNumber\(unread\)/.test(badgePatch));
+  ok("notification opts into badging", /builder\.setShowBadge\(true\)/.test(badgePatch));
+  ok("message channel allows badges", /msg\.setShowBadge\(true\)/.test(badgePatch));
+  ok("calls are excluded from the unread count", /if \(!isCall\) \{\s*\n\+\s*int unread = bumpUnread/.test(badgePatch));
+  ok("unread count persists across process death", /putInt\(KEY_UNREAD, n\)/.test(badgePatch));
+  ok("opening the app clears the badge", /NexaMessagingService\.clearBadge\(this\)/.test(badgePatch));
+  ok("clear cancels the posted notifications", /nm\.cancel\(tag, id\)/.test(badgePatch));
 
   // The download patch must keep the native bridge + in-app download routing
   // that the web layer calls into; losing either silently breaks saving media.

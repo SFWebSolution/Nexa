@@ -6064,7 +6064,7 @@ const NEXA_APP_VERSION = '1.0.0';
 // publishes the new APK — the download URL is a fixed "latest" tag, so raising
 // this before the new build is uploaded would prompt forever without ever
 // clearing. (1.8.0 = the two-stage splash — the mark alone, then the text.)
-const NEXA_LATEST_APP_VERSION = '1.10.0';
+const NEXA_LATEST_APP_VERSION = '1.11.0';
 
 function _verNum(v) { return String(v || '0').split('.').map(n => parseInt(n, 10) || 0); }
 function _cmpVersion(a, b) {

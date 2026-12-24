@@ -5570,3 +5570,38 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
     exercised. Assert `navigator.userAgent` really took effect.
   - Also: use NON-RED artwork in the fixture. A red pip over red artwork makes
     "pip present" and "artwork preserved" indistinguishable.
+
+## Launcher (home-screen) icon badge — NATIVE ONLY (`android-unread-badge.patch`)
+- **"The unread icon" means the app icon on the phone's HOME SCREEN.** Not the
+  in-app logo, not the browser favicon. An Android WebView **cannot** badge the
+  launcher icon — `navigator.setAppBadge` is a no-op inside the APK, and there is
+  no tab strip for a favicon. So the web layer alone can NEVER produce this;
+  it has to be done in the native shell with `NotificationCompat.Builder`.
+- The web-side `nexa-unread-icon.js` surfaces (favicon pip, `(3)` title prefix,
+  `setAppBadge`) are still correct and useful **in a browser and an installed
+  PWA**, but none of them is visible in the APK: `themes.xml` sets
+  `windowNoTitle: true` (no title bar) and a WebView has no tab. Do not mistake
+  a browser-only verification for proof the APK works — check WHICH surface the
+  user means first.
+- **Three things are required together** — missing any one means no badge:
+  1. `builder.setNumber(unread)` — the count the launcher draws.
+  2. `builder.setShowBadge(true)` on the notification.
+  3. `NotificationChannel.setShowBadge(true)` on the **Messages** channel — a
+     launcher ignores per-notification badging if the channel disallows it.
+- **The count is persisted in SharedPreferences** (`unread_count`) and the
+  posted `tag#id` pairs in `notif_tags`, so the badge survives process death and
+  the app can cancel exactly the message notifications it posted.
+- **Calls never count** (`if (!isCall)`), and **`onResume()` calls
+  `clearBadge()`** which cancels the message notifications and zeroes the count.
+  Without the clear the number climbs forever and never resets.
+- **Badges are launcher-dependent.** Android has no OS-level guarantee: Samsung
+  One UI, Pixel Launcher, and most OEM launchers honour `setNumber`, but some
+  (notably stock AOSP and several Chinese ROMs) show only a dot or nothing at
+  all. That is a platform limitation, not a bug in this code. The user may also
+  need the launcher's own notification-dot setting enabled.
+- Version bumped to **1.11.0 (code 16)**; `NEXA_LATEST_APP_VERSION` moved with
+  it and the patch is registered in `patchOrder` in
+  `tests/invite-links.test.js`, which asserts all three badge requirements.
+- **Shipping requires the APK rebuild** — this is native code, so a web deploy
+  changes nothing. Push the patch to `SFWebSolution/nexa-andriod` main; the
+  workflow republishes the `latest` release asset.
