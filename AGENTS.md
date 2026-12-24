@@ -5543,7 +5543,21 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   and `/nexa-unread-icon.js` added to `ASSETS_TO_CACHE` — `activate()` only
   purges caches whose name differs, so an unbumped name keeps serving the old
   first-party files on existing devices.
-- `tests/unread-icon.browser.test.js` (29 assertions) decodes the painted
+- **The sidebar logo pip (`.nx-brand-unread` / `#nxBrandUnread`) is the ONLY
+  unread surface that works in the APK.** The Android shell sets
+  `windowNoTitle: true` (see `themes.xml`) and a WebView has no tab strip, so
+  the favicon pip and the `(3)` title prefix - both correct in a browser - are
+  literally invisible inside the app. When the owner says "the unread icon
+  isn't working", check WHICH surface they are looking at before touching the
+  module; the browser surfaces were verified working with the real CSP in
+  place, and the gap was the in-app one.
+  It is painted by `paintBrandMark(total)` from `updateTotalUnreadBadge()`, is
+  `display:none` at zero, caps at `99+`, and is null-safe so an early call
+  before the DOM exists cannot throw.
+  Measure it AFTER the `nxBrandUnreadPop` entrance animation settles - sampling
+  immediately reports 7x7 (17px x the 0.4 start scale), which looks like a
+  broken width but is just mid-animation.
+- `tests/unread-icon.browser.test.js` (38 assertions) decodes the painted
   canvas and asserts the pip pixels are actually present — asserting "the href
   changed" would pass even if the pip were drawn off-canvas. Two harness traps
   it had to fix, both worth remembering:

@@ -7413,11 +7413,29 @@ function updateTotalUnreadBadge() {
   paint(document.getElementById("navBtnChats"), "nav-unread-badge");
   paint(document.getElementById("sTabChats"), "s-tab-unread-badge");
 
+  /* The Nexa logo in the sidebar header. This is the ONLY surface visible in
+     BOTH the browser and the APK - the Android shell runs with windowNoTitle
+     and a WebView has no tab strip, so the favicon/title prefix below show
+     nothing inside the app. Paint it first for that reason. */
+  paintBrandMark(total);
+
   /* Same number, on the app ICON (tab favicon + tab title + installed-PWA
      badge). Driven from here so the icon can never disagree with the in-app
      badges - every path that changes a count already calls this function. */
   if (typeof window.nexaUpdateAppIconBadge === "function") {
     window.nexaUpdateAppIconBadge(total);
+  }
+}
+
+/* Unread pip on the sidebar Nexa logo (see .nx-brand-unread in dashboard.css). */
+function paintBrandMark(total) {
+  const el = document.getElementById("nxBrandUnread");
+  if (!el) return;
+  if (total > 0) {
+    el.textContent = total > 99 ? "99+" : String(total);
+    el.style.display = "flex";
+  } else {
+    el.style.display = "none";
   }
 }
 

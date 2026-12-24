@@ -88,6 +88,32 @@ ok('call is guarded so a missing module cannot throw',
 const sites = (APP.match(/updateTotalUnreadBadge\(\);/g) || []).length;
 ok('count-changing paths call the shared updater', sites >= 4, 'found ' + sites);
 
+/* ---------- the in-app brand-mark pip ----------
+   The APK runs windowNoTitle and a WebView has no tab strip, so the favicon and
+   the title prefix - both of which work fine in a browser - show NOTHING inside
+   the app. The sidebar logo pip is the only surface visible in both, which is
+   why it exists; these assertions keep it wired. */
+ok('dashboard.html has the brand-mark pip element',
+   /id="nxBrandUnread"/.test(DASH));
+ok('dashboard.html loads dashboard.css (pip styling present)',
+   /href="dashboard\.css/.test(DASH));
+const CSS = fs.readFileSync(path.join(ROOT, 'dashboard.css'), 'utf8');
+ok('dashboard.css styles .nx-brand-unread', CSS.indexOf('.nx-brand-unread') !== -1);
+ok('pip is hidden at rest in the markup',
+   /id="nxBrandUnread" style="display:none;"/.test(DASH));
+
+ok('updateTotalUnreadBadge paints the brand mark',
+   totalFn.indexOf('paintBrandMark(total)') !== -1);
+ok('paintBrandMark is defined', /function paintBrandMark\(total\)/.test(APP));
+const brandFn = (() => {
+  const i = APP.indexOf('function paintBrandMark');
+  return i === -1 ? '' : APP.slice(i, APP.indexOf('\n}', i) + 2);
+})();
+ok('paintBrandMark hides at zero', /total > 0/.test(brandFn));
+ok('paintBrandMark caps at 99+', brandFn.indexOf('99+') !== -1);
+ok('paintBrandMark is null-safe before the DOM exists',
+   /if \(!el\) return;/.test(brandFn));
+
 /* CSP: the module is same-origin (script-src 'self') and the favicon is a
    data: URL (img-src must allow data:). */
 const csp = (/content="([^"]*default-src[^"]*)"/.exec(DASH) || [])[1] || '';
