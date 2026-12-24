@@ -380,9 +380,11 @@
      render-blocking CSS in front of the first paint. -->
 <link rel="stylesheet" href="nexa-voice-room.css" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="nexa-videos.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="nexa-around.css" media="print" onload="this.media='all'">
 <noscript>
   <link rel="stylesheet" href="nexa-voice-room.css">
   <link rel="stylesheet" href="nexa-videos.css">
+  <link rel="stylesheet" href="nexa-around.css">
 </noscript>
 <script>
   // Pre-paint theme: apply the SAVED theme before the first frame so the
@@ -708,6 +710,18 @@
             </button>
           </div>
 
+          <!-- Around You: local discovery. Lives next to Moments because both
+               answer "what is happening near my life right now", and it opens
+               as a sub-page so it never competes with the chat list. -->
+          <div class="home-section">
+            <div class="home-section-head"><span>Around you</span></div>
+            <button class="home-tile home-tile-around" type="button" onclick="openHomeAround()">
+              <span class="home-tile-ico"><i data-lucide="radar"></i></span>
+              <span class="home-tile-body"><strong>Around You</strong><small>People and places near you</small></span>
+              <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+            </button>
+          </div>
+
           <div class="home-section">
             <div class="home-section-head"><span>Explore</span></div>
             <div class="home-tiles">
@@ -779,6 +793,24 @@
           </div>
           <div class="connect-view active moments-videos-view" id="momentsPhotosView">
             <div id="nexaMomentsRoot"></div>
+          </div>
+        </div>
+
+        <!-- AROUND YOU SUB-PAGE: same shape as Videos/Moments, so the back
+             button and nav clearance already work. nexa-around.js mounts into
+             #nexaAroundRoot and owns everything below it. -->
+        <div class="home-videos-page" id="homeAroundPage">
+          <div class="home-videos-head">
+            <button class="home-videos-back" type="button" onclick="closeHomeAround()" title="Back" aria-label="Back">
+              <i data-lucide="arrow-left" style="width:18px;height:18px;"></i>
+            </button>
+            <span class="home-videos-title">Around You</span>
+            <button class="moments-action-btn icon-only" onclick="NexaAround.manualArea()" title="Change area" aria-label="Change area">
+              <i data-lucide="map-pin" style="width:15px;height:15px;"></i>
+            </button>
+          </div>
+          <div class="connect-view active moments-videos-view" id="aroundView">
+            <div id="nexaAroundRoot"></div>
           </div>
         </div>
       </div>
@@ -3189,5 +3221,7 @@
 <!-- Nexa Voice Rooms (multi-user audio) -->
 <script src="nexa-voice-room.js"></script>
 <script src="nexa-videos.js"></script>
+<script src="nexa-around-core.js"></script>
+<script src="nexa-around.js"></script>
 </body>
 </html>

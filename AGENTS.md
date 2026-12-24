@@ -924,6 +924,80 @@ id alone is ambiguous — anything that routes a post MUST carry the kind.
   and asserts a Moment never reaches the video feed. Reverting the router makes it
   fail with `openVideos focus:p1:video`.
 
+## Around You — local discovery (nexa-around-core.js + nexa-around.js + .css)
+
+Home → **Around You** (`#homeAroundPage`, opened by `openHomeAround()`). It is a
+Home *sub-page* exactly like Videos/Moments, so the back button, nav clearance
+and tab teardown all work through the existing machinery.
+
+Three files, split so the privacy/quota logic is testable without a DOM:
+- **`nexa-around-core.js`** — pure. Grid snapping, cells, distance bands,
+  stable bubble layout, the zero-read people filter, expiry. Exports
+  `window.NexaAroundCore` + `module.exports` so tests run it directly.
+- **`nexa-around.js`** — runtime. Firestore, DOM, app bridge. Exposes
+  `window.NexaAround`.
+- **`nexa-around.css`** — the radar, bubbles, venues, gate.
+
+### Quota contract (do NOT break)
+- **People around you cost ZERO reads.** `peopleAround()` takes
+  `window.allUsersData` + `window.userPresenceCache` as *arguments* — it cannot
+  reach the network, and a test asserts that. Live updates ride the existing
+  `pollPresenceOnce()` via `window.NexaAround.onPresenceTick()`. The module owns
+  **no listener and no timer** (tests assert no `onSnapshot`/`setInterval`).
+- **Venues are ONE `get()`**, 9 cells via `where('cell','in',cells)`, `.limit(20)`,
+  cached 10 min (`VENUE_TTL_MS`), refetched only when the area changes or the
+  user taps refresh. Never a listener.
+- Area channels were deliberately **not** built — they'd have needed another
+  query for marginal value once venues + the radar existed.
+
+### Privacy model (do NOT weaken)
+- **No coordinate ever reaches Firestore.** `areaCellFor(lat,lng)` snaps to a
+  ~10km cell (`AREA_CELL_DEG = 0.09`) and that string is all that is published.
+  Distance is measured **cell-centre to cell-centre**, so even the computed
+  distance never uses a real position — which is why labels are bands
+  (`Just around here` / `Close by` / `Same area`) and never a figure. A test
+  asserts no label ever contains a digit.
+- **Opt-in, expiring, off by default.** Visible = 2h (`VISIBLE_MS`), then it
+  lapses with no write needed. The **presence doc is authoritative**:
+  `publishVisibility()` writes `areaUntil` + `areaCellName` to `presence/{uid}`
+  and `areaCell` + `areaAt` to `users/{uid}`. Going hidden sets them to `null`.
+  `peopleAround` skips anyone whose `areaUntil` is not a future timestamp, so
+  hiding takes effect on the next poll — a stale `areaCell` alone can never keep
+  someone discoverable. Falls back to `areaAt + VISIBLE_MS` only when there is no
+  presence doc at all.
+- **`publishVisibility()` writes ONLY area fields.** It must never touch
+  `lastSeen`/`online`/`status` — the heartbeat and inactivity timer own those, and
+  racing them breaks presence. A test asserts the payload excludes them.
+- **Connections-only** by default (`onlyConnections`), same gate as chat/stories.
+- Geolocation is requested **only** on an explicit "Find my area" tap, never on
+  open. Denied/blocked falls back to a **manual area picker** (a client-side city
+  table — no API call), so the feature is never dead-ended.
+
+### UI: round profile bubbles, not map pins
+There is **no map SDK and no tiles** — one test asserts leaflet/mapbox/google
+maps never appear. The "map" is three CSS rings plus a radar sweep, so it renders
+instantly, costs no network, and cannot look empty the way a street map does with
+few users in it. People are **circular profile bubbles** (`.na-face`, an avatar or
+initials fallback) placed on the ring matching their distance band;
+`.na-ring-very-near` gets a green ring, far ones fade. Layout is
+`hashAngle(uid)`-stable so bubbles do **not** shuffle between renders.
+
+### Gotchas
+- **`AREA_LIST` is sorted once at module load** and `pickArea(i)` indexes *that*
+  array. Sorting a copy at render time while indexing the unsorted `AREAS` table
+  silently selected the wrong city for the tapped row (caught by the jsdom test).
+- **Visited-area persistence:** `nexa_around_area_cell`, `nexa_around_area_name`,
+  `nexa_around_location`, `nexa_around_visible_until` in localStorage. `myCoords`
+  is memory-only unless the user explicitly picked an area.
+- **`firestore.rules` `venues` block** (must be DEPLOYED): read = any real user;
+  create = attributed `createdBy` + name 1..120 + `cell` matching
+  `^-?[0-9]{1,3}_-?[0-9]{1,4}$`; update = author, OR a non-author touching only
+  `postCount`/`rating`/`score`/`lastPostAt`; delete = author.
+- **Tests:** `tests/around.test.js` (50 — pure math/privacy/quota),
+  `tests/around-wiring.test.js` (45 — wiring + the quota/privacy invariants),
+  `tests/around-render.test.js` (41 — real jsdom render; **skips cleanly if
+  jsdom is absent**, install with `npm i --no-save --prefix /tmp jsdom`).
+
 ## Notification History (app-main.js + dashboard.html/dashboard.css)
 - **LOCAL, not Firestore.** Stored per-user per-device in `localStorage` under
   `nexa_notif_history_<uid>` (`_nhKey`/`_nhLoad`/`_nhSave`) as
