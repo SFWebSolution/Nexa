@@ -5445,3 +5445,64 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   template literal (the inlined CSS/JS contains backticks and `${}`), and load the
   modules via `data:text/javascript` `<script src>` because `nexa-around.js`
   contains the literal `</script>` inside a string.
+
+## Around You: location permission (browser AND Android APK)
+- **Three independent things must be true for the prompt to appear, and each one
+  alone breaks it silently.** In a WebView: (1) the manifest declares
+  `ACCESS_COARSE_LOCATION` + `ACCESS_FINE_LOCATION`; (2) `settings.setGeolocationEnabled(true)`
+  (a WebView DEFAULTS TO DISABLED and then rejects the request instantly with no
+  dialog); (3) `NexaWebChromeClient.onGeolocationPermissionsShowPrompt` is
+  overridden. (3) is the subtle one — the DEFAULT implementation invokes the
+  callback with `false` ("denied") straight away, so `navigator.geolocation`
+  fails even when the app already holds the permission. A WebView also never
+  raises the OS dialog by itself, so the override must call
+  `ActivityCompat.requestPermissions` and HOLD the callback until the result
+  arrives. Leaving the callback unanswered leaves the page's request pending
+  forever. This is why Around You worked in a browser but never asked in the APK.
+- **Approximate location counts as GRANTED.** Android 12+ offers "approximate",
+  which denies FINE and grants COARSE. Checking `grantResults[0]` alone reads
+  that grant as a denial. Around You only publishes a ~1km cell, so approximate
+  is exactly what it needs — scan the whole `grantResults` array for any
+  `PERMISSION_GRANTED`.
+- **`isSecureContext` must be checked as a BOOLEAN, not truthiness.** The
+  property is missing on older browsers that DO support geolocation, so
+  `!window.isSecureContext` marked them "insecure" and blocked the feature.
+  Only a definite `=== false` counts; when unknown, let the API call decide.
+- **`turnOn()` does NOT set `enabled` — only a successful fix does.** It used to
+  flip the flag immediately, so a denied/blocked request still left the Settings
+  row reading "On — connections near you can see your rough area", which was a
+  lie (nothing was published). `locate()`'s success path sets `enabled`, writes
+  `KEY_ENABLED`, publishes, and calls `syncAroundSettingsRow()`; every failure
+  path clears it again.
+- **`bodyHtml()` checks STATUS before `!state.enabled`.** A failed request leaves
+  `enabled === false`, so testing `enabled` first swallowed every error state and
+  showed the generic "Turn on Around You" hero — no explanation, no way out.
+  Order: asking → insecure → denied → unavailable → error → off → panel.
+- **Two different "denied" cases, two different fixes.** Dismissed-once: retry
+  works, so lead with "Try again". Permanently blocked (`permanentlyDenied` via
+  the Permissions API, or a native shell): only settings can undo it. In the APK
+  Android will NOT re-show a denied dialog from code, so the bridge exposes
+  `openAppSettings()` (→ `ACTION_APPLICATION_DETAILS_SETTINGS`) and the panel
+  shows an "Open settings" button. `hasLocationPermissionNow()` exposes the
+  current grant state.
+- **Timeout gets ONE silent retry** with a longer budget before an error is
+  shown — indoor/GPS-poor devices routinely exceed the first 12s window.
+- **`toggleAroundYou()` opens the panel when enabling.** The switch is on the
+  Settings root, so a silent failure would just snap back with no explanation;
+  the panel renders the reason and the recovery button.
+- **Native changes ship as `android-geolocation.patch`** (repo root, applied to
+  `SFWebSolution/nexa-andriod`). Version 1.10.0 / code 15. The APK must be
+  rebuilt and installed for this to take effect — a web deploy alone changes
+  nothing on the device.
+- **Test gotchas (both cost real debugging time):** `navigator.geolocation` and
+  `navigator.permissions` are PROTOTYPE GETTERS, so assigning a stub to them is
+  silently ignored — use `Object.defineProperty`. And a Playwright page built
+  with `setContent`/`about:blank` is NOT a secure context and has no
+  `localStorage`, so geolocation is undefined there; serve a real
+  `http://127.0.0.1` origin (loopback counts as secure). `around-browser` and
+  `around-layout` were both passing for the wrong reason until this was fixed.
+- `tests/around-permission.test.js` covers granted / dismissed / blocked /
+  timeout-then-recover / hard-timeout / unavailable / no-API / insecure / native
+  (59 assertions). `tests/native-geolocation.test.js` (in the android repo) pins
+  the manifest, the WebSettings flag, the prompt override, the approximate-grant
+  rule and the recovery bridge.

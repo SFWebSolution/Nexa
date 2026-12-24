@@ -3130,7 +3130,18 @@ function isHomeAroundOpen() {
 function toggleAroundYou() {
   if (!window.NexaAround) return;
   const turningOn = !window.NexaAround.isEnabled();
-  window.NexaAround.setEnabled(turningOn);
+  if (!turningOn) {
+    window.NexaAround.setEnabled(false);
+    syncAroundSettingsRow();
+    return;
+  }
+  /* Turning it ON needs a position, and that can fail (blocked, no signal,
+     unsupported). The switch lives on the Settings root, so a silent failure
+     would just snap back with no explanation. Open the panel first: it renders
+     the reason and the recovery button, and the switch below follows the real
+     state via syncAroundSettingsRow(). */
+  openHomeAround();
+  window.NexaAround.setEnabled(true);
   syncAroundSettingsRow();
 }
 
@@ -6053,7 +6064,7 @@ const NEXA_APP_VERSION = '1.0.0';
 // publishes the new APK — the download URL is a fixed "latest" tag, so raising
 // this before the new build is uploaded would prompt forever without ever
 // clearing. (1.8.0 = the two-stage splash — the mark alone, then the text.)
-const NEXA_LATEST_APP_VERSION = '1.9.0';
+const NEXA_LATEST_APP_VERSION = '1.10.0';
 
 function _verNum(v) { return String(v || '0').split('.').map(n => parseInt(n, 10) || 0); }
 function _cmpVersion(a, b) {

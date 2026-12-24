@@ -94,15 +94,61 @@
   }
 
   // ── location ────────────────────────────────────────────────────────────
+  /* Native shells expose their own bridge; the web has nothing to fall back on.
+     Used to decide whether "open your settings" is a real offer or nonsense. */
+  function isNativeShell() {
+    try {
+      return !!(window.NexaAndroid && typeof window.NexaAndroid.openAppSettings === 'function');
+    } catch (e) { return false; }
+  }
+
+  /* A secure context is required by the geolocation API. On http:// it is not
+     even defined, which used to be reported as "device does not support
+     location" - misleading, and impossible for the user to fix by retrying. */
+  function isInsecure() {
+    /* Only a DEFINITE "not secure" counts. isSecureContext is missing on older
+       browsers (which still have geolocation) and on some embedded runtimes, and
+       treating undefined as insecure blocked the feature everywhere those run.
+       When we cannot tell, let the geolocation call itself decide. */
+    try {
+      return typeof window.isSecureContext === 'boolean' && window.isSecureContext === false;
+    } catch (e) { return false; }
+  }
+
+  /* Ask the Permissions API whether location is permanently blocked. Without
+     this the UI cannot tell "you dismissed the prompt" (retry works) from "you
+     blocked this site" (retry can never work). Best-effort: the API is missing
+     on some browsers, and Firefox does not report geolocation at all. */
+  function notePermissionState() {
+    state.permanentlyDenied = false;
+    try {
+      if (!navigator.permissions || !navigator.permissions.query) return;
+      navigator.permissions.query({ name: 'geolocation' }).then((st) => {
+        if (st && st.state === 'denied') {
+          state.permanentlyDenied = true;
+          if (state.status === 'denied') render();
+        }
+      }).catch(() => {});
+    } catch (e) { /* not supported - leave the flag false */ }
+  }
+
   function locate() {
+    if (isInsecure()) {
+      state.status = 'insecure';
+      state.busy = false;
+      render();
+      return;
+    }
     if (!navigator.geolocation) {
       state.status = 'unavailable';
+      state.busy = false;
       render();
       return;
     }
     state.status = 'asking';
     state.busy = true;
     render();
+    notePermissionState();
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
@@ -111,14 +157,69 @@
         state.status = 'ok';
         state.busy = false;
         state.areaLabel = '';
+        /* Only NOW is the feature genuinely on. Marking it on before the fix
+           resolved meant a denied request still left Settings claiming "On -
+           connections near you can see your rough area", which was false. */
+        state.enabled = true;
+        ls.set(KEY_ENABLED, '1');
         ls.set(KEY_CELL, state.myCell);
         ls.set(KEY_UNTIL, String(state.until));
         publish(true);
+        if (typeof window.syncAroundSettingsRow === 'function') window.syncAroundSettingsRow();
         refresh();
       },
       (err) => {
         state.busy = false;
-        state.status = (err && err.code === 1) ? 'denied' : 'error';
+        const code = err && err.code;
+        if (code === 1) {
+          state.status = 'denied';
+          notePermissionState();
+        } else if (code === 3) {
+          /* Timed out. Indoor/GPS-poor devices routinely exceed the first
+             window, so one silent retry with a longer budget is worth it
+             before showing an error. */
+          if (!state.timedOutOnce) {
+            state.timedOutOnce = true;
+            state.status = 'asking';
+            render();
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                state.timedOutOnce = false;
+                const { latitude, longitude } = pos.coords;
+                state.myCell = C.cellFor(latitude, longitude);
+                state.until = C.visibleUntilFrom(Date.now());
+                state.status = 'ok';
+                state.busy = false;
+                state.enabled = true;
+                ls.set(KEY_ENABLED, '1');
+                ls.set(KEY_CELL, state.myCell);
+                ls.set(KEY_UNTIL, String(state.until));
+                publish(true);
+                if (typeof window.syncAroundSettingsRow === 'function') window.syncAroundSettingsRow();
+                refresh();
+              },
+              () => {
+                state.timedOutOnce = false;
+                state.status = 'error';
+                render();
+              },
+              { enableHighAccuracy: false, timeout: 25000, maximumAge: 10 * 60 * 1000 }
+            );
+            return;
+          }
+          state.status = 'error';
+        } else {
+          state.status = 'error';
+        }
+        /* A failed fix must not leave the feature "on" - it would advertise
+           visibility that does not exist and never publish a cell. */
+        if (state.status !== 'asking') {
+          state.enabled = false;
+          state.until = 0;
+          ls.del(KEY_ENABLED);
+          ls.del(KEY_UNTIL);
+          if (typeof window.syncAroundSettingsRow === 'function') window.syncAroundSettingsRow();
+        }
         render();
       },
       { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 60 * 1000 }
@@ -236,6 +337,54 @@
   }
 
   function bodyHtml() {
+    /* Status FIRST. A denied or unsupported request leaves enabled === false,
+       so checking that first swallowed every error state and showed the generic
+       "turn it on" hero - the user got no explanation and no way out. */
+    if (state.status === 'asking') {
+      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-busy">' +
+        '<div class="ar-orbit"></div><div class="ar-ping"></div></div>' +
+        '<h2>Finding your area…</h2><p>Your exact position never leaves this device.</p></div>';
+    }
+    if (state.status === 'insecure') {
+      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-warn">' +
+        '<i data-lucide="shield-alert"></i></div>' +
+        '<h2>Needs a secure connection</h2>' +
+        '<p>Browsers only share location over https. Open Nexa on its https address and try again.</p>' +
+        '</div>';
+    }
+    if (state.status === 'denied') {
+      const stuck = state.permanentlyDenied || isNativeShell();
+      const help = isNativeShell()
+        ? 'Allow Location for Nexa in your phone settings, then come back.'
+        : 'Allow location for this site in your browser, then come back.';
+      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-warn">' +
+        '<i data-lucide="map-pin-off"></i></div>' +
+        '<h2>Location is blocked</h2>' +
+        '<p>' + (stuck ? help
+          : 'Around You needs your location to know what is near. Tap Try again and choose Allow.') + '</p>' +
+        '<div class="ar-hero-actions">' +
+        (isNativeShell()
+          ? '<button class="ar-btn ar-btn-primary" type="button" onclick="NexaAround.openSettings()">' +
+            '<i data-lucide="settings"></i> Open settings</button>'
+          : '') +
+        '<button class="ar-btn ' + (stuck ? 'ar-btn-ghost' : 'ar-btn-primary') + '" type="button" onclick="NexaAround.retry()">' +
+        '<i data-lucide="refresh-cw"></i> Try again</button></div></div>';
+    }
+    if (state.status === 'unavailable') {
+      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-warn">' +
+        '<i data-lucide="wifi-off"></i></div>' +
+        '<h2>Location is not available</h2>' +
+        '<p>This device or browser does not support location, so Around You cannot work here.</p>' +
+        '</div>';
+    }
+    if (state.status === 'error') {
+      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-warn">' +
+        '<i data-lucide="wifi-off"></i></div>' +
+        '<h2>Could not get your location</h2>' +
+        '<p>Something interrupted the location request. Move somewhere with a clearer view of the sky and try again.</p>' +
+        '<button class="ar-btn ar-btn-primary" type="button" onclick="NexaAround.retry()">' +
+        '<i data-lucide="refresh-cw"></i> Try again</button></div>';
+    }
     if (!state.enabled) {
       return '<div class="ar-hero">' +
         '<div class="ar-hero-art"><div class="ar-orbit"></div><div class="ar-ping"></div>' +
@@ -246,28 +395,6 @@
         '<i data-lucide="navigation"></i> Turn on Around You</button>' +
         '<span class="ar-hero-fine">You can switch this off any time in Settings.</span>' +
         '</div>';
-    }
-    if (state.status === 'asking') {
-      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-busy">' +
-        '<div class="ar-orbit"></div><div class="ar-ping"></div></div>' +
-        '<h2>Finding your area…</h2><p>Your exact position never leaves this device.</p></div>';
-    }
-    if (state.status === 'denied') {
-      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-warn">' +
-        '<i data-lucide="map-pin-off"></i></div>' +
-        '<h2>Location is blocked</h2>' +
-        '<p>Around You needs your location to know what is near. Allow location for Nexa in your browser, then try again.</p>' +
-        '<button class="ar-btn ar-btn-primary" type="button" onclick="NexaAround.retry()">' +
-        '<i data-lucide="refresh-cw"></i> Try again</button></div>';
-    }
-    if (state.status === 'unavailable' || state.status === 'error') {
-      return '<div class="ar-hero"><div class="ar-hero-art ar-hero-warn">' +
-        '<i data-lucide="wifi-off"></i></div>' +
-        '<h2>Could not get your location</h2>' +
-        '<p>' + (state.status === 'unavailable'
-          ? 'This device or browser does not support location.'
-          : 'Something interrupted the location request.') + '</p>' +
-        '<button class="ar-btn ar-btn-primary" type="button" onclick="NexaAround.retry()">Try again</button></div>';
     }
     /* Two panes so a wide screen uses its width instead of floating one small
        radar in the middle: the stage holds the radar, the side holds the list. */
@@ -315,9 +442,11 @@
     if (host) host.innerHTML = '';
   }
 
+  /* Deliberately does not flip state.enabled. locate() turns the feature on
+     only once a position actually arrives, so a blocked or failed request
+     cannot leave Settings advertising visibility that does not exist. */
   function turnOn() {
-    state.enabled = true;
-    ls.set(KEY_ENABLED, '1');
+    state.status = 'asking';
     locate();
   }
 
@@ -336,10 +465,13 @@
      next enable starts from a fresh fix instead of a stale cell. */
   function setEnabled(on) {
     if (on) {
-      state.enabled = true;
-      ls.set(KEY_ENABLED, '1');
-      if (state.open) locate(); else { state.status = 'idle'; }
-      toast('Around You is on', 'success');
+      /* Enabling from Settings must obtain a fix first. The switch is driven by
+         syncAroundSettingsRow() off the real state, so it snaps back if this
+         fails instead of lying. */
+      state.open = true;
+      state.status = 'asking';
+      locate();
+      if (state.status === 'asking') toast('Getting your location…', 'info');
     } else {
       state.enabled = false;
       ls.del(KEY_ENABLED);
@@ -357,6 +489,20 @@
 
   function retry() { locate(); }
 
+  /* Android will not re-show a denied permission dialog from code, so a user
+     who tapped Block once can only recover through the app's own settings.
+     No-op in a browser (the site settings live in chrome:// UI we cannot open). */
+  function openSettings() {
+    try {
+      if (window.NexaAndroid && typeof window.NexaAndroid.openAppSettings === 'function') {
+        window.NexaAndroid.openAppSettings();
+        toast('Turn on Location for Nexa, then come back', 'info');
+        return;
+      }
+    } catch (e) { /* fall through */ }
+    toast('Allow location for this site in your browser settings', 'info');
+  }
+
   function openPerson(uid) {
     if (!uid) return;
     const u = (window.allUsersData || []).find((x) => x.uid === uid);
@@ -370,7 +516,7 @@
   }
 
   window.NexaAround = {
-    open, close, turnOn, turnOff, setEnabled, retry, openPerson, onPresenceTick,
+    open, close, turnOn, turnOff, setEnabled, retry, openSettings, openPerson, onPresenceTick,
     isEnabled: () => state.enabled,
     getState: () => Object.assign({}, state)
   };

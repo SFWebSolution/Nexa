@@ -16,6 +16,7 @@ if (!chromium) {
 }
 
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
@@ -41,9 +42,12 @@ function jsUrl(file) {
 
 function buildPage(opts) {
   opts = opts || {};
+  /* navigator.geolocation is a prototype getter, so assigning a method to it is
+     silently ignored - the stub never ran and the module fell through to a real
+     (denied) request. defineProperty on the instance is what actually stubs it. */
   const geo = opts.denied
-    ? 'navigator.geolocation.getCurrentPosition = function(ok, err){ err({code:1}); };'
-    : 'navigator.geolocation.getCurrentPosition = function(ok){ ok({coords:{latitude:6.5244,longitude:3.3792}}); };';
+    ? "Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:function(ok,err){err({code:1});}}});"
+    : "Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:function(ok){ok({coords:{latitude:6.5244,longitude:3.3792}});}}});";
 
   return '<!doctype html><html><head><meta charset="utf-8">' +
     '<style>' +
@@ -112,13 +116,24 @@ const SIZES = [
 ];
 
 (async () => {
+  /* A real loopback origin is required: about:blank is neither a secure
+     context nor a localStorage origin, and geolocation is undefined there, so
+     every case silently fell through to "unavailable". */
+  const server = http.createServer((req, res) => {
+    const body = /denied/.test(req.url) ? buildPage({ denied: true }) : buildPage();
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(body);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const BASE = 'http://127.0.0.1:' + server.address().port;
+
   const browser = await chromium.launch();
 
   // ── 1. the panel fills its pane at every size ─────────────────────────
   section('1. The panel actually fills its pane (v1 collapsed here)');
   for (const s of SIZES) {
     const page = await browser.newPage({ viewport: { width: s.w, height: s.h } });
-    await page.setContent(buildPage(), { waitUntil: 'load' });
+    await page.goto(BASE + '/page', { waitUntil: 'load' });
     await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
     await page.waitForTimeout(120);
 
@@ -152,7 +167,7 @@ const SIZES = [
   section('2. The radar is square, visible and never overflows');
   for (const s of SIZES) {
     const page = await browser.newPage({ viewport: { width: s.w, height: s.h } });
-    await page.setContent(buildPage(), { waitUntil: 'load' });
+    await page.goto(BASE + '/page', { waitUntil: 'load' });
     await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
     await page.waitForTimeout(120);
 
@@ -178,7 +193,7 @@ const SIZES = [
   section('3. Bubbles stay inside the radar and do not collide');
   for (const s of [{ name: 'phone 390', w: 390, h: 844 }, { name: 'desktop 1440', w: 1440, h: 900 }]) {
     const page = await browser.newPage({ viewport: { width: s.w, height: s.h } });
-    await page.setContent(buildPage(), { waitUntil: 'load' });
+    await page.goto(BASE + '/page', { waitUntil: 'load' });
     await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
     await page.waitForTimeout(150);
 
@@ -223,7 +238,7 @@ const SIZES = [
   section('4. The layout adapts instead of stretching');
   {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.setContent(buildPage(), { waitUntil: 'load' });
+    await page.goto(BASE + '/page', { waitUntil: 'load' });
     await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
     await page.waitForTimeout(150);
     const d = await page.evaluate(() => {
@@ -244,7 +259,7 @@ const SIZES = [
   }
   {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.setContent(buildPage(), { waitUntil: 'load' });
+    await page.goto(BASE + '/page', { waitUntil: 'load' });
     await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
     await page.waitForTimeout(150);
     const m = await page.evaluate(() => {
@@ -264,7 +279,7 @@ const SIZES = [
   section('5. Nothing causes horizontal scrolling');
   for (const s of SIZES) {
     const page = await browser.newPage({ viewport: { width: s.w, height: s.h } });
-    await page.setContent(buildPage(), { waitUntil: 'load' });
+    await page.goto(BASE + '/page', { waitUntil: 'load' });
     await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
     await page.waitForTimeout(120);
     const over = await page.evaluate(() => ({
@@ -281,7 +296,7 @@ const SIZES = [
     // OFF
     {
       const page = await browser.newPage({ viewport: { width: s.w, height: s.h } });
-      await page.setContent(buildPage(), { waitUntil: 'load' });
+      await page.goto(BASE + '/page', { waitUntil: 'load' });
       await page.evaluate(() => { NexaAround.open(); });
       await page.waitForTimeout(100);
       const m = await page.evaluate(() => {
@@ -299,7 +314,7 @@ const SIZES = [
     // DENIED
     {
       const page = await browser.newPage({ viewport: { width: s.w, height: s.h } });
-      await page.setContent(buildPage({ denied: true }), { waitUntil: 'load' });
+      await page.goto(BASE + '/page-denied', { waitUntil: 'load' });
       await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
       await page.waitForTimeout(100);
       const m = await page.evaluate(() => ({
@@ -315,7 +330,7 @@ const SIZES = [
   section('7. Tap targets are usable on a phone');
   {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.setContent(buildPage(), { waitUntil: 'load' });
+    await page.goto(BASE + '/page', { waitUntil: 'load' });
     await page.evaluate(() => { NexaAround.open(); NexaAround.turnOn(); });
     await page.waitForTimeout(150);
     const t = await page.evaluate(() => {
@@ -333,6 +348,7 @@ const SIZES = [
   }
 
   await browser.close();
+  server.close();
   console.log('\n' + (fail ? '\u2717 FAILED \u2014 ' : '\u2713 PASSED \u2014 ') + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch((e) => {
