@@ -29,7 +29,7 @@ index 3a318e4..f964d63 100644
  
      @Override
 diff --git a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
-index ea9228c..26f3ab9 100644
+index ea9228c..cd0f8c6 100644
 --- a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 +++ b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 @@ -38,6 +38,12 @@ public class NexaMessagingService extends FirebaseMessagingService {
@@ -63,7 +63,7 @@ index ea9228c..26f3ab9 100644
              NotificationManagerCompat.from(this).notify(tag, notifId, builder.build());
          } catch (SecurityException se) {
              // POST_NOTIFICATIONS not granted.
-@@ -113,14 +130,59 @@ public class NexaMessagingService extends FirebaseMessagingService {
+@@ -113,14 +130,64 @@ public class NexaMessagingService extends FirebaseMessagingService {
          }
      }
  
@@ -73,13 +73,18 @@ index ea9228c..26f3ab9 100644
 +     */
 +    static int bumpUnread(Context ctx, String tag, int id) {
 +        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-+        int n = sp.getInt(KEY_UNREAD, 0) + 1;
++        int n = sp.getInt(KEY_UNREAD, 0);
 +        String entries = sp.getString(KEY_TAGS, "");
 +        String entry = (tag == null ? "" : tag) + "#" + id;
++        // Count only NEW notifications. One message fanned out to several of the
++        // user's FCM tokens arrives once per token under the SAME stable tag, so
++        // incrementing unconditionally would inflate the badge (3 deliveries of
++        // one message would read "3 unread").
 +        if (!("," + entries + ",").contains("," + entry + ",")) {
++            n++;
 +            entries = entries.isEmpty() ? entry : entries + "," + entry;
++            sp.edit().putInt(KEY_UNREAD, n).putString(KEY_TAGS, entries).apply();
 +        }
-+        sp.edit().putInt(KEY_UNREAD, n).putString(KEY_TAGS, entries).apply();
 +        return n;
 +    }
 +

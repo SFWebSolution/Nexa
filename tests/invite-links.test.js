@@ -341,6 +341,11 @@ console.log("\n9) in-app update gate");
   ok("message channel allows badges", /msg\.setShowBadge\(true\)/.test(badgePatch));
   ok("calls are excluded from the unread count", /if \(!isCall\) \{\s*\n\+\s*int unread = bumpUnread/.test(badgePatch));
   ok("unread count persists across process death", /putInt\(KEY_UNREAD, n\)/.test(badgePatch));
+  // One message fanned out to several FCM tokens arrives once per token under
+  // the same stable tag. Incrementing unconditionally inflated the badge, so
+  // the increment must sit INSIDE the not-seen-before branch.
+  ok("repeat deliveries of one message do not inflate the count",
+     /contains\(\",\" \+ entry \+ \",\"\)\) \{\s*\n\+\s*n\+\+;/.test(badgePatch));
   ok("opening the app clears the badge", /NexaMessagingService\.clearBadge\(this\)/.test(badgePatch));
   ok("clear cancels the posted notifications", /nm\.cancel\(tag, id\)/.test(badgePatch));
 
