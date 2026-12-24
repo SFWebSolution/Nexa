@@ -29,7 +29,7 @@ index 3a318e4..f964d63 100644
  
      @Override
 diff --git a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
-index ea9228c..cd0f8c6 100644
+index ea9228c..a99647d 100644
 --- a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 +++ b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 @@ -38,6 +38,12 @@ public class NexaMessagingService extends FirebaseMessagingService {
@@ -45,25 +45,23 @@ index ea9228c..cd0f8c6 100644
      private static final String KEY_FCM_TOKEN = "fcm_token";
      private static final String BACKEND_URL = "https://nexa-backend-e6pq.onrender.com";
  
-@@ -104,6 +110,17 @@ public class NexaMessagingService extends FirebaseMessagingService {
+@@ -104,6 +110,15 @@ public class NexaMessagingService extends FirebaseMessagingService {
              // (same stable tag the web SW uses).
              String tag = (!isCall && msgId != null && !msgId.isEmpty()) ? ("nexa-msg-" + msgId) : null;
              int notifId = isCall ? 2002 : (msgId != null ? msgId.hashCode() : 1001);
 +
-+            // Home-screen icon badge. setNumber() is what puts the count on the
-+            // launcher icon on supported launchers (Samsung, Pixel, most OEMs);
-+            // setShowBadge() opts this notification into badging. Calls are
-+            // excluded - a ringing call is not an unread message.
++            // Home-screen icon badge. setNumber() is the count the launcher
++            // draws. Badging itself is opted into on the CHANNEL (see
++            // ensureChannels) - NotificationCompat.Builder has no setShowBadge.
++            // Calls are excluded: a ringing call is not an unread message.
 +            if (!isCall) {
-+                int unread = bumpUnread(this, tag, notifId);
-+                builder.setNumber(unread);
-+                builder.setShowBadge(true);
++                builder.setNumber(bumpUnread(this, tag, notifId));
 +            }
 +
              NotificationManagerCompat.from(this).notify(tag, notifId, builder.build());
          } catch (SecurityException se) {
              // POST_NOTIFICATIONS not granted.
-@@ -113,14 +130,64 @@ public class NexaMessagingService extends FirebaseMessagingService {
+@@ -113,14 +128,64 @@ public class NexaMessagingService extends FirebaseMessagingService {
          }
      }
  

@@ -336,10 +336,14 @@ console.log("\n9) in-app update gate");
   // Without setNumber() + setShowBadge() + a badging-enabled channel, the icon
   // never shows a count no matter what the web layer does.
   const badgePatch = read("android-unread-badge.patch");
-  ok("notification sets the icon number", /builder\.setNumber\(unread\)/.test(badgePatch));
-  ok("notification opts into badging", /builder\.setShowBadge\(true\)/.test(badgePatch));
+  ok("notification sets the icon number", /builder\.setNumber\(bumpUnread\(/.test(badgePatch));
+  // NotificationCompat.Builder has NO setShowBadge - it is a channel-only
+  // method. Calling it on the builder is a hard compile error (verified against
+  // androidx core 1.12.0 with javap), so assert it never comes back.
+  ok("builder does not call the non-existent setShowBadge",
+     !/builder\.setShowBadge/.test(badgePatch));
   ok("message channel allows badges", /msg\.setShowBadge\(true\)/.test(badgePatch));
-  ok("calls are excluded from the unread count", /if \(!isCall\) \{\s*\n\+\s*int unread = bumpUnread/.test(badgePatch));
+  ok("calls are excluded from the unread count", /if \(!isCall\) \{\s*\n\+\s*builder\.setNumber/.test(badgePatch));
   ok("unread count persists across process death", /putInt\(KEY_UNREAD, n\)/.test(badgePatch));
   // One message fanned out to several FCM tokens arrives once per token under
   // the same stable tag. Incrementing unconditionally inflated the badge, so
