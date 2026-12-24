@@ -658,6 +658,13 @@ service cloud.firestore {
       }
     }
 
+    // ── Around You: coarse area cells on profiles ──
+    // Users write `areaCell`/`areaAt` on their OWN doc (covered by the
+    // owner-only update rule above), so nothing extra is needed to publish an
+    // area. There is deliberately no venues/locations collection: positions are
+    // never stored, only the snapped cell, and it lives on the user doc the
+    // owner already controls.
+
     match /{document=**} {
       allow read, write: if false;
     }

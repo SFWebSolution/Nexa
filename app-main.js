@@ -962,6 +962,9 @@ auth.onAuthStateChanged(async (user) => {
     checkReturningUserWelcome();
     // One-time (per version) "new update available" prompt + menu dot.
     checkAppUpdate();
+    // Reflect the saved Around You choice in Settings and hide the Home entry
+    // point when it is off.
+    syncAroundSettingsRow();
     // Pull in notifications that arrived while the app was closed so the
     // activity feed is complete, not just "since you last opened it".
     flushPendingPushHistory();
@@ -2423,6 +2426,11 @@ async function pollPresenceOnce() {
       });
       if (selectedUser) updateChatHeaderPresence(userPresenceCache[selectedUser.uid]);
       scheduleRender();
+      /* Around You reads this same snapshot, so it stays live without owning a
+         listener of its own. Guarded - the module repaints only while open. */
+      if (window.NexaAround && typeof window.NexaAround.onPresenceTick === 'function') {
+        try { window.NexaAround.onPresenceTick(); } catch (_) {}
+      }
     } catch (err) {
       console.error("Presence poll error:", err);
       nexaNoteQuotaError(err);
@@ -3031,7 +3039,7 @@ function openMoments() {
    splits the pane height between them (each got half, so a Moment never filled
    the screen). Whichever is opening closes the other. */
 function closeSiblingHomeSubPage(keepId) {
-  ['homeVideosPage', 'homeMomentsPage'].forEach(function (id) {
+  ['homeVideosPage', 'homeMomentsPage', 'homeAroundPage'].forEach(function (id) {
     if (id === keepId) return;
     const n = document.getElementById(id);
     if (n) n.classList.remove('open');
@@ -3076,6 +3084,70 @@ function closeHomeMoments() {
   syncVideosNavClearance(false);
   syncWideVideosMode(currentTab);
   if (window.nexaMomentsClose) window.nexaMomentsClose();
+}
+
+/* ── Around You ────────────────────────────────────────────────────────────
+   Same sub-page contract as Videos/Moments. The module (nexa-around.js) owns
+   everything below the host; this side only moves the pane around and keeps the
+   Settings switch and the Home tile in step with the module's state. */
+function openHomeAround() {
+  closeSiblingHomeSubPage('homeAroundPage');
+  if (typeof closeHomeVideos === 'function') closeHomeVideos();
+  if (typeof closeHomeMoments === 'function') closeHomeMoments();
+  const page = document.getElementById('homeAroundPage');
+  if (page) page.classList.add('open');
+  const pane = document.getElementById('tabPaneStories');
+  if (pane) pane.classList.add('videos-open');
+  syncVideosNavClearance(true);
+  syncWideVideosMode(currentTab);
+  if (window.NexaAround) window.NexaAround.open();
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeHomeAround() {
+  const page = document.getElementById('homeAroundPage');
+  if (page) page.classList.remove('open');
+  const pane = document.getElementById('tabPaneStories');
+  // Release the pane only when no sibling feed is still up.
+  const vids = document.getElementById('homeVideosPage');
+  const moms = document.getElementById('homeMomentsPage');
+  if (pane && !(vids && vids.classList.contains('open')) &&
+      !(moms && moms.classList.contains('open'))) {
+    pane.classList.remove('videos-open');
+    syncVideosNavClearance(false);
+  }
+  syncWideVideosMode(currentTab);
+  if (window.NexaAround) window.NexaAround.close();
+}
+
+function isHomeAroundOpen() {
+  const page = document.getElementById('homeAroundPage');
+  return !!(page && page.classList.contains('open'));
+}
+
+/* Settings switch. Reading the module is the single source of truth so the row
+   can never disagree with what the feature is actually doing. */
+function toggleAroundYou() {
+  if (!window.NexaAround) return;
+  const turningOn = !window.NexaAround.isEnabled();
+  window.NexaAround.setEnabled(turningOn);
+  syncAroundSettingsRow();
+}
+
+function syncAroundSettingsRow() {
+  const on = !!(window.NexaAround && window.NexaAround.isEnabled());
+  const sw = document.getElementById('aroundToggleSwitch');
+  const sub = document.getElementById('aroundToggleSub');
+  if (sw) sw.classList.toggle('on', on);
+  if (sub) {
+    sub.textContent = on
+      ? 'On — connections near you can see your rough area'
+      : 'Off — you are not visible to anyone';
+  }
+  // The Home entry point hides itself while the feature is off, so a user who
+  // turned it off is never nudged by it again.
+  const section = document.getElementById('homeAroundSection');
+  if (section) section.style.display = on ? '' : 'none';
 }
 
 function closeHomeVideos() {
@@ -3634,6 +3706,7 @@ function switchTab(tabName) {
   if (tabName !== 'stories' && window.NexaVideos) window.NexaVideos.close();
   // Also leave the Videos sub-page, so returning to Home lands on the list.
   if (tabName !== 'stories') closeHomeVideos();
+  if (tabName !== 'stories' && typeof closeHomeAround === 'function') closeHomeAround();
 
   // Same idea for the Settings -> My Videos sub-page: leaving the Settings tab
   // must drop its Firestore listener (the sub-page teardown only runs on Back).

@@ -5389,3 +5389,50 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   → buzz; call rings with everything off; channel post → no buzz but history.
   Note for future harnesses: the listener hands its work to `event.waitUntil()`, so
   a test MUST capture and await that promise or every assertion runs too early.
+
+## Around You (`nexa-around-core.js` / `nexa-around.js` / `nexa-around.css`)
+- **Location only. There is NO place/city picker** — `navigator.geolocation` is the
+  single source, and the flow is grant-or-off. The old manual `AREA_LIST` city table
+  was deleted at the owner's request; do NOT reintroduce one (tests/around-wiring
+  asserts no `pickArea`/`AREA_LIST`/city names survive).
+- **Settings off switch lives in Privacy & Security** (`#aroundToggleRow` ->
+  `toggleAroundYou()` -> `NexaAround.setEnabled()`), NOT a Home-only control.
+  `syncAroundSettingsRow()` mirrors the module's real state onto the switch AND
+  hides the Home entry point (`#homeAroundSection`) while off. It runs at boot
+  (after `checkAppUpdate()`), on toggle, and after `turnOff()`.
+- **Turning it off forgets the area** (`areaCell`/`areaAt`/`areaUntil` set to null,
+  local cell cleared) so re-enabling starts from a fresh fix.
+- **PRIVACY: a coordinate never leaves the device.** Only `areaCell` (a ~1.1km grid
+  key, `CELL_DEG = 0.01`) is written, to `presence/{uid}.areaUntil` +
+  `users/{uid}.areaCell|areaAt` — the owner's own docs, so NO rules change is
+  needed. The `publish()` write deliberately omits `lastSeen`/`online`/`status`
+  (heartbeat-owned). Distance is cell-centre to cell-centre.
+- **Window is 8h** (`VISIBLE_MS`), not 24h; presence doc wins over the users doc
+  when both exist so going off applies on the next poll.
+- **QUOTA: zero extra reads.** `peopleNear()` takes `users`/`presence` as
+  ARGUMENTS (it cannot fetch), and the UI repaints from
+  `NexaAround.onPresenceTick()` which is called from the shared presence snapshot
+  handler. No listener, no `setInterval`, no second query. Don't add any.
+- **Layout contract (v1 failed here):** `.connect-view.active` is `display:block`,
+  which kills a flex height chain — `#aroundView` (id) overrides it back to a flex
+  column, `#nexaAroundRoot` grows, `.ar-wrap` is `height:100%`, `.ar-body` is the
+  ONLY scroller. The radar is `aspect-ratio:1/1` + `max-width` (340px phone /
+  `min(100%, calc(100vh - 260px))` desktop), never a fixed pixel box.
+- **Responsive:** `<900px` one column (radar then list); `>=900px` two panes
+  (`grid-template-columns: minmax(0,1fr) minmax(260px,340px)`). Radar has its own
+  `max-height:480px landscape` cap.
+- **Bubble placement is seeded on 3 rings then RELAXED** (pairwise separation to
+  `MIN_GAP`). Rings alone are NOT enough: adjacent rings are ~7% apart while a
+  bubble is ~19% wide, so a crowded radar visibly overlapped. Verified 17% minimum
+  centre separation up to 20 people. Capacity must use `RADIUS_SCALE` — omitting it
+  packed 5 people onto a ring that fits 2.
+- **Tests:** `tests/around.test.js` (geometry/privacy/quota, 44),
+  `tests/around-wiring.test.js` (no picker, Settings switch, quota, 50),
+  `tests/around-layout.test.js` (CSS cascade at 8 viewport sizes, 97),
+  `tests/around-browser.test.js` (REAL Chromium box measurements at 8 sizes, 98 —
+  this is the suite that would have caught the v1 collapse). The browser suite
+  needs `playwright` + chromium and skips cleanly when absent.
+- **Test-authoring gotchas:** build the Playwright page by CONCATENATION, never a
+  template literal (the inlined CSS/JS contains backticks and `${}`), and load the
+  modules via `data:text/javascript` `<script src>` because `nexa-around.js`
+  contains the literal `</script>` inside a string.

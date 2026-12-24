@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v33-moments-posts';
+const CACHE_NAME = 'nexa-v35-around-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -357,6 +357,9 @@ const ASSETS_TO_CACHE = [
   '/nexa-notif-tier.js',
   '/nexa-videos.css',
   '/nexa-videos.js',
+  '/nexa-around.css',
+  '/nexa-around.js',
+  '/nexa-around-core.js',
   '/nexa-season.css',
   '/nexa-season.js',
   '/nexa-season-ui.js',
