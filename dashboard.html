@@ -716,7 +716,7 @@
             <div class="home-section-head"><span>Around you</span></div>
             <button class="home-tile home-tile-around" type="button" onclick="openHomeAround()">
               <span class="home-tile-ico"><i data-lucide="navigation"></i></span>
-              <span class="home-tile-body"><strong>Around You</strong><small>See who is near you right now</small></span>
+              <span class="home-tile-body"><strong>Around You</strong><small id="homeAroundSub">See who is near you right now</small></span>
               <i data-lucide="chevron-right" class="home-tile-arrow"></i>
             </button>
           </div>
@@ -878,6 +878,19 @@
                 <div class="settings-profile-handle" id="settingsProfileHandle">@—</div>
               </div>
               <span class="settings-profile-cta">Edit profile <i data-lucide="chevron-right" class="settings-profile-chev"></i></span>
+            </div>
+
+            <div class="settings-group">
+              <div class="settings-group-title"><i data-lucide="navigation" style="width: 15px; height: 15px;"></i> Around You</div>
+              <button class="settings-row" id="aroundToggleRow" onclick="toggleAroundYou()">
+                <span class="settings-row-icon"><i data-lucide="map-pin" style="width: 17px; height: 17px;"></i></span>
+                <span class="settings-row-text">
+                  <span class="settings-row-title">Around You</span>
+                  <span class="settings-row-sub" id="aroundToggleSub">Off — you are not visible to anyone</span>
+                </span>
+                <span class="ar-switch" id="aroundToggleSwitch" aria-hidden="true"><span></span></span>
+              </button>
+              <div class="settings-note">Shows which of your connections are nearby. Only a rough area is shared — never your exact position. Turn it off here at any time.</div>
             </div>
 
             <div class="settings-group">
@@ -1117,18 +1130,6 @@
                   <span class="settings-row-sub" id="storyPrivacySub">Nobody — all your connections can see them</span>
                 </span>
                 <i data-lucide="chevron-right" class="settings-row-chev"></i>
-              </button>
-            </div>
-            <div class="settings-group">
-              <div class="settings-group-title"><i data-lucide="navigation" style="width: 15px; height: 15px;"></i> Around You</div>
-              <div class="settings-note">Uses your location to show which connections are nearby. Only a rough area is ever shared — never your exact position. Turning this off hides you and forgets your area.</div>
-              <button class="settings-row" id="aroundToggleRow" onclick="toggleAroundYou()">
-                <span class="settings-row-icon"><i data-lucide="map-pin" style="width: 17px; height: 17px;"></i></span>
-                <span class="settings-row-text">
-                  <span class="settings-row-title">Around You</span>
-                  <span class="settings-row-sub" id="aroundToggleSub">Off — you are not visible to anyone</span>
-                </span>
-                <span class="ar-switch" id="aroundToggleSwitch" aria-hidden="true"><span></span></span>
               </button>
             </div>
             <div class="settings-group">

@@ -5395,11 +5395,18 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   single source, and the flow is grant-or-off. The old manual `AREA_LIST` city table
   was deleted at the owner's request; do NOT reintroduce one (tests/around-wiring
   asserts no `pickArea`/`AREA_LIST`/city names survive).
-- **Settings off switch lives in Privacy & Security** (`#aroundToggleRow` ->
-  `toggleAroundYou()` -> `NexaAround.setEnabled()`), NOT a Home-only control.
-  `syncAroundSettingsRow()` mirrors the module's real state onto the switch AND
-  hides the Home entry point (`#homeAroundSection`) while off. It runs at boot
-  (after `checkAppUpdate()`), on toggle, and after `turnOff()`.
+- **The Settings off switch is in the Settings ROOT list** (`#aroundToggleRow` ->
+  `toggleAroundYou()` -> `NexaAround.setEnabled()`), directly under the profile
+  card — NOT inside the Privacy & Security sub-page. It was originally in Privacy,
+  where it sat at y≈548 on a 360x640 phone (below the fold inside the sub-page
+  scroller), so the owner could not find it. Root list = y≈215, visible on open.
+  `syncAroundSettingsRow()` mirrors the module's real state onto the switch. It
+  runs at boot (after `checkAppUpdate()`), on toggle, and after `turnOff()`.
+- **The Home tile (`#homeAroundSection`) is ALWAYS visible, never hidden.** An
+  earlier version hid it while the feature was off "so the user isn't nudged" —
+  but the feature is OFF BY DEFAULT, so the entry point was invisible from the
+  very first load and the whole feature was undiscoverable. The tile is how you
+  find it; the off-state explanation lives inside the panel.
 - **Turning it off forgets the area** (`areaCell`/`areaAt`/`areaUntil` set to null,
   local cell cleared) so re-enabling starts from a fresh fix.
 - **PRIVACY: a coordinate never leaves the device.** Only `areaCell` (a ~1.1km grid
@@ -5426,7 +5433,9 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   bubble is ~19% wide, so a crowded radar visibly overlapped. Verified 17% minimum
   centre separation up to 20 people. Capacity must use `RADIUS_SCALE` — omitting it
   packed 5 people onto a ring that fits 2.
-- **Tests:** `tests/around.test.js` (geometry/privacy/quota, 44),
+- **Tests:** `tests/around-entry.test.js` (real dashboard markup + real CSS in
+  Chromium: are the Home tile and the Settings row actually VISIBLE and above the
+  fold, 43), `tests/around.test.js` (geometry/privacy/quota, 44),
   `tests/around-wiring.test.js` (no picker, Settings switch, quota, 50),
   `tests/around-layout.test.js` (CSS cascade at 8 viewport sizes, 97),
   `tests/around-browser.test.js` (REAL Chromium box measurements at 8 sizes, 98 —

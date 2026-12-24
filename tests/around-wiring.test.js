@@ -39,13 +39,15 @@ ok('it handles devices with no geolocation', /navigator\.geolocation\)/.test(UI)
 // ── 2. the Settings switch ──────────────────────────────────────────────
 section('2. The user can switch it off from Settings');
 ok('a Settings row exists', /id="aroundToggleRow"/.test(HTML));
-ok('it lives in Privacy & Security',
+ok('it lives in the Settings ROOT list (visible without scrolling into a sub-page)',
   (() => {
-    const i = HTML.indexOf('id="subpagePrivacy"');
-    const j = HTML.indexOf('id="aroundToggleRow"');
-    const k = HTML.indexOf('data-subpage="account"');
-    return i > 0 && j > i && (k < 0 || j < k);
+    const root = HTML.indexOf('id="settingsRoot"');
+    const row = HTML.indexOf('id="aroundToggleRow"');
+    const privacy = HTML.indexOf('id="subpagePrivacy"');
+    return root > 0 && row > root && (privacy < 0 || row < privacy);
   })());
+ok('the note explains the privacy promise right there',
+  /Only a rough area is shared/.test(HTML));
 ok('the row is a real toggle', /onclick="toggleAroundYou\(\)"/.test(HTML));
 ok('the toggle drives the module', /window\.NexaAround\.setEnabled/.test(APP));
 ok('the row reflects the real module state',
@@ -63,8 +65,11 @@ ok('turning it off hides you on the server too', (() => {
   const body = UI.slice(i, UI.indexOf('function retry'));
   return /publish\(false\)/.test(body);
 })());
-ok('the Home entry point hides while off', /homeAroundSection/.test(APP) &&
-  /style\.display = on \? '' : 'none'/.test(APP));
+/* Regression: hiding the tile while the feature was off made it undiscoverable
+   (the feature is off by default, so nobody ever saw the entry point). */
+ok('the Home entry point is ALWAYS visible, even while off',
+  /homeAroundSection/.test(APP) && /style\.display = ''/.test(APP) &&
+  !/style\.display = on \?/.test(APP));
 
 // ── 3. quota ────────────────────────────────────────────────────────────
 section('3. It cannot quietly start costing reads');

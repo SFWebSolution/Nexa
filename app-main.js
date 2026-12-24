@@ -3144,10 +3144,17 @@ function syncAroundSettingsRow() {
       ? 'On — connections near you can see your rough area'
       : 'Off — you are not visible to anyone';
   }
-  // The Home entry point hides itself while the feature is off, so a user who
-  // turned it off is never nudged by it again.
+  /* The Home tile is ALWAYS visible. Hiding it while the feature was off made
+     it undiscoverable - it is off by default, so nobody ever saw the entry
+     point. The tile is how you find the feature; it explains itself inside. */
   const section = document.getElementById('homeAroundSection');
-  if (section) section.style.display = on ? '' : 'none';
+  if (section) section.style.display = '';
+  const tileSub = document.getElementById('homeAroundSub');
+  if (tileSub) {
+    tileSub.textContent = on
+      ? 'On - see who is near you'
+      : 'See who is near you right now';
+  }
 }
 
 function closeHomeVideos() {
