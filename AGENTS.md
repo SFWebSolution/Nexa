@@ -5583,11 +5583,19 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   `windowNoTitle: true` (no title bar) and a WebView has no tab. Do not mistake
   a browser-only verification for proof the APK works — check WHICH surface the
   user means first.
-- **Three things are required together** — missing any one means no badge:
+- **Two things are required together** — missing either means no badge:
   1. `builder.setNumber(unread)` — the count the launcher draws.
-  2. `builder.setShowBadge(true)` on the notification.
-  3. `NotificationChannel.setShowBadge(true)` on the **Messages** channel — a
-     launcher ignores per-notification badging if the channel disallows it.
+  2. `NotificationChannel.setShowBadge(true)` on the **Messages** channel — a
+     launcher ignores badging if the channel disallows it.
+- **`NotificationCompat.Builder` HAS NO `setShowBadge(boolean)`.** It is a
+  channel-only method. Calling it on the builder is a hard compile error
+  (`cannot find symbol`), which failed the Gradle build and meant NO APK was
+  published at all — the feature could never have shipped. Verified with
+  `javap -classpath classes.jar 'androidx.core.app.NotificationCompat$Builder'`
+  against the real `core-1.12.0.aar`: `setNumber(int)` is present,
+  `setShowBadge` is not. **A syntax-only parse (`javalang`) cannot catch a
+  missing method — only a real compile or `javap` against the actual artifact
+  can.** Do that before pushing native code.
 - **The count is persisted in SharedPreferences** (`unread_count`) and the
   posted `tag#id` pairs in `notif_tags`, so the badge survives process death and
   the app can cancel exactly the message notifications it posted.
