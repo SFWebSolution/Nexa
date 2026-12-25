@@ -3127,6 +3127,28 @@ id alone is ambiguous — anything that routes a post MUST carry the kind.
   unknown apps", the app opens the per-app setting and asks them to tap Update
   again. Web `updateAppNow()` and `openInstallAppPage()` call the bridge when
   inside the APK with a pending update; otherwise they open the download page.
+- **`window.open()` is a SILENT NO-OP inside the APK (do NOT use it for links).**
+  The WebView never calls `setSupportMultipleWindows`/`setJavaScriptCanOpenWindowsAutomatically`,
+  so a click that calls `window.open(...)` appears to do nothing at all. That is
+  what "I can't update" actually was: `openInstallAppPage()` fell through to
+  `window.open(NEXA_APP_INSTALL_URL, '_blank')` and the download page never
+  opened. Use `nexaOpenLink(url)` (app-main.js) instead — it navigates in place
+  when `isNexaNativeApp()` and only opens a tab on the web. `openInstallAppPage()`
+  and `openLegalPage()` both go through it now. Any NEW external link added to
+  the dashboard must use `nexaOpenLink`, not `window.open`. Navigating in place
+  also keeps the user inside the shell, where the `DownloadListener` +
+  `.apk` entry in `looksLikeDownloadable()` can actually catch the file.
+- **`onActivityResult` MUST handle `INSTALL_PERMISSION_REQUEST_CODE`.** Sending
+  the user to "Install unknown apps" and then doing nothing on return
+  dead-ended the whole flow: the toast said "tap Update again" but the cached
+  `cache/updates/nexa-update.apk` was deleted by the next `downloadAndInstallUpdate()`
+  run, so a slow or repeated grant never completed the install. The handler now
+  re-checks `canRequestPackageInstalls()` and, if allowed, relaunches the
+  installer for the APK already in cache. Do not remove it.
+- **The `latest` release asset and `NEXA_LATEST_APP_VERSION` are separate axes.**
+  Verify a shipped APK by reading `versionName` out of `AndroidManifest.xml` and
+  checking the dex for the changed symbols — a green CI run only proves it
+  compiled, not that the right build was published.
 - **Settings install entry highlights.** `updateAppUpdateDot()` toggles
   `.settings-row-highlight` on `#installAppRow`, `.settings-action-btn-highlight`
   on `#installAppBtn`, the inline dots `#installAppDot`/`#installAppBtnDot`, and

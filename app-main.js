@@ -6064,7 +6064,7 @@ const NEXA_APP_VERSION = '1.0.0';
 // publishes the new APK — the download URL is a fixed "latest" tag, so raising
 // this before the new build is uploaded would prompt forever without ever
 // clearing. (1.8.0 = the two-stage splash — the mark alone, then the text.)
-const NEXA_LATEST_APP_VERSION = '1.12.0';
+const NEXA_LATEST_APP_VERSION = '1.12.1';
 
 function _verNum(v) { return String(v || '0').split('.').map(n => parseInt(n, 10) || 0); }
 function _cmpVersion(a, b) {
@@ -6185,6 +6185,19 @@ const NEXA_LEGAL_PAGES = {
   cookies: 'cookies.html'
 };
 
+/* Links that must ACTUALLY open.
+   Inside the APK the WebView is not configured for multiple windows
+   (setSupportMultipleWindows is off), so window.open() is a silent no-op:
+   the click appears to do nothing at all. Navigating in place is the only
+   thing that works there, and it keeps the user inside the shell where the
+   DownloadListener can pick up an .apk. On the web a real new tab is still
+   the right behaviour, so this stays a two-path helper. */
+function nexaOpenLink(url) {
+  if (!url) return;
+  if (isNexaNativeApp()) { window.location.href = url; return; }
+  window.open(url, '_blank', 'noopener');
+}
+
 function openInstallAppPage() {
   // On the native app with a pending update, update IN PLACE (download + system
   // installer) instead of sending the user to the download page — no uninstall.
@@ -6200,12 +6213,12 @@ function openInstallAppPage() {
       return;
     }
   }
-  window.open(NEXA_APP_INSTALL_URL, '_blank', 'noopener');
+  nexaOpenLink(NEXA_APP_INSTALL_URL);
 }
 
 function openLegalPage(which) {
   const path = NEXA_LEGAL_PAGES[which];
-  if (path) window.open(path, '_blank', 'noopener');
+  if (path) nexaOpenLink(path);
 }
 
 function renderAboutInfo() {
