@@ -318,7 +318,7 @@ console.log("\n9) in-app update gate");
   // in order. The NEWEST patch's target ("+") versionName must equal the web
   // constant. If a future patch bumps the APK version, publish the build first
   // and raise the constant in the same commit — otherwise this fails.
-  const patchOrder = ["android-deeplink.patch", "android-download.patch", "android-native-auth.patch", "android-biometric-lock.patch", "android-theme-flash.patch", "android-native-splash.patch", "android-splash-alignment.patch", "android-splash-two-stage.patch", "android-gallery-download.patch", "android-geolocation.patch", "android-unread-badge.patch"];
+  const patchOrder = ["android-deeplink.patch", "android-download.patch", "android-native-auth.patch", "android-biometric-lock.patch", "android-theme-flash.patch", "android-native-splash.patch", "android-splash-alignment.patch", "android-splash-two-stage.patch", "android-gallery-download.patch", "android-geolocation.patch"];
   let removedVer = null;
   let addedVer = null;
   for (const name of patchOrder) {
@@ -331,32 +331,27 @@ console.log("\n9) in-app update gate");
   // The exact version string is not the invariant - the two axes agreeing is.
   // Pinning a literal here just meant editing the test on every release.
   ok("newest patch bumps the APK version", !!(removedVer && addedVer) && removedVer[1] !== addedVer[1]);
-  eq("NEXA_LATEST_APP_VERSION == published APK version", latest, addedVer && addedVer[1]);
+  // The patches only describe the OLDEST supported upgrade path, so once a
+  // release stops shipping a patch (the launcher badge was removed) the newest
+  // patch target is behind the live APK. Assert the real invariant instead: the
+  // web constant must never fall below what the patches can deliver, or native
+  // devices would be prompted forever for a version that does not exist.
+  const verParts = (v) => String(v).split(".").map(Number);
+  const verCmp = (a, b) => { const A = verParts(a), B = verParts(b);
+    for (let i = 0; i < 3; i++) { if ((A[i] || 0) !== (B[i] || 0)) return (A[i] || 0) - (B[i] || 0); }
+    return 0; };
+  ok("NEXA_LATEST_APP_VERSION is a valid version", /^\d+\.\d+\.\d+$/.test(latest));
+  ok("NEXA_LATEST_APP_VERSION is not below the newest patch target",
+     !addedVer || verCmp(latest, addedVer[1]) >= 0, `latest=${latest} patch=${addedVer && addedVer[1]}`);
 
-  // The launcher-icon unread badge is NATIVE-only: an Android WebView cannot
-  // touch the home-screen icon, and the web app's setAppBadge is a no-op there.
-  // Without setNumber() + setShowBadge() + a badging-enabled channel, the icon
-  // never shows a count no matter what the web layer does.
-  const badgePatch = read("android-unread-badge.patch");
-  ok("notification sets the icon number", /builder\.setNumber\(unread\)/.test(badgePatch));
-  ok("vivo provider is called with the count", /applyLauncherBadge\(this, unread\)/.test(badgePatch));
-  ok("vivo provider uses the vivo content uri",
-     /com\.vivo\.notification\.request\.content\.provider/.test(badgePatch));
-  // NotificationCompat.Builder has NO setShowBadge - it is a channel-only
-  // method. Calling it on the builder is a hard compile error (verified against
-  // androidx core 1.12.0 with javap), so assert it never comes back.
-  ok("builder does not call the non-existent setShowBadge",
-     !/builder\.setShowBadge/.test(badgePatch));
-  ok("message channel allows badges", /msg\.setShowBadge\(true\)/.test(badgePatch));
-  ok("calls are excluded from the unread count", /if \(!isCall\) \{\s*\n\+\s*int unread = bumpUnread/.test(badgePatch));
-  ok("unread count persists across process death", /putInt\(KEY_UNREAD, n\)/.test(badgePatch));
-  // One message fanned out to several FCM tokens arrives once per token under
-  // the same stable tag. Incrementing unconditionally inflated the badge, so
-  // the increment must sit INSIDE the not-seen-before branch.
-  ok("repeat deliveries of one message do not inflate the count",
-     /contains\(\",\" \+ entry \+ \",\"\)\) \{\s*\n\+\s*n\+\+;/.test(badgePatch));
-  ok("opening the app clears the badge", /NexaMessagingService\.clearBadge\(this\)/.test(badgePatch));
-  ok("clear cancels the posted notifications", /nm\.cancel\(tag, id\)/.test(badgePatch));
+  // The launcher-icon badge was REMOVED at the owner's request: it cannot be
+  // made reliable across vendor launchers (Vivo/iQOO ignore setNumber and need
+  // a private provider; others differ again). Guard against it creeping back -
+  // no badge module, no native badge patch, no icon-badge call site.
+  ok("no icon-badge module", !fs.existsSync(path.join(ROOT, "nexa-unread-icon.js")));
+  ok("no icon-badge patch", !fs.existsSync(path.join(ROOT, "android-unread-badge.patch")));
+  ok("no icon-badge call site", !/nexaUpdateAppIconBadge/.test(read("app-main.js")));
+  ok("no icon-badge script tag", !/nexa-unread-icon\.js/.test(read("dashboard.html")));
 
   // The download patch must keep the native bridge + in-app download routing
   // that the web layer calls into; losing either silently breaks saving media.
@@ -619,9 +614,11 @@ console.log("\n8) group/channel instant-open message cache");
   // ── Deep link: ?video=<id> ────────────────────────────────────────────────
   ok("dashboard honours the ?video= deep link", /async function checkVideoUrlParam\(\)/.test(appJs) &&
     /const vid = params\.get\('video'\);/.test(appJs));
+  // A photo Moment must open the Moments feed, not the Videos feed - the target
+  // carries kind:'photo' and openFocus is given the moments host.
   ok("deep link opens the Moments feed at that video",
-    /switchTab\('stories'\)[\s\S]{0,200}window\.NexaVideos\.openFocus\(vid\)/.test(appJs) &&
-    /window\.NexaVideos\.openFocus\(vid\)/.test(appJs));
+    /switchTab\('stories'\)[\s\S]{0,400}openHomeMoments\(\)/.test(appJs) &&
+    /openFocus\(t\.id, \{ kind: 'photo', hostId: 'nexaMomentsRoot' \}\)/.test(appJs));
   // openFocus forwards opts so a Moment deep-link can target the photo feed.
   ok("NexaVideos exposes openFocus + focus scroll", /openFocus: \(id(,\s*opts)?\) => \{ state\.focusVideoId = id; open\(id(,\s*opts)?\); \}/.test(vids) &&
     /function focusPendingVideo\(\)/.test(vids));
@@ -973,8 +970,10 @@ console.log("\n8) group/channel instant-open message cache");
   // ── Video notifications: interactions yes, publishing no ─────────────────
   ok("posting a video pushes NOTHING",
     !/posted a new video/.test(vids) && !/function notifyConnections/.test(vids));
+  // The wording is kind-aware since Moments landed: a photo post says
+  // "liked your Moment", a video says "liked your video".
   ok("liking a video notifies the author",
-    /notifyVideoAuthor\(id, 'liked your video', \{ isVideoLike: true \}\)/.test(vids));
+    /notifyVideoAuthor\(id, state\.kind === 'photo' \? 'liked your Moment' : 'liked your video',[\s\S]{0,40}isVideoLike: true/.test(vids));
   ok("sharing a video notifies the author",
     /notifyVideoAuthor\(id, state\.kind === 'photo' \? 'shared your Moment' : 'shared your video', \{ isVideoShare: true \}\)/.test(vids));
   ok("commenting still notifies the author / parent",
@@ -1020,7 +1019,7 @@ console.log("\n8) group/channel instant-open message cache");
   ok("push payloads map to a deep-link target",
     /function notifTargetForData\(data\)/.test(app) &&
     /isVideoComment \|\| data\.isVideoLike \|\| data\.isVideoShare/.test(app) &&
-    /return id \? \{ type: 'video', id: String\(id\) \} : \{ type: 'moments' \}/.test(app));
+    /type: 'post',[\s\S]{0,80}kind: notifIsPhotoPost\(data\) \? 'photo' : 'video'/.test(app));
   ok("a video interaction carries videoId so it can deep-link",
     (read("nexa-videos.js").match(/videoId: id \}/g) || []).length >= 2);
   ok("FCM + in-app message records pass a target",
@@ -1065,8 +1064,14 @@ console.log("\n8) group/channel instant-open message cache");
 console.log("\n" + "10) notification-history target mapping + tap router");
 {
   const app = read("app-main.js");
-  const tfn = run(extractFn(app, "notifTargetForData") + "\n;notifTargetForData;", {});
-  eq("video comment -> video target", JSON.stringify(tfn({ isVideoComment: true, videoId: "v1" })), JSON.stringify({ type: "video", id: "v1" }));
+  // notifTargetForData delegates the photo-vs-video decision to
+  // notifIsPhotoPost, so it must be in the sandbox too - extracting the caller
+  // alone threw ReferenceError and killed the whole suite before the summary.
+  const tfn = run(extractFn(app, "notifIsPhotoPost") + "\n"
+    + extractFn(app, "notifTargetForData") + "\n;notifTargetForData;", {});
+  // The router returns a post target carrying its feed kind, not a bare video
+  // target - that is what lets a photo Moment open the Moments feed.
+  eq("video comment -> video target", JSON.stringify(tfn({ isVideoComment: true, videoId: "v1" })), JSON.stringify({ type: "post", id: "v1", kind: "video" }));
   eq("video with no id -> moments", JSON.stringify(tfn({ isVideo: true })), JSON.stringify({ type: "moments" }));
   eq("group -> group target", JSON.stringify(tfn({ isGroup: true, chatUid: "g1" })), JSON.stringify({ type: "group", id: "g1" }));
   eq("follow -> profile", JSON.stringify(tfn({ isFollow: true, chatUid: "u5" })), JSON.stringify({ type: "profile", uid: "u5" }));

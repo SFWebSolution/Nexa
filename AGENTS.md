@@ -5570,78 +5570,29 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
     exercised. Assert `navigator.userAgent` really took effect.
   - Also: use NON-RED artwork in the fixture. A red pip over red artwork makes
     "pip present" and "artwork preserved" indistinguishable.
-
-## Launcher (home-screen) icon badge — NATIVE ONLY (`android-unread-badge.patch`)
-- **"The unread icon" means the app icon on the phone's HOME SCREEN.** Not the
-  in-app logo, not the browser favicon. An Android WebView **cannot** badge the
-  launcher icon — `navigator.setAppBadge` is a no-op inside the APK, and there is
-  no tab strip for a favicon. So the web layer alone can NEVER produce this;
-  it has to be done in the native shell with `NotificationCompat.Builder`.
-- The web-side `nexa-unread-icon.js` surfaces (favicon pip, `(3)` title prefix,
-  `setAppBadge`) are still correct and useful **in a browser and an installed
-  PWA**, but none of them is visible in the APK: `themes.xml` sets
-  `windowNoTitle: true` (no title bar) and a WebView has no tab. Do not mistake
-  a browser-only verification for proof the APK works — check WHICH surface the
-  user means first.
-- **The in-app pip on the sidebar Nexa logo was REMOVED at the owner's request**
-  (`paintBrandMark`, `#nxBrandUnread`, `.nx-brand-unread` CSS). It was an
-  in-app surface, and the owner explicitly meant the launcher icon. Do NOT
-  re-add it — in-app unread counts already exist per conversation.
-- **An existing channel never picks up `setShowBadge` from a create-only guard.**
-  `ensureChannels` used to be `if (getNotificationChannel(id) == null) { create
-  with setShowBadge(true) }`. On any install that had already run an older build
-  the channel EXISTED, so the flag was never applied and the launcher kept
-  badging off forever. It now reads the channel and re-creates it when
-  `!canShowBadge()`, which repairs upgraded installs. `NotificationChannel` is
-  immutable per-id: re-creating applies only settings the user has not changed.
-- **Vivo / iQOO / OriginOS launchers ignore `Notification.setNumber()`.** On a
-  Vivo device the standard badge path produces nothing even with the channel
-  badging correctly enabled — confirmed on a real Vivo phone: the test
-  notification appeared but the icon never badged. Vivo's launcher reads a
-  private content provider instead, so `applyLauncherBadge(ctx, count)` calls
-  `content://com.vivo.notification.request.content.provider` with
-  `setAppBadge` + `{badge, app_badge, package, class}`. It is best-effort
-  (`catch (Throwable)`) because the provider does not exist elsewhere, and it is
-  called on every message post AND from `clearBadge()` with 0 so the count
-  resets. Do NOT drop it in favour of `setNumber` alone — that is exactly the
-  "works on other phones, nothing on mine" bug. If a badge is still missing on
-  Vivo, check the per-app "App icon badges" permission in
-  Settings → Notifications → Nexa before assuming code.
-- **Settings → Notifications → "Test icon badge"** (`#testBadgeRow`, APK only,
-  revealed by `syncBadgeTestRow()` from `renderSettingsTab()`) calls the
-  `NexaAndroid.testBadge()` bridge, which posts a real counted notification
-  WITHOUT an FCM push. Use it to separate the two failure modes: if that shows
-  no dot/number, the launcher does not support icon badges (stock AOSP and some
-  Chinese ROMs show nothing); if it DOES badge, the problem is push delivery,
-  not badging. `areNotificationsEnabled()` must go through
-  `NotificationManagerCompat` — the platform method is API 24+ and minSdk is 23.
-- **Two things are required together** — missing either means no badge:
-  1. `builder.setNumber(unread)` — the count the launcher draws.
-  2. `NotificationChannel.setShowBadge(true)` on the **Messages** channel — a
-     launcher ignores badging if the channel disallows it.
-- **`NotificationCompat.Builder` HAS NO `setShowBadge(boolean)`.** It is a
-  channel-only method. Calling it on the builder is a hard compile error
-  (`cannot find symbol`), which failed the Gradle build and meant NO APK was
-  published at all — the feature could never have shipped. Verified with
-  `javap -classpath classes.jar 'androidx.core.app.NotificationCompat$Builder'`
-  against the real `core-1.12.0.aar`: `setNumber(int)` is present,
-  `setShowBadge` is not. **A syntax-only parse (`javalang`) cannot catch a
-  missing method — only a real compile or `javap` against the actual artifact
-  can.** Do that before pushing native code.
-- **The count is persisted in SharedPreferences** (`unread_count`) and the
-  posted `tag#id` pairs in `notif_tags`, so the badge survives process death and
-  the app can cancel exactly the message notifications it posted.
-- **Calls never count** (`if (!isCall)`), and **`onResume()` calls
-  `clearBadge()`** which cancels the message notifications and zeroes the count.
-  Without the clear the number climbs forever and never resets.
-- **Badges are launcher-dependent.** Android has no OS-level guarantee: Samsung
-  One UI, Pixel Launcher, and most OEM launchers honour `setNumber`, but some
-  (notably stock AOSP and several Chinese ROMs) show only a dot or nothing at
-  all. That is a platform limitation, not a bug in this code. The user may also
-  need the launcher's own notification-dot setting enabled.
-- Version bumped to **1.11.0 (code 16)**; `NEXA_LATEST_APP_VERSION` moved with
-  it and the patch is registered in `patchOrder` in
-  `tests/invite-links.test.js`, which asserts all three badge requirements.
-- **Shipping requires the APK rebuild** — this is native code, so a web deploy
-  changes nothing. Push the patch to `SFWebSolution/nexa-andriod` main; the
-  workflow republishes the `latest` release asset.
+## Launcher (home-screen) icon badge — REMOVED (do NOT re-add)
+- **The launcher badge was REMOVED at the owner's request.** It was attempted
+  twice and could not be made reliable across vendor launchers, so it is gone:
+  `nexa-unread-icon.js`, `android-unread-badge.patch`, the
+  `nexaUpdateAppIconBadge` call site, the `#testBadgeRow` Settings row, and the
+  native `bumpUnread` / `applyLauncherBadge` / `testBadge` bridge.
+  `tests/invite-links.test.js` now asserts they stay gone.
+- **Why it was abandoned (useful if this is ever revisited):** the badge is
+  drawn by the LAUNCHER, not the app, and launchers disagree. AOSP-style
+  launchers read `NotificationCompat.Builder#setNumber` + a channel created
+  with `setShowBadge(true)`. **Vivo/iQOO ignore both** and read a private
+  content provider (`content://com.vivo.notification.request.content.provider`,
+  `setAppBadge`); Xiaomi/Oppo/Huawei each differ again. Verified on a real Vivo
+  device: the notification arrived, the channel allowed badging, and the icon
+  still showed nothing. Doing this properly means per-vendor code plus
+  per-vendor testing on real hardware.
+- **Do NOT re-add it without a device matrix to test on.** Shipping untestable
+  vendor-specific code produced three failed releases in a row (1.11.0 compile
+  error, 1.11.1 create-only channel guard, 1.11.2 Vivo provider that could not
+  be verified on a phone). Unread counts INSIDE the app (chat rows, Chats nav,
+  desktop rail) are unaffected and remain the supported surface.
+- If it ever returns: `NotificationCompat.Builder` has NO `setShowBadge(boolean)`
+  — it is channel-only, and calling it is a hard compile error that fails the
+  whole Gradle build (so no APK is published at all). A `javalang` parse cannot
+  catch a missing method; only a real compile or `javap` against the actual
+  artifact can.

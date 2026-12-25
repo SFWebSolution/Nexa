@@ -1882,23 +1882,6 @@ async function sendTestPush() {
 }
 window.sendTestPush = sendTestPush;
 
-// Launcher-icon badge self-test. Posts a real counted notification from the
-// native shell WITHOUT waiting for an FCM push, so "does my launcher show
-// badges at all?" gets answered directly instead of guessed at. APK only.
-function testLauncherBadge() {
-  const bridge = window.NexaAndroid;
-  if (!bridge || typeof bridge.testBadge !== 'function') {
-    showNotifToast('The icon badge only works in the Nexa Android app.', 'info');
-    return;
-  }
-  let report = '';
-  try { report = bridge.testBadge() || ''; } catch (e) { report = 'failed: ' + e.message; }
-  showNotifToast(
-    `Badge test sent (${report}). Check your home screen — if no dot or number ` +
-    `appears, your launcher does not support icon badges.`, 'info', 9000);
-}
-window.testLauncherBadge = testLauncherBadge;
-
 // Notification tap deep-link: the native service stores the sender uid; we hand
 // it back to the web app when its data is ready. Defined globally so the native
 // side can also call it via evaluateJavascript for an already-running app.
@@ -2035,15 +2018,6 @@ function isStandaloneApp() {
 function isNexaNativeApp() {
   try { return /NexaMobileNative/.test(navigator.userAgent || ''); } catch (e) { return false; }
 }
-
-// The icon-badge test only makes sense inside the APK (the browser has no
-// launcher icon to badge), so the Settings row is revealed there and nowhere
-// else. Called from the settings render path.
-function syncBadgeTestRow() {
-  const row = document.getElementById('testBadgeRow');
-  if (row) row.style.display = isNexaNativeApp() ? '' : 'none';
-}
-window.syncBadgeTestRow = syncBadgeTestRow;
 
 // The APK and its install page are Android-only. A desktop PC must never be
 // pushed to "install the app" — the browser app IS the app there.
@@ -4525,7 +4499,6 @@ function renderSettingsTab() {
   updateAutoSaveToggleUI();
   updateEnterToSendToggleUI();
   updateHideNotifPreviewToggleUI();
-  syncBadgeTestRow();
 
   const grid = document.getElementById("settingsThemeGrid");
   if (!grid) return;
@@ -6091,7 +6064,7 @@ const NEXA_APP_VERSION = '1.0.0';
 // publishes the new APK — the download URL is a fixed "latest" tag, so raising
 // this before the new build is uploaded would prompt forever without ever
 // clearing. (1.8.0 = the two-stage splash — the mark alone, then the text.)
-const NEXA_LATEST_APP_VERSION = '1.11.2';
+const NEXA_LATEST_APP_VERSION = '1.12.0';
 
 function _verNum(v) { return String(v || '0').split('.').map(n => parseInt(n, 10) || 0); }
 function _cmpVersion(a, b) {
@@ -7439,13 +7412,6 @@ function updateTotalUnreadBadge() {
   };
   paint(document.getElementById("navBtnChats"), "nav-unread-badge");
   paint(document.getElementById("sTabChats"), "s-tab-unread-badge");
-
-  /* Same number, on the app ICON (tab favicon + tab title + installed-PWA
-     badge). Driven from here so the icon can never disagree with the in-app
-     badges - every path that changes a count already calls this function. */
-  if (typeof window.nexaUpdateAppIconBadge === "function") {
-    window.nexaUpdateAppIconBadge(total);
-  }
 }
 
 async function updateOnline(on) {
