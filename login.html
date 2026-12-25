@@ -558,6 +558,30 @@
       transition: color 0.2s ease;
     }
     .auth-legal a:hover { color: var(--nx-primary, #2b8fff); }
+
+    /* Guest preview entry point: quieter than the primary button, so signing in
+       stays the obvious action. */
+    .auth-preview-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      margin-top: 14px;
+      padding: 9px 14px;
+      width: 100%;
+      border-radius: 10px;
+      border: 1px dashed rgba(255, 255, 255, 0.18);
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: color .18s ease, border-color .18s ease, background .18s ease;
+    }
+    .auth-preview-link:hover {
+      color: #fff;
+      border-color: var(--nx-primary, #2b8fff);
+      background: rgba(43, 143, 255, 0.08);
+    }
     .auth-legal span { opacity: 0.5; }
 
     .msg.error,
@@ -651,6 +675,16 @@
   <div class="auth-footer">
     Don't have an account? <a href="signup.html">Sign Up</a>
   </div>
+
+  <!-- Signing in is still the normal path. This is the alternative for someone
+       who wants to see the app first: a read-only preview of the dashboard that
+       plays videos and asks for an account the moment they try to do anything. -->
+  <a class="auth-preview-link" href="preview.html">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+    </svg>
+    Just looking? Take a look around first
+  </a>
 
   <div class="auth-legal">
     <a href="privacy.html">Privacy</a><span>&middot;</span><a href="terms.html">Terms</a><span>&middot;</span><a href="cookies.html">Cookies</a>

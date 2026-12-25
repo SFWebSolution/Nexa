@@ -380,11 +380,9 @@
      render-blocking CSS in front of the first paint. -->
 <link rel="stylesheet" href="nexa-voice-room.css" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="nexa-videos.css" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="nexa-around.css" media="print" onload="this.media='all'">
 <noscript>
   <link rel="stylesheet" href="nexa-voice-room.css">
   <link rel="stylesheet" href="nexa-videos.css">
-  <link rel="stylesheet" href="nexa-around.css">
 </noscript>
 <script>
   // Pre-paint theme: apply the SAVED theme before the first frame so the
@@ -710,17 +708,6 @@
             </button>
           </div>
 
-          <!-- Around You: local discovery, gated on location + a Settings
-               switch, so it hides itself when the user turns it off. -->
-          <div class="home-section" id="homeAroundSection">
-            <div class="home-section-head"><span>Around you</span></div>
-            <button class="home-tile home-tile-around" type="button" onclick="openHomeAround()">
-              <span class="home-tile-ico"><i data-lucide="navigation"></i></span>
-              <span class="home-tile-body"><strong>Around You</strong><small id="homeAroundSub">See who is near you right now</small></span>
-              <i data-lucide="chevron-right" class="home-tile-arrow"></i>
-            </button>
-          </div>
-
           <div class="home-section">
             <div class="home-section-head"><span>Explore</span></div>
             <div class="home-tiles">
@@ -794,21 +781,6 @@
             <div id="nexaMomentsRoot"></div>
           </div>
         </div>
-
-        <!-- AROUND YOU SUB-PAGE. Same sub-page contract as Videos/Moments so the
-             back button, nav clearance and tab teardown already apply. The host
-             is a flex column that passes height down to the module. -->
-        <div class="home-videos-page" id="homeAroundPage">
-          <div class="home-videos-head">
-            <button class="home-videos-back" type="button" onclick="closeHomeAround()" title="Back" aria-label="Back">
-              <i data-lucide="arrow-left" style="width:18px;height:18px;"></i>
-            </button>
-            <span class="home-videos-title">Around You</span>
-          </div>
-          <div class="connect-view active moments-videos-view" id="aroundView">
-            <div id="nexaAroundRoot"></div>
-          </div>
-        </div>
       </div>
 
       <!-- 3. CONNECT TAB -->
@@ -878,19 +850,6 @@
                 <div class="settings-profile-handle" id="settingsProfileHandle">@—</div>
               </div>
               <span class="settings-profile-cta">Edit profile <i data-lucide="chevron-right" class="settings-profile-chev"></i></span>
-            </div>
-
-            <div class="settings-group">
-              <div class="settings-group-title"><i data-lucide="navigation" style="width: 15px; height: 15px;"></i> Around You</div>
-              <button class="settings-row" id="aroundToggleRow" onclick="toggleAroundYou()">
-                <span class="settings-row-icon"><i data-lucide="map-pin" style="width: 17px; height: 17px;"></i></span>
-                <span class="settings-row-text">
-                  <span class="settings-row-title">Around You</span>
-                  <span class="settings-row-sub" id="aroundToggleSub">Off — you are not visible to anyone</span>
-                </span>
-                <span class="ar-switch" id="aroundToggleSwitch" aria-hidden="true"><span></span></span>
-              </button>
-              <div class="settings-note">Shows which of your connections are nearby. Only a rough area is shared — never your exact position. Turn it off here at any time.</div>
             </div>
 
             <div class="settings-group">
@@ -3230,7 +3189,5 @@
 <!-- Nexa Voice Rooms (multi-user audio) -->
 <script src="nexa-voice-room.js"></script>
 <script src="nexa-videos.js"></script>
-<script src="nexa-around-core.js"></script>
-<script src="nexa-around.js"></script>
 </body>
 </html>

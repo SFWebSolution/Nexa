@@ -962,9 +962,6 @@ auth.onAuthStateChanged(async (user) => {
     checkReturningUserWelcome();
     // One-time (per version) "new update available" prompt + menu dot.
     checkAppUpdate();
-    // Reflect the saved Around You choice in Settings and hide the Home entry
-    // point when it is off.
-    syncAroundSettingsRow();
     // Pull in notifications that arrived while the app was closed so the
     // activity feed is complete, not just "since you last opened it".
     flushPendingPushHistory();
@@ -2426,11 +2423,6 @@ async function pollPresenceOnce() {
       });
       if (selectedUser) updateChatHeaderPresence(userPresenceCache[selectedUser.uid]);
       scheduleRender();
-      /* Around You reads this same snapshot, so it stays live without owning a
-         listener of its own. Guarded - the module repaints only while open. */
-      if (window.NexaAround && typeof window.NexaAround.onPresenceTick === 'function') {
-        try { window.NexaAround.onPresenceTick(); } catch (_) {}
-      }
     } catch (err) {
       console.error("Presence poll error:", err);
       nexaNoteQuotaError(err);
@@ -3039,7 +3031,7 @@ function openMoments() {
    splits the pane height between them (each got half, so a Moment never filled
    the screen). Whichever is opening closes the other. */
 function closeSiblingHomeSubPage(keepId) {
-  ['homeVideosPage', 'homeMomentsPage', 'homeAroundPage'].forEach(function (id) {
+  ['homeVideosPage', 'homeMomentsPage'].forEach(function (id) {
     if (id === keepId) return;
     const n = document.getElementById(id);
     if (n) n.classList.remove('open');
@@ -3084,88 +3076,6 @@ function closeHomeMoments() {
   syncVideosNavClearance(false);
   syncWideVideosMode(currentTab);
   if (window.nexaMomentsClose) window.nexaMomentsClose();
-}
-
-/* ── Around You ────────────────────────────────────────────────────────────
-   Same sub-page contract as Videos/Moments. The module (nexa-around.js) owns
-   everything below the host; this side only moves the pane around and keeps the
-   Settings switch and the Home tile in step with the module's state. */
-function openHomeAround() {
-  closeSiblingHomeSubPage('homeAroundPage');
-  if (typeof closeHomeVideos === 'function') closeHomeVideos();
-  if (typeof closeHomeMoments === 'function') closeHomeMoments();
-  const page = document.getElementById('homeAroundPage');
-  if (page) page.classList.add('open');
-  const pane = document.getElementById('tabPaneStories');
-  if (pane) pane.classList.add('videos-open');
-  syncVideosNavClearance(true);
-  syncWideVideosMode(currentTab);
-  if (window.NexaAround) window.NexaAround.open();
-  if (window.lucide) lucide.createIcons();
-}
-
-function closeHomeAround() {
-  const page = document.getElementById('homeAroundPage');
-  if (page) page.classList.remove('open');
-  const pane = document.getElementById('tabPaneStories');
-  // Release the pane only when no sibling feed is still up.
-  const vids = document.getElementById('homeVideosPage');
-  const moms = document.getElementById('homeMomentsPage');
-  if (pane && !(vids && vids.classList.contains('open')) &&
-      !(moms && moms.classList.contains('open'))) {
-    pane.classList.remove('videos-open');
-    syncVideosNavClearance(false);
-  }
-  syncWideVideosMode(currentTab);
-  if (window.NexaAround) window.NexaAround.close();
-}
-
-function isHomeAroundOpen() {
-  const page = document.getElementById('homeAroundPage');
-  return !!(page && page.classList.contains('open'));
-}
-
-/* Settings switch. Reading the module is the single source of truth so the row
-   can never disagree with what the feature is actually doing. */
-function toggleAroundYou() {
-  if (!window.NexaAround) return;
-  const turningOn = !window.NexaAround.isEnabled();
-  if (!turningOn) {
-    window.NexaAround.setEnabled(false);
-    syncAroundSettingsRow();
-    return;
-  }
-  /* Turning it ON needs a position, and that can fail (blocked, no signal,
-     unsupported). The switch lives on the Settings root, so a silent failure
-     would just snap back with no explanation. Open the panel first: it renders
-     the reason and the recovery button, and the switch below follows the real
-     state via syncAroundSettingsRow(). */
-  openHomeAround();
-  window.NexaAround.setEnabled(true);
-  syncAroundSettingsRow();
-}
-
-function syncAroundSettingsRow() {
-  const on = !!(window.NexaAround && window.NexaAround.isEnabled());
-  const sw = document.getElementById('aroundToggleSwitch');
-  const sub = document.getElementById('aroundToggleSub');
-  if (sw) sw.classList.toggle('on', on);
-  if (sub) {
-    sub.textContent = on
-      ? 'On — connections near you can see your rough area'
-      : 'Off — you are not visible to anyone';
-  }
-  /* The Home tile is ALWAYS visible. Hiding it while the feature was off made
-     it undiscoverable - it is off by default, so nobody ever saw the entry
-     point. The tile is how you find the feature; it explains itself inside. */
-  const section = document.getElementById('homeAroundSection');
-  if (section) section.style.display = '';
-  const tileSub = document.getElementById('homeAroundSub');
-  if (tileSub) {
-    tileSub.textContent = on
-      ? 'On - see who is near you'
-      : 'See who is near you right now';
-  }
 }
 
 function closeHomeVideos() {
@@ -3724,7 +3634,6 @@ function switchTab(tabName) {
   if (tabName !== 'stories' && window.NexaVideos) window.NexaVideos.close();
   // Also leave the Videos sub-page, so returning to Home lands on the list.
   if (tabName !== 'stories') closeHomeVideos();
-  if (tabName !== 'stories' && typeof closeHomeAround === 'function') closeHomeAround();
 
   // Same idea for the Settings -> My Videos sub-page: leaving the Settings tab
   // must drop its Firestore listener (the sub-page teardown only runs on Back).
@@ -13075,9 +12984,20 @@ function nexaGridTileHtml(v) {
   '</div>';
 }
 
+/* A photo post stores its first image as photoUrl or images[0]. */
+function nexaPhotoCover(v) {
+  if (!v) return '';
+  if (v.photoUrl) return v.photoUrl;
+  if (Array.isArray(v.images) && v.images.length) return v.images[0];
+  return v.thumbUrl || '';
+}
+
 function nexaWatchVideo(id) {
   // Leave the profile first so the video feed isn't buried under the overlay.
   closeNexaProfile();
+  // nexaPaintGrid records the list it actually painted, so this resolves against
+  // the grid on screen (Videos, Moments or a mirror) rather than a stale videos
+  // array. Resolve synchronously: the tap must focus the feed immediately.
   const v = (nxProfileVideos || []).find(x => x.id === id);
   // A Moment opens in the Moments feed; a video opens in the Videos feed. Both
   // feeds render inside a Home sub-page, so switch and open it first or the
@@ -13094,7 +13014,8 @@ function nexaWatchVideo(id) {
     return;
   }
   if (v && window.openMediaViewer) {
-    window.openMediaViewer(v.videoUrl, isPhoto ? 'image' : 'video');
+    window.openMediaViewer(isPhoto ? nexaPhotoCover(v) : v.videoUrl,
+      isPhoto ? 'image' : 'video');
   }
 }
 
@@ -13234,6 +13155,13 @@ function nexaLoadMirrorGrid(kind, uid) {
 function nexaPaintGrid(items, emptyText) {
   const grid = document.getElementById('nxProfileGrid');
   if (!grid) return;
+  // Remember what is on screen RIGHT NOW. Videos, Moments and the mirrors all
+  // share this grid, so the tap handler has to resolve an id against the list
+  // that was actually painted - not against whatever the last videos load left
+  // in nxProfileVideos. That mismatch is what sent a Moments tap to the video
+  // feed (the photo id was never in the stale videos array, so it looked like a
+  // video and opened Videos).
+  nxProfileVideos = Array.isArray(items) ? items : [];
   if (!items || !items.length) {
     grid.innerHTML = '<div class="nx-profile-empty">' + escapeHtml(emptyText || 'Nothing here yet.') + '</div>';
     return;

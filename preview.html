@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <!-- Mirrors dashboard.html's policy: the icon set comes from unpkg with a
+       jsDelivr fallback, and images/video come from https hosts. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Nexa — Take a look around</title>
+  <meta name="description" content="See Nexa before you sign up: chats, Moments, short videos, community and Live rooms.">
+  <meta name="theme-color" content="#0b57d0">
+  <link rel="icon" type="image/png" sizes="32x32" href="icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="preview.css">
+  <script>
+    // Apply the saved theme before the first paint, exactly like dashboard.html,
+    // so a dark-theme visitor never sees a light flash on the preview.
+    (function () {
+      try {
+        var prefs = JSON.parse(localStorage.getItem('nexaPrefs') || '{}');
+        if (prefs && prefs.theme === 'nexa') document.documentElement.setAttribute('data-theme', 'nexa');
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="nx-guest">
+
+<div class="app" id="app">
+
+  <!-- ── SIDEBAR ─────────────────────────────────────────────────────────── -->
+  <div class="sidebar" id="sidebar">
+    <div class="top">
+      <div class="nx-brand">
+        <div class="nx-brand-mark" aria-hidden="true">
+          <span class="nx-brand-ring"></span>
+          <span class="nx-brand-core">N</span>
+        </div>
+        <div class="nx-brand-text">
+          <div class="nx-brand-word">Nexa<span class="nx-brand-live" title="Live"></span></div>
+          <div class="nx-brand-tag">Connect · Share · Live</div>
+        </div>
+      </div>
+      <div class="nx-head-actions">
+        <button class="nx-head-btn" type="button" onclick="nxGuest('Your notifications')" title="Notifications" aria-label="Notifications">
+          <i data-lucide="bell"></i>
+        </button>
+        <button class="nx-head-btn" type="button" onclick="nxGuest('Your profile')" title="My profile" aria-label="My profile">
+          <i data-lucide="user-round"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="sidebar-tab-switcher">
+      <button class="s-tab-btn active" data-pane="stories" type="button"><i data-lucide="house"></i><span class="s-tab-label">Home</span></button>
+      <button class="s-tab-btn" data-pane="chats" type="button"><i data-lucide="message-square"></i><span class="s-tab-label">Chats</span></button>
+      <button class="s-tab-btn" data-pane="connect" type="button"><i data-lucide="user-plus"></i><span class="s-tab-label">Connect</span></button>
+      <button class="s-tab-btn" data-pane="community" type="button"><i data-lucide="users"></i><span class="s-tab-label">Community</span></button>
+      <button class="s-tab-btn" data-pane="settings" type="button"><i data-lucide="settings"></i><span class="s-tab-label">Settings</span></button>
+    </div>
+
+    <div class="tab-panes-container">
+
+      <!-- HOME -->
+      <div class="tab-pane active" data-pane="stories">
+        <div class="home-pane">
+          <div class="home-head"><h2>Home</h2></div>
+
+          <div class="moments-rail">
+            <div class="moments-rail-item" onclick="nxGuest('Your story')">
+              <div class="moments-ring"><div class="moments-ring-inner"><img src="https://i.imgur.com/HeIi0wU.png" alt=""></div></div>
+              <div class="moments-rail-name">My Story</div>
+            </div>
+            <div class="moments-rail-item" onclick="nxGuest('Stories')">
+              <div class="moments-ring"><div class="moments-ring-inner"><img src="https://i.pravatar.cc/120?img=12" alt=""></div></div>
+              <div class="moments-rail-name">Amaka</div>
+            </div>
+            <div class="moments-rail-item" onclick="nxGuest('Stories')">
+              <div class="moments-ring"><div class="moments-ring-inner"><img src="https://i.pravatar.cc/120?img=33" alt=""></div></div>
+              <div class="moments-rail-name">Tunde</div>
+            </div>
+            <div class="moments-rail-item" onclick="nxGuest('Stories')">
+              <div class="moments-ring"><div class="moments-ring-inner"><img src="https://i.pravatar.cc/120?img=45" alt=""></div></div>
+              <div class="moments-rail-name">Zainab</div>
+            </div>
+            <div class="moments-rail-item" onclick="nxGuest('Stories')">
+              <div class="moments-ring"><div class="moments-ring-inner"><img src="https://i.pravatar.cc/120?img=8" alt=""></div></div>
+              <div class="moments-rail-name">David</div>
+            </div>
+          </div>
+
+          <div class="home-section">
+            <div class="home-section-head"><span>Moments</span></div>
+            <button class="home-tile" type="button" onclick="nxGuest('Moments')">
+              <span class="home-tile-ico"><i data-lucide="images"></i></span>
+              <span class="home-tile-body"><strong>Moments</strong><small>Photos from your people</small></span>
+              <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+            </button>
+          </div>
+
+          <div class="home-section">
+            <div class="home-section-head"><span>Explore</span></div>
+            <div class="home-tiles">
+              <button class="home-tile" type="button" onclick="nxGuest('Videos')">
+                <span class="home-tile-ico"><i data-lucide="play"></i></span>
+                <span class="home-tile-body"><strong>Videos</strong><small>Watch and post short videos</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+              <button class="home-tile" type="button" onclick="nxGuest('Your story')">
+                <span class="home-tile-ico"><i data-lucide="circle-dot"></i></span>
+                <span class="home-tile-body"><strong>Your story</strong><small>Share something for the day</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+              <button class="home-tile" type="button" data-pane-jump="connect">
+                <span class="home-tile-ico"><i data-lucide="user-plus"></i></span>
+                <span class="home-tile-body"><strong>Connect</strong><small>Find people you know</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+              <button class="home-tile" type="button" data-pane-jump="community">
+                <span class="home-tile-ico"><i data-lucide="users"></i></span>
+                <span class="home-tile-body"><strong>Community</strong><small>Groups and channels</small></span>
+                <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- VIDEOS. The card opens the full-width feed, the way the app
+               does it: a video in the narrow Home column would be a postage
+               stamp. Watching needs no account. -->
+          <div class="home-section">
+            <div class="home-section-head"><span>Videos</span><span class="pv-head-note">Tap to watch</span></div>
+            <button class="pv-reel-card" type="button" onclick="nxOpenVideos()" aria-label="Open the video feed">
+              <div class="pv-reel-poster"></div>
+              <div class="pv-reel-overlay">
+                <span class="pv-reel-play"><i data-lucide="play" style="width:24px;height:24px;"></i></span>
+                <div class="pv-reel-meta">
+                  <div class="pv-reel-user"><img src="https://i.pravatar.cc/80?img=33" alt=""><span>Tunde A.</span></div>
+                  <div class="pv-reel-cap">Golden hour on the Lekki bridge 🌇</div>
+                </div>
+                <div class="pv-reel-rail">
+                  <span class="pv-rail-btn"><i data-lucide="heart" style="width:19px;height:19px;"></i><span>1.2k</span></span>
+                  <span class="pv-rail-btn"><i data-lucide="message-circle" style="width:19px;height:19px;"></i><span>84</span></span>
+                </div>
+              </div>
+            </button>
+          </div>
+
+          <div class="home-section">
+            <div class="home-section-head"><span>Live</span></div>
+            <button class="home-tile" type="button" onclick="nxGuest('Live rooms')">
+              <span class="home-tile-ico"><i data-lucide="radio"></i></span>
+              <span class="home-tile-body"><strong>Start a Live room</strong><small>Voice or video, invite your people</small></span>
+              <i data-lucide="chevron-right" class="home-tile-arrow"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CHATS -->
+      <div class="tab-pane" data-pane="chats">
+        <div class="search-wrap">
+          <input type="text" placeholder="🔍  Search users…" onfocus="nxGuest('Search')" readonly>
+        </div>
+        <div class="users" id="pvUsers"></div>
+      </div>
+
+      <!-- CONNECT -->
+      <div class="tab-pane" data-pane="connect">
+        <div class="tab-pane-header"><h2>Connect</h2></div>
+        <div class="pv-list" id="pvConnect"></div>
+      </div>
+
+      <!-- COMMUNITY -->
+      <div class="tab-pane" data-pane="community">
+        <div class="tab-pane-header"><h2>Community</h2></div>
+        <div class="pv-list" id="pvCommunity"></div>
+      </div>
+
+      <!-- SETTINGS -->
+      <div class="tab-pane" data-pane="settings">
+        <div class="tab-pane-header"><h2>Settings</h2></div>
+        <div class="pv-list">
+          <button class="settings-row" type="button" onclick="nxGuest('Settings')"><span class="settings-row-icon"><i data-lucide="user-round" style="width:17px;height:17px;"></i></span><span class="settings-row-text"><span class="settings-row-title">Personal info</span><span class="settings-row-sub">Name, photo, about</span></span><i data-lucide="chevron-right" class="settings-row-chev"></i></button>
+          <button class="settings-row" type="button" onclick="nxGuest('Settings')"><span class="settings-row-icon"><i data-lucide="shield-check" style="width:17px;height:17px;"></i></span><span class="settings-row-text"><span class="settings-row-title">Privacy &amp; Security</span><span class="settings-row-sub">Blocked contacts, password, app lock</span></span><i data-lucide="chevron-right" class="settings-row-chev"></i></button>
+          <button class="settings-row" type="button" onclick="nxGuest('Settings')"><span class="settings-row-icon"><i data-lucide="bell" style="width:17px;height:17px;"></i></span><span class="settings-row-text"><span class="settings-row-title">Notifications</span><span class="settings-row-sub">Messages, groups, stories</span></span><i data-lucide="chevron-right" class="settings-row-chev"></i></button>
+          <button class="settings-row" type="button" onclick="nxGuest('Settings')"><span class="settings-row-icon"><i data-lucide="palette" style="width:17px;height:17px;"></i></span><span class="settings-row-text"><span class="settings-row-title">Appearance</span><span class="settings-row-sub">Theme and wallpaper</span></span><i data-lucide="chevron-right" class="settings-row-chev"></i></button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── CHAT ────────────────────────────────────────────────────────────── -->
+  <div class="chat" id="chatArea">
+    <div class="chat-header">
+      <div class="chat-peer">
+        <div class="chat-avatar-wrap">
+          <img src="https://i.pravatar.cc/120?img=12" id="pvChatPic" class="chat-avatar" alt="">
+          <div class="chat-status-dot online"></div>
+        </div>
+        <div class="chat-peer-info">
+          <div class="chat-peer-name" id="pvChatName">Amaka Obi</div>
+          <div class="chat-peer-handle" id="pvChatHandle">@amaka</div>
+          <div id="pvChatStatus">🟢 online</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="hdr-btn" type="button" onclick="nxGuest('Voice calls')" title="Voice Call"><i data-lucide="phone" style="width:18px;height:18px;"></i></button>
+        <button class="hdr-btn" type="button" onclick="nxGuest('Video calls')" title="Video Call"><i data-lucide="video" style="width:18px;height:18px;"></i></button>
+        <button class="hdr-btn" type="button" onclick="nxGuest('Chat info')" title="Info"><i data-lucide="info" style="width:18px;height:18px;"></i></button>
+        <button class="hdr-btn" type="button" onclick="nxGuest('Search')" title="Search"><i data-lucide="search" style="width:18px;height:18px;"></i></button>
+      </div>
+    </div>
+
+    <div class="messages" id="pvMessages"></div>
+
+    <div class="pv-banner" id="pvBanner">
+      <div class="pv-banner-text">
+        <strong>You're looking around</strong>
+        <span>Sign in to message, post and join in.</span>
+      </div>
+      <div class="pv-banner-actions">
+        <a class="pv-btn pv-btn-primary" href="login.html">Log in</a>
+        <a class="pv-btn pv-btn-ghost" href="signup.html">Sign up</a>
+      </div>
+    </div>
+
+    <div class="input-area">
+      <div class="input-wrap" id="pvInputWrap">
+        <button class="icon-btn" type="button" onclick="nxGuest('Attachments')" title="Attach"><i data-lucide="plus" style="width:20px;height:20px;"></i></button>
+        <textarea id="pvComposer" rows="1" placeholder="Message Amaka…" readonly onclick="nxGuest('Sending messages')"></textarea>
+        <button class="record-btn" type="button" onclick="nxGuest('Voice notes')" title="Record"><i data-lucide="mic" style="width:20px;height:20px;"></i></button>
+      </div>
+      <button class="btn-send" type="button" onclick="nxGuest('Sending messages')" title="Send"><i data-lucide="send" style="width:19px;height:19px;"></i></button>
+    </div>
+  </div>
+      <!-- VIDEOS SUB-PAGE (full width, like the app's homeVideosPage) -->
+      <div class="pv-videos-page" id="pvVideosPage">
+        <div class="pv-videos-head">
+          <button class="pv-videos-back" type="button" onclick="nxCloseVideos()" aria-label="Back">
+            <i data-lucide="arrow-left" style="width:18px;height:18px;"></i>
+          </button>
+          <span class="pv-videos-title">Videos</span>
+          <span class="pv-videos-note">Watching as a guest</span>
+        </div>
+        <div class="pv-videos-body">
+          <div class="pv-stage">
+            <video id="pvReel" class="pv-reel" src="preview/preview-reel.mp4"
+                   muted loop playsinline preload="metadata"></video>
+            <button class="pv-stage-play" type="button" id="pvReelBtn" onclick="nxToggleReel(event)" aria-label="Play or pause">
+              <i data-lucide="play" style="width:26px;height:26px;"></i>
+            </button>
+            <div class="pv-stage-meta">
+              <div class="pv-reel-user"><img src="https://i.pravatar.cc/80?img=33" alt=""><span>Tunde A.</span><em>@tunde</em></div>
+              <div class="pv-reel-cap">Golden hour on the Lekki bridge 🌇</div>
+            </div>
+            <div class="pv-reel-rail">
+              <button class="pv-rail-btn" type="button" onclick="nxGuest('Likes')"><i data-lucide="heart" style="width:22px;height:22px;"></i><span>1.2k</span></button>
+              <button class="pv-rail-btn" type="button" onclick="nxGuest('Comments')"><i data-lucide="message-circle" style="width:22px;height:22px;"></i><span>84</span></button>
+              <button class="pv-rail-btn" type="button" onclick="nxGuest('Share')"><i data-lucide="share-2" style="width:22px;height:22px;"></i><span>31</span></button>
+            </div>
+          </div>
+          <div class="pv-videos-side">
+            <div class="pv-side-title">Up next</div>
+            <button class="pv-upnext" type="button" onclick="nxGuest('Videos')">
+              <div class="pv-upnext-thumb" style="background:linear-gradient(135deg,#1d3b6e,#4f8fff);"></div>
+              <div><div class="pv-upnext-t">Morning run, Victoria Island</div><div class="pv-upnext-s">Chidera N. · 12k views</div></div>
+            </button>
+            <button class="pv-upnext" type="button" onclick="nxGuest('Videos')">
+              <div class="pv-upnext-thumb" style="background:linear-gradient(135deg,#6e2b4f,#ff8fbf);"></div>
+              <div><div class="pv-upnext-t">Studio session 🎧</div><div class="pv-upnext-s">Zainab B. · 8.4k views</div></div>
+            </button>
+            <button class="pv-upnext" type="button" onclick="nxGuest('Videos')">
+              <div class="pv-upnext-thumb" style="background:linear-gradient(135deg,#2b5c4f,#5fe0b0);"></div>
+              <div><div class="pv-upnext-t">Jollof, the right way 🍚</div><div class="pv-upnext-s">David O. · 21k views</div></div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+</div>
+
+<!-- ── MOBILE BOTTOM NAV ──────────────────────────────────────────────────── -->
+<div class="mobile-bottom-nav" id="pvMobileNav">
+  <button class="nav-item active" data-pane="stories" type="button"><span class="nav-icon"><i data-lucide="house" style="width:20px;height:20px;"></i></span><span class="nav-label">Home</span></button>
+  <button class="nav-item" data-pane="chats" type="button"><span class="nav-icon"><i data-lucide="message-square" style="width:20px;height:20px;"></i></span><span class="nav-label">Chats</span></button>
+  <button class="nav-item" data-pane="connect" type="button"><span class="nav-icon"><i data-lucide="user-plus" style="width:20px;height:20px;"></i></span><span class="nav-label">Connect</span></button>
+  <button class="nav-item" data-pane="community" type="button"><span class="nav-icon"><i data-lucide="users" style="width:20px;height:20px;"></i></span><span class="nav-label">Community</span></button>
+  <button class="nav-item" data-pane="settings" type="button"><span class="nav-icon"><i data-lucide="settings" style="width:20px;height:20px;"></i></span><span class="nav-label">Settings</span></button>
+</div>
+
+<!-- ── GUEST BANNER + SIGN-IN PROMPT ──────────────────────────────────────── -->
+<div class="pv-prompt" id="pvPrompt" aria-hidden="true">
+  <div class="pv-prompt-card" role="dialog" aria-modal="true" aria-labelledby="pvPromptTitle">
+    <div class="pv-prompt-ico"><i data-lucide="lock-keyhole" style="width:24px;height:24px;"></i></div>
+    <div class="pv-prompt-title" id="pvPromptTitle">Log in to continue</div>
+    <div class="pv-prompt-sub" id="pvPromptSub">Create a free account or sign in to use Nexa.</div>
+    <a class="pv-btn pv-btn-primary pv-btn-wide" href="login.html">Log in</a>
+    <a class="pv-btn pv-btn-ghost pv-btn-wide" href="signup.html">Create free account</a>
+    <button class="pv-prompt-dismiss" type="button" onclick="nxClosePrompt()">Keep looking around</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"
+        onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js';document.head.appendChild(s);"></script>
+<script src="preview.js"></script>
+</body>
+</html>

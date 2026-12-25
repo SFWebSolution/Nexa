@@ -38,10 +38,12 @@ console.log('\n1. Markup was NOT restructured');
 {
   ok('the restyle block exists', blockStart !== -1);
   // Every settings row is still a real element with its own handler/markup.
+  // 29 rows / 23 groups until the "Around You" feature was removed, which took
+  // its own settings row and its "Around You" group with it.
   const rows = (pane.match(/class="settings-row[" ]/g) || []).length;
-  ok('all 29 settings rows are still present', rows === 29);
+  ok('all 28 settings rows are still present', rows === 28);
   const groups = (pane.match(/class="settings-group"/g) || []).length;
-  ok('all 23 settings groups are still present', groups === 23);
+  ok('all 22 settings groups are still present', groups === 22);
   // If someone "converts" markup again, these classes would appear on the
   // pages that were converted. Personal Info legitimately owns nx-row markup
   // (it is the source of the design), so exclude it from the check.

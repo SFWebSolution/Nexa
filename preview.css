@@ -1,0 +1,454 @@
+/* ── preview.css — guest preview additions ─────────────────────────────────
+   Everything here is scoped to `.nx-guest` on <body> so the real dashboard is
+   untouched. The layout, colours and components all come from dashboard.css;
+   this file only adds the pieces the preview needs and neutralises the bits of
+   the app shell that assume a signed-in user (the composer, the chat pane). */
+
+/* The preview never scrolls the page itself — the panes do, like the app. */
+html, body.nx-guest { height: 100%; }
+body.nx-guest {
+  margin: 0;
+  background: var(--bg-0);
+  color: var(--text-0);
+  font-family: var(--font-body, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif);
+  overflow: hidden;
+}
+
+/* The composer is inert in the preview: it is a picture of the app, not a way
+   to type. It stays clickable so the tap can raise the sign-in prompt. */
+body.nx-guest #pvComposer {
+  cursor: pointer;
+  resize: none;
+  height: var(--composer-line, 22px);
+  min-height: var(--composer-line, 22px);
+}
+
+/* ── Chat pane ──────────────────────────────────────────────────────────── */
+body.nx-guest #pvMessages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+}
+
+.pv-day {
+  align-self: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: var(--bg-2);
+  border: 1px solid var(--border-md);
+  border-radius: 999px;
+  padding: 4px 12px;
+  margin: 4px 0;
+}
+
+.pv-bubble-row { display: flex; flex-direction: column; }
+.pv-bubble-row.me { align-items: flex-end; }
+.pv-bubble-row.them { align-items: flex-start; }
+
+.pv-time {
+  font-size: 10.5px;
+  color: var(--text-3);
+  margin: 3px 6px 0;
+}
+
+/* A photo message: the grid renders a real thumbnail so the preview reads like
+   a real conversation instead of grey placeholders. */
+.pv-photo {
+  width: 210px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border-md);
+  cursor: pointer;
+  display: block;
+}
+.pv-photo img { display: block; width: 100%; height: auto; }
+
+/* ── Chat list ──────────────────────────────────────────────────────────── */
+.pv-unread {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pv-list { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+
+.pv-person {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px;
+  margin: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: none;
+  width: calc(100% - 14px);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.pv-person:hover { background: rgba(79, 143, 255, .05); border-color: var(--border-md); }
+.pv-person img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+.pv-person-body { flex: 1; min-width: 0; }
+.pv-person-name { font-size: 14px; font-weight: 600; color: var(--text-0); }
+.pv-person-sub { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-person-act {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  border: 1px solid var(--border-md);
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: var(--bg-2);
+  cursor: pointer;
+  font-family: inherit;
+}
+.pv-person-act:hover { border-color: var(--primary); }
+
+/* ── Inline video card (Home entry) ─────────────────────────────────────── */
+.pv-head-note { font-size: 11px; color: var(--text-3); font-weight: 600; }
+
+.pv-reel-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #0a0f18;
+  border: 1px solid var(--border-md);
+  aspect-ratio: 16 / 9;
+  cursor: pointer;
+  font: inherit;
+  color: #fff;
+  text-align: left;
+}
+.pv-reel-poster {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 90% at 70% 15%, rgba(255, 176, 84, .55), transparent 60%),
+    linear-gradient(160deg, #1b2b47 0%, #2d4a7a 45%, #6b4a2f 100%);
+}
+
+.pv-reel-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 12px 14px;
+  background: linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(0,0,0,.75) 100%);
+}
+
+.pv-reel-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.94);
+  color: #0b1524;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 20px rgba(0,0,0,.35);
+}
+
+.pv-reel-meta { color: #fff; }
+.pv-reel-user { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.pv-reel-user em { font-style: normal; font-weight: 500; opacity: .65; font-size: 11.5px; }
+.pv-reel-user img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+.pv-reel-cap { font-size: 12.5px; opacity: .92; margin-top: 4px; }
+
+.pv-reel-rail { position: absolute; right: 10px; bottom: 12px; display: flex; flex-direction: column; gap: 9px; }
+.pv-rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  padding: 0;
+}
+
+/* ── Videos sub-page ────────────────────────────────────────────────────── */
+/* It is a SIBLING of .sidebar and .chat (not a child of the sidebar), so it can
+   take the whole window. Inside the 380px rail the stage measured 347px wide —
+   a postage stamp. */
+.pv-videos-page {
+  display: none;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-1);
+}
+body[data-videos="1"] .pv-videos-page { display: flex; }
+body[data-videos="1"] > .app > .sidebar,
+body[data-videos="1"] > .app > .chat { display: none; }
+body[data-videos="1"] .mobile-bottom-nav { display: none; }
+
+.pv-videos-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-md);
+  flex: 0 0 auto;
+}
+.pv-videos-back {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border-md);
+  background: var(--bg-2);
+  color: var(--text-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.pv-videos-back:hover { border-color: var(--primary); color: var(--primary); }
+.pv-videos-title { font-size: 15px; font-weight: 700; color: var(--text-0); }
+.pv-videos-note { font-size: 11.5px; color: var(--text-3); margin-left: auto; }
+
+.pv-videos-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 22px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+/* The stage is a phone-shaped clip so the video fills the frame instead of
+   sitting as a wide letterboxed strip. */
+.pv-stage {
+  position: relative;
+  flex: 0 1 auto;
+  width: auto;
+  height: 100%;
+  max-height: 100%;
+  aspect-ratio: 9 / 16;
+  max-width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--border-md);
+}
+.pv-stage .pv-reel { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.pv-stage-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255,255,255,.94);
+  color: #0b1524;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  transition: opacity .18s ease;
+}
+.pv-stage-play.is-playing { opacity: 0; }
+.pv-stage:hover .pv-stage-play.is-playing { opacity: 1; }
+
+.pv-stage-meta {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 34px 16px 16px;
+  color: #fff;
+  background: linear-gradient(180deg, transparent, rgba(0,0,0,.82));
+}
+.pv-stage .pv-reel-rail { right: 12px; bottom: 88px; gap: 14px; }
+
+.pv-videos-side { flex: 1 1 260px; max-width: 380px; min-width: 0; }
+.pv-side-title { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); margin-bottom: 10px; }
+.pv-upnext {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.pv-upnext:hover { background: rgba(79,143,255,.06); border-color: var(--border-md); }
+.pv-upnext-thumb { width: 78px; height: 52px; border-radius: 8px; flex: 0 0 auto; }
+.pv-upnext-t { font-size: 13px; font-weight: 600; color: var(--text-0); }
+.pv-upnext-s { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+
+/* ── Guest banner ───────────────────────────────────────────────────────── */
+/* In the flow, in the chat column, directly above the composer. It used to be
+   `position: fixed` at the bottom of the viewport, which sat on top of the
+   message box and made the composer untappable on every screen size. */
+.pv-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 14px 8px;
+  padding: 9px 10px 9px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 9%, var(--bg-2));
+  border: 1px solid var(--border-md);
+  flex: 0 0 auto;
+}
+.pv-banner-text { display: flex; flex-direction: column; line-height: 1.35; min-width: 0; flex: 1; }
+.pv-banner-text strong { font-size: 12.5px; color: var(--text-0); }
+.pv-banner-text span { font-size: 11.5px; color: var(--text-3); }
+.pv-banner-actions { display: flex; gap: 7px; flex: 0 0 auto; }
+
+.pv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 16px;
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+.pv-btn-primary { background: var(--primary); color: #fff; }
+.pv-btn-primary:hover { background: var(--primary-lt, var(--primary)); }
+.pv-btn-ghost { background: transparent; color: inherit; border-color: var(--border-md); }
+.pv-btn-ghost:hover { border-color: var(--primary); }
+.pv-btn-wide { width: 100%; }
+
+/* ── Sign-in prompt ─────────────────────────────────────────────────────── */
+.pv-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 8, 15, .6);
+}
+.pv-prompt.open { display: flex; }
+
+.pv-prompt-card {
+  width: min(360px, 100%);
+  background: var(--bg-1);
+  border: 1px solid var(--border-md);
+  border-radius: 18px;
+  padding: 24px 22px 18px;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: pvPop 200ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes pvPop {
+  from { opacity: 0; transform: translateY(10px) scale(.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.pv-prompt-ico {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  margin: 0 auto 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+.pv-prompt-title { font-size: 17px; font-weight: 700; color: var(--text-0); }
+.pv-prompt-sub { font-size: 13px; color: var(--text-3); margin-bottom: 6px; }
+.pv-prompt-dismiss {
+  background: none;
+  border: none;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.pv-prompt-dismiss:hover { color: var(--text-1); }
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+@media (max-width: 860px) {
+  /* One pane at a time on phones, exactly like the app: the chat pane only
+     shows while Chats is the active tab. */
+  body.nx-guest #chatArea { display: none; }
+  body.nx-guest[data-pane="chats"] #chatArea { display: flex; }
+  body.nx-guest[data-pane="chats"] #sidebar { display: none; }
+
+  .pv-banner { flex-wrap: wrap; gap: 9px; margin: 0 10px 8px; }
+  .pv-banner-actions { width: 100%; }
+  .pv-banner-actions .pv-btn { flex: 1; }
+
+  /* Videos: the stage takes the width and "Up next" stacks underneath. Side by
+     side it was pushed off the right edge (measured: side column at x=391 on a
+     390px screen). */
+  .pv-videos-body {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 12px;
+  }
+  /* A 9:16 stage that is 366px wide would be 651px tall — taller than the
+     space left under the header, so it overflowed upward and clipped. Cap it by
+     the available height and centre it. */
+  .pv-stage {
+    width: auto;
+    height: auto;
+    max-height: calc(100dvh - 150px);
+    max-width: 100%;
+    margin: 0 auto;
+    flex: 0 1 auto;
+  }
+  .pv-videos-side { flex: 0 0 auto; max-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-prompt-card { animation: none; }
+}

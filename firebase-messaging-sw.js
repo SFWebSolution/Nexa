@@ -343,13 +343,16 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v37-badge-removed';
+const CACHE_NAME = 'nexa-v38-no-around';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/login.html',
   '/signup.html',
   '/dashboard.html',
+  '/preview.html',
+  '/preview.css',
+  '/preview.js',
   '/styles.css',
   '/dashboard.css',
   '/nexa-voice-room.css',
@@ -357,9 +360,6 @@ const ASSETS_TO_CACHE = [
   '/nexa-notif-tier.js',
   '/nexa-videos.css',
   '/nexa-videos.js',
-  '/nexa-around.css',
-  '/nexa-around.js',
-  '/nexa-around-core.js',
   '/nexa-season.css',
   '/nexa-season.js',
   '/nexa-season-ui.js',

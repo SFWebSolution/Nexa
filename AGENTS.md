@@ -5618,3 +5618,39 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   whole Gradle build (so no APK is published at all). A `javalang` parse cannot
   catch a missing method; only a real compile or `javap` against the actual
   artifact can.
+
+
+## Guest preview page (`preview.html` / `.css` / `.js`) — do NOT wire it into the auth gate
+- `preview.html` is a self-contained, account-free "look around" shell: sidebar,
+  Home/Chats/Connect/Community/Settings panes, a videos feed, and stories. It
+  loads NO Firebase SDK — everything is static sample data in `preview.js`.
+- **`dashboard.html` still redirects signed-out users to `login.html`.** Do NOT
+  point that redirect at `preview.html`: AGENTS.md and
+  `tests/moments-layout.browser.test.js` both rely on the login bounce, and a
+  signed-out visitor hitting the dashboard is usually mid-deep-link (they want
+  to sign in and land where they were going). The preview is an OPTIONAL entry
+  point, reached from the landing hero and from a quiet link on the login page —
+  not something a visitor is forced through.
+- Entry points: `index.html` hero primary CTA ("Take a look around", with
+  "Create free account" beside it) and `login.html`'s `.auth-preview-link`
+  (dashed, full-width, below the sign-up line and above the legal footer).
+  The hero carries exactly TWO buttons — a third ("Sign in") wrapped onto its
+  own line at 1440px, and sign-in is already in the header nav and further down
+  the page.
+- Guest actions are gated by `nxGuest()` in `preview.js`, which opens a prompt
+  ("Keep looking around" / Log in / Create free account) instead of performing
+  the action. The composer is read-only.
+- The guest banner is IN FLOW above the composer (chat column), never
+  `position:fixed` — fixed put it over the composer and made the input
+  untappable.
+- The videos feed is a full-window sub-page (`body[data-videos]`), a SIBLING of
+  `.sidebar`/`.chat` inside `.app`; `nxOpenVideos()`/`nxCloseVideos()` drive it.
+  Keeping it inside `.sidebar` trapped it at the sidebar's width. The stage is
+  capped on phones with `max-height: calc(100dvh - 150px)` so it is not clipped.
+- The reel is `preview/preview-reel.mp4` (~1MB). It is the repo's only tracked
+  video; the service worker caches the page/CSS/JS but NOT the mp4 (too big for
+  the precache list).
+- `preview.html`, `preview.css`, `preview.js` are in the SW `ASSETS_TO_CACHE`
+  (CACHE_NAME `nexa-v38-no-around`).
+- Covered by `tests/preview.test.js` (41 checks: panes, tabs, video playback,
+  guest gating, no Firebase SDK loaded, banner links, phone overflow).
