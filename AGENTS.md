@@ -5594,6 +5594,19 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   badging off forever. It now reads the channel and re-creates it when
   `!canShowBadge()`, which repairs upgraded installs. `NotificationChannel` is
   immutable per-id: re-creating applies only settings the user has not changed.
+- **Vivo / iQOO / OriginOS launchers ignore `Notification.setNumber()`.** On a
+  Vivo device the standard badge path produces nothing even with the channel
+  badging correctly enabled — confirmed on a real Vivo phone: the test
+  notification appeared but the icon never badged. Vivo's launcher reads a
+  private content provider instead, so `applyLauncherBadge(ctx, count)` calls
+  `content://com.vivo.notification.request.content.provider` with
+  `setAppBadge` + `{badge, app_badge, package, class}`. It is best-effort
+  (`catch (Throwable)`) because the provider does not exist elsewhere, and it is
+  called on every message post AND from `clearBadge()` with 0 so the count
+  resets. Do NOT drop it in favour of `setNumber` alone — that is exactly the
+  "works on other phones, nothing on mine" bug. If a badge is still missing on
+  Vivo, check the per-app "App icon badges" permission in
+  Settings → Notifications → Nexa before assuming code.
 - **Settings → Notifications → "Test icon badge"** (`#testBadgeRow`, APK only,
   revealed by `syncBadgeTestRow()` from `renderSettingsTab()`) calls the
   `NexaAndroid.testBadge()` bridge, which posts a real counted notification

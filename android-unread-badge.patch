@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle b/app/build.gradle
-index 9b65e73..26cebac 100644
+index 9b65e73..3a225df 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -18,8 +18,8 @@ android {
@@ -8,13 +8,13 @@ index 9b65e73..26cebac 100644
          targetSdk 34
 -        versionCode 15
 -        versionName "1.10.0"
-+        versionCode 17
-+        versionName "1.11.1"
++        versionCode 18
++        versionName "1.11.2"
      }
  
      // A FIXED signing key committed to the repo. CI builds otherwise use a
 diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
-index 3a318e4..e108ad6 100644
+index 3a318e4..adcfa2e 100644
 --- a/app/src/main/java/com/nexa/messenger/MainActivity.java
 +++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
 @@ -156,6 +156,10 @@ public class MainActivity extends AppCompatActivity {
@@ -28,7 +28,7 @@ index 3a318e4..e108ad6 100644
      }
  
      @Override
-@@ -692,6 +696,50 @@ public class MainActivity extends AppCompatActivity {
+@@ -692,6 +696,61 @@ public class MainActivity extends AppCompatActivity {
              return uid == null ? "" : uid;
          }
  
@@ -36,6 +36,12 @@ index 3a318e4..e108ad6 100644
 +        // waiting for an FCM push, so "is my launcher showing badges?" can be
 +        // answered from Settings instead of guessing. Returns a human-readable
 +        // report the web layer shows in a toast.
++        private boolean isVivo() {
++            String b = android.os.Build.BRAND == null ? "" : android.os.Build.BRAND.toLowerCase();
++            String m = android.os.Build.MANUFACTURER == null ? "" : android.os.Build.MANUFACTURER.toLowerCase();
++            return b.contains("vivo") || m.contains("vivo") || b.contains("iqoo") || m.contains("iqoo");
++        }
++
 +        @JavascriptInterface
 +        public String testBadge() {
 +            try {
@@ -66,9 +72,14 @@ index 3a318e4..e108ad6 100644
 +                                .setNumber(3)
 +                                .build();
 +                nm.notify(987654, n);
-+
++                // Exercise the Vivo/OriginOS provider too - that is the path
++                // that actually draws a number on a Vivo launcher, so testing
++                // only the notification would prove nothing there.
++                NexaMessagingService.applyLauncherBadge(MainActivity.this, 3);
++                boolean vivo = isVivo();
 +                String msg = (badgeOk ? "channel badge ON" : "channel badge OFF")
-+                        + ", notifications " + (notifOn ? "allowed" : "BLOCKED");
++                        + ", notifications " + (notifOn ? "allowed" : "BLOCKED")
++                        + (vivo ? ", Vivo badge sent" : ", not a Vivo device");
 +                android.util.Log.i("NexaFCM", "testBadge: " + msg);
 +                return msg;
 +            } catch (Throwable t) {
@@ -80,7 +91,7 @@ index 3a318e4..e108ad6 100644
          // installer. Called from the web "Update now" button.
          @JavascriptInterface
 diff --git a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
-index ea9228c..09212e3 100644
+index ea9228c..939c0f5 100644
 --- a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 +++ b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 @@ -38,6 +38,12 @@ public class NexaMessagingService extends FirebaseMessagingService {
@@ -96,7 +107,7 @@ index ea9228c..09212e3 100644
      private static final String KEY_FCM_TOKEN = "fcm_token";
      private static final String BACKEND_URL = "https://nexa-backend-e6pq.onrender.com";
  
-@@ -104,6 +110,15 @@ public class NexaMessagingService extends FirebaseMessagingService {
+@@ -104,6 +110,19 @@ public class NexaMessagingService extends FirebaseMessagingService {
              // (same stable tag the web SW uses).
              String tag = (!isCall && msgId != null && !msgId.isEmpty()) ? ("nexa-msg-" + msgId) : null;
              int notifId = isCall ? 2002 : (msgId != null ? msgId.hashCode() : 1001);
@@ -106,13 +117,17 @@ index ea9228c..09212e3 100644
 +            // ensureChannels) - NotificationCompat.Builder has no setShowBadge.
 +            // Calls are excluded: a ringing call is not an unread message.
 +            if (!isCall) {
-+                builder.setNumber(bumpUnread(this, tag, notifId));
++                int unread = bumpUnread(this, tag, notifId);
++                builder.setNumber(unread);
++                // Vivo/OriginOS ignores setNumber and needs its own provider
++                // call; harmless everywhere else.
++                applyLauncherBadge(this, unread);
 +            }
 +
              NotificationManagerCompat.from(this).notify(tag, notifId, builder.build());
          } catch (SecurityException se) {
              // POST_NOTIFICATIONS not granted.
-@@ -113,14 +128,71 @@ public class NexaMessagingService extends FirebaseMessagingService {
+@@ -113,14 +132,99 @@ public class NexaMessagingService extends FirebaseMessagingService {
          }
      }
  
@@ -142,6 +157,33 @@ index ea9228c..09212e3 100644
 +     * Called when the app comes to the foreground - the user has seen the
 +     * messages, so the home-screen count must not keep nagging.
 +     */
++    /**
++     * Vivo/OriginOS launcher badge.
++     *
++     * Vivo's launcher does NOT read Notification.setNumber() the way AOSP
++     * launchers do, so the standard badge path produces nothing on Vivo even
++     * when the channel allows badging. Vivo instead exposes a private content
++     * provider that the launcher polls; pushing the count there is what actually
++     * draws the number. Everything is best-effort and swallowed: on any other
++     * launcher the provider simply does not exist.
++     */
++    static void applyLauncherBadge(Context ctx, int count) {
++        try {
++            android.os.Bundle extras = new android.os.Bundle();
++            extras.putInt("badge", count);
++            extras.putInt("app_badge", count);
++            extras.putString("package", ctx.getPackageName());
++            extras.putString("class", MainActivity.class.getName());
++            ctx.getContentResolver().call(
++                    android.net.Uri.parse("content://com.vivo.notification.request.content.provider"),
++                    "setAppBadge", null, extras);
++            android.util.Log.i("NexaFCM", "vivo badge -> " + count);
++        } catch (Throwable t) {
++            // Not a Vivo device, or the provider rejected the call.
++            android.util.Log.i("NexaFCM", "vivo badge skipped: " + t.getMessage());
++        }
++    }
++
 +    static void clearBadge(Context ctx) {
 +        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 +        String entries = sp.getString(KEY_TAGS, "");
@@ -161,6 +203,7 @@ index ea9228c..09212e3 100644
 +            }
 +        }
 +        sp.edit().putInt(KEY_UNREAD, 0).putString(KEY_TAGS, "").apply();
++        applyLauncherBadge(ctx, 0);
 +    }
 +
      /** Create the notification channels up-front so the OS doesn't file messages under "Miscellaneous". */
