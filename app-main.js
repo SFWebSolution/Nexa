@@ -6145,7 +6145,7 @@ function updateAppNow() {
   if (isNexaNativeApp() && window.NexaAndroid && typeof window.NexaAndroid.installUpdate === 'function') {
     try { window.NexaAndroid.installUpdate(); } catch (e) {}
   } else {
-    window.open(NEXA_APP_INSTALL_URL, '_blank', 'noopener');
+    nexaOpenLink(NEXA_APP_INSTALL_URL);
   }
   closeAppUpdateModal();
   updateAppUpdateDot();
