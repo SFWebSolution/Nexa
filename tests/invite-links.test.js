@@ -328,7 +328,9 @@ console.log("\n9) in-app update gate");
     if (r) removedVer = r;
     if (a) addedVer = a;
   }
-  eq("newest patch bumps the version", (removedVer && removedVer[1]) + "->" + (addedVer && addedVer[1]), "1.10.0->1.11.0");
+  // The exact version string is not the invariant - the two axes agreeing is.
+  // Pinning a literal here just meant editing the test on every release.
+  ok("newest patch bumps the APK version", !!(removedVer && addedVer) && removedVer[1] !== addedVer[1]);
   eq("NEXA_LATEST_APP_VERSION == published APK version", latest, addedVer && addedVer[1]);
 
   // The launcher-icon unread badge is NATIVE-only: an Android WebView cannot

@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle b/app/build.gradle
-index 9b65e73..8569a77 100644
+index 9b65e73..26cebac 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -18,8 +18,8 @@ android {
@@ -8,13 +8,13 @@ index 9b65e73..8569a77 100644
          targetSdk 34
 -        versionCode 15
 -        versionName "1.10.0"
-+        versionCode 16
-+        versionName "1.11.0"
++        versionCode 17
++        versionName "1.11.1"
      }
  
      // A FIXED signing key committed to the repo. CI builds otherwise use a
 diff --git a/app/src/main/java/com/nexa/messenger/MainActivity.java b/app/src/main/java/com/nexa/messenger/MainActivity.java
-index 3a318e4..f964d63 100644
+index 3a318e4..e108ad6 100644
 --- a/app/src/main/java/com/nexa/messenger/MainActivity.java
 +++ b/app/src/main/java/com/nexa/messenger/MainActivity.java
 @@ -156,6 +156,10 @@ public class MainActivity extends AppCompatActivity {
@@ -28,8 +28,59 @@ index 3a318e4..f964d63 100644
      }
  
      @Override
+@@ -692,6 +696,50 @@ public class MainActivity extends AppCompatActivity {
+             return uid == null ? "" : uid;
+         }
+ 
++        // Local badge self-test. Posts a real notification with a count WITHOUT
++        // waiting for an FCM push, so "is my launcher showing badges?" can be
++        // answered from Settings instead of guessing. Returns a human-readable
++        // report the web layer shows in a toast.
++        @JavascriptInterface
++        public String testBadge() {
++            try {
++                android.app.NotificationManager nm =
++                        (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
++                NexaMessagingService.ensureChannels(MainActivity.this);
++                // Channels only exist on API 26+; below that there is no channel
++                // to inspect and badging is purely launcher-driven.
++                boolean badgeOk = true;
++                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
++                    android.app.NotificationChannel ch =
++                            nm.getNotificationChannel(NexaMessagingService.DEFAULT_CHANNEL_ID);
++                    badgeOk = ch != null && ch.canShowBadge();
++                }
++                // NotificationManager.areNotificationsEnabled() is API 24+ and
++                // minSdk is 23, so go through the compat helper.
++                boolean notifOn =
++                        androidx.core.app.NotificationManagerCompat.from(MainActivity.this)
++                                .areNotificationsEnabled();
++
++                android.app.Notification n =
++                        new androidx.core.app.NotificationCompat.Builder(
++                                MainActivity.this, NexaMessagingService.DEFAULT_CHANNEL_ID)
++                                .setSmallIcon(R.drawable.ic_notification)
++                                .setContentTitle("Nexa badge test")
++                                .setContentText("If your launcher supports badges, a dot or number should appear on the Nexa icon.")
++                                .setAutoCancel(true)
++                                .setNumber(3)
++                                .build();
++                nm.notify(987654, n);
++
++                String msg = (badgeOk ? "channel badge ON" : "channel badge OFF")
++                        + ", notifications " + (notifOn ? "allowed" : "BLOCKED");
++                android.util.Log.i("NexaFCM", "testBadge: " + msg);
++                return msg;
++            } catch (Throwable t) {
++                return "badge test failed: " + t.getMessage();
++            }
++        }
++
+         // In-app update: download the latest APK and hand it to the system
+         // installer. Called from the web "Update now" button.
+         @JavascriptInterface
 diff --git a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
-index ea9228c..a99647d 100644
+index ea9228c..09212e3 100644
 --- a/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 +++ b/app/src/main/java/com/nexa/messenger/NexaMessagingService.java
 @@ -38,6 +38,12 @@ public class NexaMessagingService extends FirebaseMessagingService {
@@ -61,7 +112,7 @@ index ea9228c..a99647d 100644
              NotificationManagerCompat.from(this).notify(tag, notifId, builder.build());
          } catch (SecurityException se) {
              // POST_NOTIFICATIONS not granted.
-@@ -113,14 +128,64 @@ public class NexaMessagingService extends FirebaseMessagingService {
+@@ -113,14 +128,71 @@ public class NexaMessagingService extends FirebaseMessagingService {
          }
      }
  
@@ -117,12 +168,20 @@ index ea9228c..a99647d 100644
          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
          NotificationManager nm = ctx.getSystemService(NotificationManager.class);
          if (nm == null) return;
-         if (nm.getNotificationChannel(DEFAULT_CHANNEL_ID) == null) {
+-        if (nm.getNotificationChannel(DEFAULT_CHANNEL_ID) == null) {
 -            nm.createNotificationChannel(new NotificationChannel(
 -                    DEFAULT_CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_HIGH));
-+            NotificationChannel msg = new NotificationChannel(
++        // Create the channel if missing, and REPAIR it if an older build created
++        // it without badging. NotificationChannel is immutable once created:
++        // re-creating an existing id only applies the settings the user has not
++        // changed, so setShowBadge(true) must be re-applied on every call or an
++        // upgraded install keeps a badge-disabled channel forever.
++        NotificationChannel msg = nm.getNotificationChannel(DEFAULT_CHANNEL_ID);
++        if (msg == null) {
++            msg = new NotificationChannel(
 +                    DEFAULT_CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_HIGH);
-+            // Required for the launcher-icon badge to appear at all.
++        }
++        if (!msg.canShowBadge()) {
 +            msg.setShowBadge(true);
 +            nm.createNotificationChannel(msg);
          }

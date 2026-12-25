@@ -14445,35 +14445,6 @@ html, body, .app, .sidebar, .chat-header, .input-area, .messages, .bubble, .user
   color: #fff; letter-spacing: -0.5px;
   text-shadow: 0 1px 3px rgba(0,0,0,0.28);
 }
-/* Unread count on the Nexa logo. This is the ONLY unread surface visible in
-   BOTH the browser and the APK: the Android shell sets windowNoTitle and a
-   WebView has no tab strip, so the favicon and the document.title prefix -
-   which work fine in a browser - show nothing at all inside the app. */
-.nx-brand-unread {
-  position: absolute;
-  top: -5px; right: -5px;
-  min-width: 17px; height: 17px;
-  padding: 0 4px;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 999px;
-  background: #ff3b30;
-  color: #fff;
-  font-size: 10.5px; font-weight: 800; line-height: 1;
-  letter-spacing: -0.2px;
-  /* Ring in the sidebar colour so the pip reads as a separate object rather
-     than a notch cut out of the logo. */
-  box-shadow: 0 0 0 2px var(--bg-1, #fff), 0 2px 6px rgba(0,0,0,0.28);
-  pointer-events: none;
-  z-index: 3;
-  animation: nxBrandUnreadPop 0.22s ease-out;
-}
-@keyframes nxBrandUnreadPop {
-  from { transform: scale(0.4); opacity: 0; }
-  to   { transform: scale(1);   opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nx-brand-unread { animation: none; }
-}
 .nx-brand-text { min-width: 0; display: flex; flex-direction: column; }
 .nx-brand-word {
   display: flex; align-items: center; gap: 6px;

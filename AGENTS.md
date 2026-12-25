@@ -5583,6 +5583,25 @@ the anchor/cap/media-height CSS, and CRLF on `app-main.js` + `dashboard.css`.
   `windowNoTitle: true` (no title bar) and a WebView has no tab. Do not mistake
   a browser-only verification for proof the APK works — check WHICH surface the
   user means first.
+- **The in-app pip on the sidebar Nexa logo was REMOVED at the owner's request**
+  (`paintBrandMark`, `#nxBrandUnread`, `.nx-brand-unread` CSS). It was an
+  in-app surface, and the owner explicitly meant the launcher icon. Do NOT
+  re-add it — in-app unread counts already exist per conversation.
+- **An existing channel never picks up `setShowBadge` from a create-only guard.**
+  `ensureChannels` used to be `if (getNotificationChannel(id) == null) { create
+  with setShowBadge(true) }`. On any install that had already run an older build
+  the channel EXISTED, so the flag was never applied and the launcher kept
+  badging off forever. It now reads the channel and re-creates it when
+  `!canShowBadge()`, which repairs upgraded installs. `NotificationChannel` is
+  immutable per-id: re-creating applies only settings the user has not changed.
+- **Settings → Notifications → "Test icon badge"** (`#testBadgeRow`, APK only,
+  revealed by `syncBadgeTestRow()` from `renderSettingsTab()`) calls the
+  `NexaAndroid.testBadge()` bridge, which posts a real counted notification
+  WITHOUT an FCM push. Use it to separate the two failure modes: if that shows
+  no dot/number, the launcher does not support icon badges (stock AOSP and some
+  Chinese ROMs show nothing); if it DOES badge, the problem is push delivery,
+  not badging. `areNotificationsEnabled()` must go through
+  `NotificationManagerCompat` — the platform method is API 24+ and minSdk is 23.
 - **Two things are required together** — missing either means no badge:
   1. `builder.setNumber(unread)` — the count the launcher draws.
   2. `NotificationChannel.setShowBadge(true)` on the **Messages** channel — a
