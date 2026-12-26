@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v38-no-around';
+const CACHE_NAME = 'nexa-v39-fastboot';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -417,21 +417,56 @@ self.addEventListener('fetch', (event) => {
     url.origin === self.location.origin && /\.(js|css)$/i.test(url.pathname);
 
   if ((isNavigation || isFirstPartyCode) && url.origin === self.location.origin) {
+    const networkFetch = fetch(req).then((networkResponse) => {
+      if (networkResponse && networkResponse.status === 200) {
+        const clone = networkResponse.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+      }
+      return networkResponse;
+    });
+
     event.respondWith(
-      fetch(req).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+      caches.match(req).then((cached) => {
+        if (!cached) {
+          return networkFetch.catch((err) => {
+            if (isNavigation) {
+              return caches.match('/dashboard.html').then((fallback) => fallback || Response.error());
+            }
+            throw err;
+          });
         }
-        return networkResponse;
-      }).catch(() => caches.match(req).then((cached) => cached || (isNavigation ? caches.match('/dashboard.html') : undefined)))
+        return new Promise((resolve) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              resolve(cached);
+            }
+          }, 4000);
+          networkFetch.then((networkResponse) => {
+            clearTimeout(timer);
+            if (!settled) {
+              settled = true;
+              resolve(networkResponse);
+            }
+          }).catch(() => {
+            clearTimeout(timer);
+            if (!settled) {
+              settled = true;
+              resolve(cached);
+            }
+          });
+        });
+      })
     );
     return;
   }
 
-  // Serve static UI assets with Stale-While-Revalidate
+  // Serve static UI assets + pinned CDN SDKs (Firebase, Lucide, PeerJS)
+  // with Stale-While-Revalidate for instant cold-boot cache hits.
   if (
     url.origin === self.location.origin ||
+    url.hostname.includes('gstatic.com') ||
     url.hostname.includes('unpkg.com') ||
     url.hostname.includes('jsdelivr.net')
   ) {
@@ -439,8 +474,8 @@ self.addEventListener('fetch', (event) => {
       caches.open(CACHE_NAME).then((cache) => {
         return cache.match(req).then((cachedResponse) => {
           const fetchPromise = fetch(req).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              cache.put(req, networkResponse.clone());
+            if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
+              cache.put(req, networkResponse.clone()).catch(() => {});
             }
             return networkResponse;
           }).catch(() => cachedResponse);

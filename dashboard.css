@@ -11528,13 +11528,19 @@ input:user-valid {
 }
 /* Forwarded label on bubble */
 .forwarded-label {
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--text-3);
   font-style: italic;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   display: flex;
   align-items: center;
   gap: 4px;
+  letter-spacing: 0.1px;
+  opacity: 0.92;
+}
+.msg.me .forwarded-label {
+  color: rgba(255, 255, 255, 0.86);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -19357,4 +19363,44 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
   padding-left: 0;
   padding-right: 0;
   padding-bottom: 2px;
+}
+
+/* ── UI & COMPOSITING POLISH (2026) ────────────────────────────────────── */
+/* Drop the full-screen fixed SVG turbulence noise overlay that forced per-frame
+   mix-blend-mode compositing across the entire viewport. */
+.app::after {
+  display: none !important;
+}
+
+/* Crisp readable links inside outgoing blue bubbles (prevents blue-on-blue). */
+.msg.me .msg-text a,
+.msg.me .nexa-link {
+  color: #ffffff;
+  text-decoration-color: rgba(255, 255, 255, 0.78);
+}
+
+/* Align forward modal target hover/selection with the brand primary color. */
+.forward-target-row:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.forward-target-row.selected { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+
+/* Clean tap feedback on menus and chat header peer button. */
+.ctx-item,
+.attach-menu-item {
+  transition: background-color 0.14s ease, transform 0.09s ease;
+}
+.ctx-item:active,
+.attach-menu-item:active {
+  transform: scale(0.985);
+}
+.chat-peer {
+  border-radius: 12px;
+  padding: 3px 6px;
+  margin: -3px -6px;
+  transition: background-color 0.15s ease;
+}
+.chat-peer:hover {
+  background-color: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.user-item .user-preview {
+  line-height: 1.35;
 }

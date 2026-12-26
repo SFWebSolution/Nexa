@@ -1757,7 +1757,7 @@
           <div class="ai-loading-text">Initializing Askify AI…</div>
         </div>
         <div class="ai-iframe-container">
-          <iframe id="askifyIframe" src="https://askifyai.onrender.com/" title="Askify AI" allow="camera;microphone;clipboard-read;clipboard-write" sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-presentation"></iframe>
+          <iframe id="askifyIframe" data-src="https://askifyai.onrender.com/" title="Askify AI" allow="camera;microphone;clipboard-read;clipboard-write" sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-presentation"></iframe>
         </div>
       </div>
     </div>
@@ -2390,9 +2390,9 @@
 <!-- CONTEXT MENU -->
 <div class="ctx-menu" id="ctxMenu"></div>
 
-<!-- AUDIO RINGTONES FOR CALLS -->
-<audio id="ringtoneIncoming" src="iphone.mp3" loop preload="auto"></audio>
-<audio id="ringtoneOutgoing" src="samsung_galaxy_puddles.mp3" loop preload="auto"></audio>
+<!-- AUDIO RINGTONES FOR CALLS (lazy-loaded when a call actually starts) -->
+<audio id="ringtoneIncoming" src="iphone.mp3" loop preload="none"></audio>
+<audio id="ringtoneOutgoing" src="samsung_galaxy_puddles.mp3" loop preload="none"></audio>
 <!-- HIDDEN AUDIO ELEMENT FOR REMOTE VOICE CALL AUDIO (video element is display:none during voice calls and won't play audio) -->
 <audio id="remoteCallAudio" autoplay playsinline></audio>
 
