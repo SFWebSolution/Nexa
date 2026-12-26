@@ -43,309 +43,113 @@
        read as a white flash on cold start. Kept tiny + theme-aware; the full
        styling still lives in dashboard.css (loaded later) and wins on tie. -->
   <style>
-    /* Branded splash, inline so it paints on the very first frame. Mirrored in
-       dashboard.css — keep the two in sync. */
-    /* Tells the UA which form-control palette to use before dashboard.css
-       arrives, so no native control paints with the wrong (dark) caret. */
+    /* Minimal instant native-style splash — clean solid theme background +
+       centered Nexa app icon only (no spinning rings/aurora/text clutter).
+       Mirrored in dashboard.css; keep in sync. */
     html { color-scheme: light; }
     html[data-theme="nexa"] { color-scheme: dark; }
-    /* Same font stack + tracking dashboard.css applies to html/body. Without
-       this the splash's wordmark and tagline first render in the UA default
-       font, then re-shape when dashboard.css lands — a visible jump in the
-       middle of boot. Declaring it here means frame 1 and frame N agree. */
     html, body {
-      background: #eef3fb;
+      background: #ffffff;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
       letter-spacing: 0.2px;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
-    html[data-theme="nexa"], html[data-theme="nexa"] body { background: #06080d; }
+    html[data-theme="nexa"], html[data-theme="nexa"] body { background: #0a0f1c; }
     .nexa-splash {
-      --sp-orb-h: 156px;
-      --sp-ink: #0d1830;
-      --sp-mid: rgba(13,24,48,.55);
-      --sp-faint: rgba(13,24,48,.42);
-      --sp-blue-lt: #4a94f0;
-      --sp-green: #35c98a;
-      --sp-blob-a: rgba(74,148,240,.34);
-      --sp-blob-b: rgba(53,201,138,.22);
-      --sp-blob-c: rgba(122,92,240,.22);
-      --sp-sheen: rgba(255,255,255,.5);
-      --sp-ring: rgba(74,148,240,.18);
-      position: fixed; inset: 0; z-index: 10000;
-      display: flex; align-items: center; justify-content: center;
-      overflow: hidden;
-      background: radial-gradient(120% 120% at 50% 30%, #f2f6ff 0%, #e8eefb 45%, #dfe7f6 100%);
-      color: var(--sp-ink);
-      /* Short and opacity-only. A long fade lets the app underneath settle
-         at a different scroll position while the splash is still translucent,
-         which reads as a shift. */
-      transition: opacity .3s ease, visibility .3s ease;
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
     html[data-theme="nexa"] .nexa-splash {
-      --sp-ink: #e6ebf2;
-      --sp-mid: rgba(230,235,242,.62);
-      --sp-faint: rgba(230,235,242,.42);
-      --sp-blob-a: rgba(74,148,240,.4);
-      --sp-blob-b: rgba(53,201,138,.26);
-      --sp-blob-c: rgba(122,92,240,.3);
-      --sp-sheen: rgba(255,255,255,.22);
-      --sp-ring: rgba(120,176,255,.22);
-      background: radial-gradient(120% 120% at 50% 35%, #0c0f16 0%, #06080d 55%, #04050a 100%);
+      background: #0a0f1c;
     }
-    .nexa-splash-aurora { position: absolute; inset: 0; pointer-events: none; }
-    .nexa-splash-blob { position: absolute; border-radius: 50%; filter: blur(48px); }
-    .nexa-splash-blob--1 {
-      width: 62vmax; height: 62vmax; left: -24vmax; top: -26vmax;
-      background: radial-gradient(circle, var(--sp-blob-a) 0%, transparent 68%);
-      animation: nexaSplashDriftA 19s ease-in-out infinite;
-    }
-    .nexa-splash-blob--2 {
-      width: 54vmax; height: 54vmax; right: -22vmax; bottom: -24vmax;
-      background: radial-gradient(circle, var(--sp-blob-b) 0%, transparent 70%);
-      animation: nexaSplashDriftB 23s ease-in-out infinite;
-    }
-    .nexa-splash-blob--3 {
-      width: 46vmax; height: 46vmax; left: 34%; top: 46%;
-      background: radial-gradient(circle, var(--sp-blob-c) 0%, transparent 72%);
-      animation: nexaSplashDriftC 27s ease-in-out infinite;
+    .nexa-splash.nexa-done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
     }
     .nexa-splash-inner {
-      /* FIRST PAINT ONLY. dashboard.css re-states this once it loads, but this
-         copy is what the user sees until then, so it has to anchor the MARK on
-         the window centre too. As a plain centred column the orb sat ~77px
-         above centre and then snapped down when the stylesheet landed — the
-         jump on open. `top:50%` + a half-orb lift is the same trick the full
-         stylesheet uses; keep the two in sync.
-         --sp-orb-h is the per-breakpoint orb size (156 desktop / 132 phone). */
-      position: absolute; top: 50%; left: 50%;
-      transform: translate(-50%, calc(var(--sp-orb-h, 156px) / -2));
-      z-index: 1;
-      display: flex; flex-direction: column; align-items: center; gap: 20px;
-      text-align: center;
-      /* Fixed width: the column is otherwise sized by its widest child, and
-         the tagline is narrower in Plus Jakarta Sans than in the fallback, so
-         the whole composition re-centred ~12px sideways when the webfont
-         landed. Pinning the width keeps every child where it started. */
-      width: min(320px, 88vw);
-      animation: nexaSplashFadeIn .5s ease both;
-      transition: opacity .3s ease;
-    }
-    .nexa-splash-orb {
-      position: relative; width: 156px; height: 156px;
-      display: grid; place-items: center; perspective: 460px;
-    }
-    .nexa-splash-ring { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
-    .nexa-splash-ring > i {
-      display: block; width: 100%; height: 100%; border-radius: 50%;
-      background: conic-gradient(from 0deg,
-        rgba(74,148,240,0) 0deg, rgba(74,148,240,0) 198deg,
-        var(--sp-blue-lt) 266deg, var(--sp-green) 330deg,
-        rgba(53,201,138,0) 360deg);
-      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
-              mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
-      animation: nexaSplashRingSpin 3.6s linear infinite;
-    }
-    .nexa-splash-ring--outer { transform: rotateX(66deg); }
-    .nexa-splash-ring--inner { inset: 27px; transform: rotateX(66deg); }
-    .nexa-splash-ring--inner > i {
-      animation-duration: 2.5s; animation-direction: reverse; opacity: .72;
-    }
-    .nexa-splash-ring::before {
-      content: ""; position: absolute; inset: 0;
-      border-radius: 50%; border: 1px solid var(--sp-ring);
-    }
-    .nexa-splash-sat {
-      position: absolute; inset: 0; border-radius: 50%;
-      pointer-events: none;
-      animation: nexaSplashSatSpin 6.4s linear infinite;
-    }
-    .nexa-splash-sat::before {
-      content: ""; position: absolute; top: -3px; left: 50%; margin-left: -3px;
-      width: 6px; height: 6px; border-radius: 50%;
-      background: #a8d4ff;
-      box-shadow: 0 0 12px 3px rgba(74,148,240,.85);
-    }
-    .nexa-splash-sat--2 {
-      inset: 27px; animation-duration: 4.6s; animation-direction: reverse;
-    }
-    .nexa-splash-sat--2::before {
-      width: 4px; height: 4px; margin-left: -2px;
-      background: #9df0c6;
-      box-shadow: 0 0 10px 3px rgba(53,201,138,.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     .nexa-splash-logo {
-      position: relative; z-index: 2;
-      width: 84px; height: 84px; border-radius: 25px;
-      display: flex; align-items: center; justify-content: center;
+      position: relative;
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
       overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      font-size: 45px; font-weight: 700; color: #fff;
-      background: linear-gradient(140deg, #5aa2f5 0%, #166fe5 48%, #0b5bd3 100%);
-      box-shadow: 0 18px 50px rgba(22,111,229,.45), 0 0 0 1px rgba(255,255,255,.14) inset;
-      transform-style: preserve-3d;
-      animation: nexaSplashTilt 7s ease-in-out infinite,
-                 nexaSplashBreathe 3.6s ease-in-out infinite;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0b57d0;
+      box-shadow: 0 12px 32px rgba(11, 87, 208, 0.24);
     }
-    .nexa-splash-logo::after {
-      content: ""; position: absolute; top: -40%; left: -70%;
-      width: 55%; height: 180%;
-      background: linear-gradient(100deg, transparent, rgba(255,255,255,.6), transparent);
-      animation: nexaSplashSweep 3.2s ease-in-out infinite;
+    html[data-theme="nexa"] .nexa-splash-logo {
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
     }
-    /* line-height is pinned: `normal` resolves differently in the fallback
-       stack than in Plus Jakarta Sans, so the wordmark grew 31px -> 34px tall
-       when the webfont landed and nudged everything below it. */
-    .nexa-splash-name { font-size: 31px; font-weight: 800; letter-spacing: .5px; line-height: 1.1; }
-    @supports ((-webkit-background-clip: text) or (background-clip: text)) {
-      .nexa-splash-name {
-        background-image: linear-gradient(100deg,
-          var(--sp-ink) 0%, var(--sp-ink) 34%, var(--sp-blue-lt) 46%,
-          var(--sp-green) 54%, var(--sp-ink) 66%, var(--sp-ink) 100%);
-        background-size: 250% 100%;
-        -webkit-background-clip: text; background-clip: text;
-        color: transparent;
-        animation: nexaSplashRoll 3.6s linear infinite;
-      }
+    .nexa-splash-svg {
+      width: 68%;
+      height: 68%;
+      display: block;
     }
-    .nexa-splash-tag {
-      font-size: 12.5px; font-weight: 600; letter-spacing: 3.4px;
-      text-transform: uppercase; color: var(--sp-mid);
-      line-height: 1.1;
-    }
-    .nexa-splash-eq {
-      display: flex; align-items: flex-end; justify-content: center;
-      gap: 5px; height: 18px;
-    }
-    .nexa-splash-eq span {
-      width: 3.5px; height: 100%; border-radius: 999px;
-      background: linear-gradient(180deg, var(--sp-green) 0%, var(--sp-blue-lt) 100%);
-      transform-origin: bottom center;
-      animation: nexaSplashEq 1.15s ease-in-out infinite;
-    }
-    .nexa-splash-eq span:nth-child(1) { animation-delay: 0s; }
-    .nexa-splash-eq span:nth-child(2) { animation-delay: .12s; }
-    .nexa-splash-eq span:nth-child(3) { animation-delay: .24s; }
-    .nexa-splash-eq span:nth-child(4) { animation-delay: .36s; }
-    .nexa-splash-eq span:nth-child(5) { animation-delay: .48s; }
-    .nexa-splash-hold {
-      min-height: 15px; max-width: 76vw;
-      font-size: 11.5px; font-weight: 500; letter-spacing: .2px;
-      color: var(--sp-faint); text-align: center;
-    }
-    /* Exit is a straight cross-fade. It used to also scale the content to
-       1.07, but the node is removed mid-animation so the zoom never lands —
-       that half-finished transform is the jolt felt on app open. */
-    .nexa-splash.nexa-done { opacity: 0; visibility: hidden; pointer-events: none; }
-    .nexa-splash.nexa-done .nexa-splash-inner { opacity: 0; }
-    /* Fade ONLY — no translateY. The splash is the very first thing a user
-       sees, so a slide here reads as the whole app jumping right after it
-       appeared (the "shaking on open" complaint). It also made the geometry
-       depend on WHEN the animation started, which is not until the stylesheet
-       is parsed, so the composition slid after it was already on screen. */
-    @keyframes nexaSplashFadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-    @keyframes nexaSplashDriftA {
-      0%, 100% { transform: translate3d(0,0,0) scale(1); }
-      50% { transform: translate3d(6vmax,4vmax,0) scale(1.12); }
-    }
-    @keyframes nexaSplashDriftB {
-      0%, 100% { transform: translate3d(0,0,0) scale(1.06); }
-      50% { transform: translate3d(-5vmax,-4vmax,0) scale(1); }
-    }
-    @keyframes nexaSplashDriftC {
-      0%, 100% { transform: translate3d(0,0,0) scale(.96); }
-      50% { transform: translate3d(-4vmax,-5vmax,0) scale(1.1); }
-    }
-    @keyframes nexaSplashRingSpin { to { transform: rotate(360deg); } }
-    @keyframes nexaSplashSatSpin { to { transform: rotate(360deg); } }
-    @keyframes nexaSplashTilt {
-      0%, 100% { transform: rotate3d(1,.7,0,0deg) translateZ(0); }
-      35% { transform: rotate3d(1,.7,0,5deg) translateZ(0); }
-      70% { transform: rotate3d(-1,.4,0,4deg) translateZ(0); }
-    }
-    @keyframes nexaSplashBreathe {
-      0%, 100% { box-shadow: 0 18px 50px rgba(22,111,229,.42), 0 0 0 1px rgba(255,255,255,.14) inset; }
-      50% { box-shadow: 0 22px 62px rgba(22,111,229,.6), 0 0 0 1px rgba(255,255,255,.22) inset; }
-    }
-    /* transform, not `left` — `left` is a layout property and re-lays-out on
-       every frame. See the matching note in dashboard.css. */
-    @keyframes nexaSplashSweep {
-      0% { transform: translateX(-70%) rotate(12deg); }
-      55%, 100% { transform: translateX(130%) rotate(12deg); }
-    }
-    @keyframes nexaSplashRoll {
-      from { background-position: 180% 0; }
-      to { background-position: -80% 0; }
-    }
-    @keyframes nexaSplashEq {
-      0%, 100% { transform: scaleY(.26); opacity: .45; }
-      50% { transform: scaleY(1); opacity: 1; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .nexa-splash-blob, .nexa-splash-ring > i, .nexa-splash-sat,
-      .nexa-splash-logo, .nexa-splash-logo::after,
-      .nexa-splash-eq span, .nexa-splash-inner { animation: none; }
-      .nexa-splash-eq span { transform: scaleY(.5); opacity: .7; }
-      .nexa-splash-name {
-        animation: none; background: none;
-        color: currentColor; -webkit-text-fill-color: currentColor;
-      }
+    .nexa-splash-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
     }
     @media (max-width: 480px) {
-      .nexa-splash { --sp-orb-h: 132px; }
-      .nexa-splash-orb { width: 132px; height: 132px; }
-      .nexa-splash-ring--inner { inset: 23px; }
-      .nexa-splash-sat--2 { inset: 23px; }
-      .nexa-splash-logo { width: 72px; height: 72px; border-radius: 22px; font-size: 39px; }
-      .nexa-splash-name { font-size: 27px; line-height: 1.1; }
-      .nexa-splash-tag { font-size: 11px; letter-spacing: 2.8px; line-height: 1.1; }
-    }
-
-    /* Two-stage entrance — the mark alone first, then the text fades up.
-       Mirrored from dashboard.css so the text is already hidden on the FIRST
-       frame; without this copy it would flash for a moment and then fade out
-       again when the stylesheet landed. */
-    .nexa-splash-name, .nexa-splash-tag, .nexa-splash-eq, .nexa-splash-hold {
-      opacity: 0; transform: translateY(7px);
-      transition: opacity .45s ease, transform .45s ease;
-    }
-    .nexa-splash-name { transition-delay: 0s; }
-    .nexa-splash-tag  { transition-delay: .08s; }
-    .nexa-splash-eq   { transition-delay: .16s; }
-    .nexa-splash-hold { transition-delay: .24s; }
-    .nexa-splash-stage2 .nexa-splash-name,
-    .nexa-splash-stage2 .nexa-splash-tag,
-    .nexa-splash-stage2 .nexa-splash-eq,
-    .nexa-splash-stage2 .nexa-splash-hold { opacity: 1; transform: none; }
-    .nexa-splash:not(.nexa-splash-stage2) .nexa-splash-name { animation-play-state: paused; }
-    .nexa-splash-stage2 .nexa-splash-name { animation-play-state: running; }
-    @media (prefers-reduced-motion: reduce) {
-      .nexa-splash-name, .nexa-splash-tag, .nexa-splash-eq, .nexa-splash-hold {
-        transform: none; transition: opacity .2s ease;
+      .nexa-splash-logo {
+        width: 80px;
+        height: 80px;
+        border-radius: 20px;
       }
     }
-    /* APK: the native splash already drew this exact composition and revealed
-       its text 550ms ago, so this copy must be a seamless continuation — no
-       entrance, no second text fade, no orbit popping in, and a still mark.
-       Mirrored from dashboard.css; without it the first frames (before that
-       stylesheet loads) would still run stage 1 and blink. */
-    html.nexa-native .nexa-splash-inner { animation: none; opacity: 1; }
-    html.nexa-native .nexa-splash-name,
-    html.nexa-native .nexa-splash-tag,
-    html.nexa-native .nexa-splash-eq,
-    html.nexa-native .nexa-splash-hold {
-      opacity: 1; transform: none; transition: none;
+    /* Shimmer skeleton placeholders (shown briefly before cached/live rows) */
+    .nexa-skel-wrap { padding: 6px 8px; }
+    .nexa-skel-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 8px;
     }
-    html.nexa-native .nexa-splash-ring,
-    html.nexa-native .nexa-splash-sat { display: none; }
-    html.nexa-native .nexa-splash-logo,
-    html.nexa-native .nexa-splash-logo::after { animation: none; transform: none; }
-    html.nexa-native .nexa-splash-logo { background: #166fe5; box-shadow: none; }
-
+    .nexa-skel-av {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: linear-gradient(90deg, rgba(13,24,48,0.06) 25%, rgba(13,24,48,0.12) 50%, rgba(13,24,48,0.06) 75%);
+      background-size: 200% 100%;
+      animation: nexaSkelShimmer 1.3s ease-in-out infinite;
+    }
+    .nexa-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    .nexa-skel-line {
+      height: 11px;
+      border-radius: 6px;
+      background: linear-gradient(90deg, rgba(13,24,48,0.06) 25%, rgba(13,24,48,0.12) 50%, rgba(13,24,48,0.06) 75%);
+      background-size: 200% 100%;
+      animation: nexaSkelShimmer 1.3s ease-in-out infinite;
+    }
+    .nexa-skel-line.short { width: 42%; height: 12px; }
+    .nexa-skel-line.long { width: 74%; height: 10px; }
+    html[data-theme="nexa"] .nexa-skel-av,
+    html[data-theme="nexa"] .nexa-skel-line {
+      background: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(255,255,255,0.11) 50%, rgba(255,255,255,0.05) 75%);
+      background-size: 200% 100%;
+    }
+    @keyframes nexaSkelShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
   </style>
   <!-- Pre-warm the image hosts (avatars, story thumbnails, media uploads) so
        DNS/TLS resolves during the critical path instead of stalling first paint. -->
@@ -416,22 +220,12 @@
     // Web only. In the APK the native splash revealed the text long ago, so
     // this beat would only blank it and fade it back in (see the
     // html.nexa-native rules above, which pin it visible).
-    if (!/NexaMobileNative/.test(navigator.userAgent)) {
-      // Stamped HERE, at first paint, so the dwell is measured from when the
-      // user actually started seeing the mark. A fast open must not sit on a
-      // bare logo for a beat it has already served — app-main.js reads this
-      // and only waits out the remainder.
+    // Minimal splash: no stage-2 text reveal needed — icon shows on frame 1
+    // and fades straight into the app shell as soon as boot is ready.
+    try {
       window.__nexaSplashShownAt = (window.performance && performance.now)
         ? performance.now() : Date.now();
-      setTimeout(function () {
-        try {
-          var s = document.getElementById('nexaSplash');
-          if (s && !s.classList.contains('nexa-done')) {
-            s.classList.add('nexa-splash-stage2');
-          }
-        } catch (e) {}
-      }, 550);
-    }
+    } catch (e) {}
   })();
 </script>
   <!-- Seasonal skin. nexa-season.js MUST be synchronous: it stamps
@@ -444,36 +238,24 @@
 </head>
 
 <body>
-  <!-- BRANDED SPLASH — instant branded first paint, fades to reveal the app.
-       Shown on every load; hidden when the app signals it's ready (or after a
-       hard timeout so the UI is never stuck behind it). -->
+  <!-- MINIMAL NATIVE-STYLE SPLASH — solid theme background + centered Nexa
+       logo icon only, fast cross-fade straight into the app shell. -->
   <div class="nexa-splash" id="nexaSplash" aria-hidden="true">
-    <!-- Aurora wash: three slow, soft colour fields drifting behind the orb. -->
-    <div class="nexa-splash-aurora" aria-hidden="true">
-      <div class="nexa-splash-blob nexa-splash-blob--1"></div>
-      <div class="nexa-splash-blob nexa-splash-blob--2"></div>
-      <div class="nexa-splash-blob nexa-splash-blob--3"></div>
-    </div>
     <div class="nexa-splash-inner">
-      <!-- The orb: two gyroscopic arcs carrying travelling satellites around a
-           tilting, breathing core badge. -->
-      <div class="nexa-splash-orb">
-        <div class="nexa-splash-ring nexa-splash-ring--outer"><i></i></div>
-        <div class="nexa-splash-ring nexa-splash-ring--inner"><i></i></div>
-        <div class="nexa-splash-sat nexa-splash-sat--1"></div>
-        <div class="nexa-splash-sat nexa-splash-sat--2"></div>
-        <div class="nexa-splash-logo">N</div>
+      <div class="nexa-splash-logo">
+        <svg class="nexa-splash-svg" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="nxSplashGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#38d9ff"/>
+              <stop offset="50%" stop-color="#166fe5"/>
+              <stop offset="100%" stop-color="#0b46b5"/>
+            </linearGradient>
+          </defs>
+          <path d="M16 48V16h7.5l17 22V16H48v32h-7.5l-17-22v22z" fill="url(#nxSplashGrad)"/>
+          <circle cx="46" cy="18" r="7" fill="#0b57d0" stroke="#38d9ff" stroke-width="2.5"/>
+        </svg>
+        <img src="icon-192.png" alt="Nexa" class="nexa-splash-img" fetchpriority="high" decoding="sync" onerror="this.style.display='none'">
       </div>
-      <div class="nexa-splash-name">Nexa</div>
-      <div class="nexa-splash-tag">Chat · Moments · Video · Live</div>
-      <div class="se-splash-greeting" data-season-slot="greeting"></div>
-      <!-- No percentage and no bar: the motion carries the wait, and the label
-           below only ever says what is happening. Reveal timing still comes from
-           the real init milestones (nexaBoot*() in app-main.js). -->
-      <div class="nexa-splash-eq" aria-hidden="true">
-        <span></span><span></span><span></span><span></span><span></span>
-      </div>
-      <div class="nexa-splash-hold" id="nexaSplashHold">Loading your chats…</div>
     </div>
   </div>
 
@@ -592,7 +374,13 @@
           <input type="text" id="userSearch" placeholder="🔍  Search users…" onkeyup="searchUsers()">
         </div>
         <div class="users" id="users">
-          <div class="no-users">Loading users…</div>
+          <div class="nexa-skel-wrap" aria-hidden="true">
+            <div class="nexa-skel-row"><div class="nexa-skel-av"></div><div class="nexa-skel-lines"><div class="nexa-skel-line short"></div><div class="nexa-skel-line long"></div></div></div>
+            <div class="nexa-skel-row"><div class="nexa-skel-av"></div><div class="nexa-skel-lines"><div class="nexa-skel-line short"></div><div class="nexa-skel-line long"></div></div></div>
+            <div class="nexa-skel-row"><div class="nexa-skel-av"></div><div class="nexa-skel-lines"><div class="nexa-skel-line short"></div><div class="nexa-skel-line long"></div></div></div>
+            <div class="nexa-skel-row"><div class="nexa-skel-av"></div><div class="nexa-skel-lines"><div class="nexa-skel-line short"></div><div class="nexa-skel-line long"></div></div></div>
+            <div class="nexa-skel-row"><div class="nexa-skel-av"></div><div class="nexa-skel-lines"><div class="nexa-skel-line short"></div><div class="nexa-skel-line long"></div></div></div>
+          </div>
         </div>
         <!-- Archived 1:1 chats. Rendered separately from #users so the chat
              list's diff-render never wipes it. -->
@@ -733,6 +521,10 @@
               </button>
             </div>
           </div>
+          <!-- Seasonal greeting & New Year countdown live inline here in Home
+               so they never float over or block chats/messages. -->
+          <div class="se-home-slot" id="seCountdownSlot"></div>
+          <div class="se-splash-greeting" data-season-slot="greeting"></div>
         </div>
 
         <!-- VIDEOS SUB-PAGE: full-screen within the tab, reached from the

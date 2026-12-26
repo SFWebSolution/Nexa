@@ -856,8 +856,7 @@ console.log("\n8) group/channel instant-open message cache");
      "og=" + ogTitle + " | tw=" + twTitle);
   ok("footer no longer says 'messaging' only", /Chat, Moments, videos and live rooms/.test(idx));
 
-  ok("splash tagline broadened", /nexa-splash-tag">Chat · Moments · Video · Live</.test(dash));
-  ok("splash still says Nexa", /nexa-splash-name">Nexa</.test(dash));
+  ok("splash shows clean Nexa logo icon", /nexa-splash-logo/.test(dash) && /alt="Nexa"/.test(dash));
 }
 
 // ── Read-quota cache wiring ─────────────────────────────────────────────────

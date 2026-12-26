@@ -8646,63 +8646,101 @@ a:focus-visible, [tabindex]:focus-visible {
    dark screen snap to white when the app reveals (the "dark something
    skipping" flash). The theme is resolved by the inline pre-paint script in
    dashboard.html before this element is ever shown. */
-/* ═══════════════════════════════════════════════════════════════════════════
-   BRANDED SPLASH — "the Nexa orb"
-   An aurora backdrop drifts behind a gyroscopic pair of orbital rings carrying
-   travelling satellites, around a slowly tilting core badge; a light rolls
-   across the wordmark and a small equaliser breathes underneath. There is no
-   percentage and no bar — the motion carries the wait, and the status line only
-   ever says what is happening. Every animation is transform/opacity based so it
-   stays on the compositor.
-   This block is MIRRORED in dashboard.html's inline <style> (first paint).
-   ═══════════════════════════════════════════════════════════════════════════ */
+/* ── Minimal Native-Style Splash (clean icon-only, instant fade) ─────────── */
 .nexa-splash {
-  --sp-ink: var(--text-0);
-  --sp-mid: rgba(13, 24, 48, 0.55);
-  --sp-faint: rgba(13, 24, 48, 0.42);
-  --sp-blue: #166fe5;
-  --sp-blue-lt: #4a94f0;
-  --sp-green: #35c98a;
-  --sp-blob-a: rgba(74, 148, 240, 0.34);
-  --sp-blob-b: rgba(53, 201, 138, 0.22);
-  --sp-blob-c: rgba(122, 92, 240, 0.22);
-  --sp-sheen: rgba(255, 255, 255, 0.5);
-  --sp-ring: rgba(74, 148, 240, 0.18);
-  --sp-orb-h: 156px;
   position: fixed;
   inset: 0;
   z-index: 10000;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  /* The SAME radial wash as the inline first-paint copy in dashboard.html.
-     This used to be a flat var(--bg-0), so the background visibly jumped from
-     a gradient to a flat fill the moment this stylesheet loaded. Keep the two
-     declarations identical. */
-  background: radial-gradient(120% 120% at 50% 30%, #f2f6ff 0%, #e8eefb 45%, #dfe7f6 100%);
-  color: var(--sp-ink);
-  transition: opacity 0.55s ease, visibility 0.55s ease;
+  background: #ffffff;
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 :root[data-theme="nexa"] .nexa-splash {
-  --sp-ink: #e6ebf2;
-  --sp-mid: rgba(230, 235, 242, 0.62);
-  --sp-faint: rgba(230, 235, 242, 0.42);
-  --sp-blob-a: rgba(74, 148, 240, 0.4);
-  --sp-blob-b: rgba(53, 201, 138, 0.26);
-  --sp-blob-c: rgba(122, 92, 240, 0.3);
-  --sp-sheen: rgba(255, 255, 255, 0.22);
-  --sp-ring: rgba(120, 176, 255, 0.22);
-  background: radial-gradient(120% 120% at 50% 35%, #0c0f16 0%, #06080d 55%, #04050a 100%);
+  background: #0a0f1c;
 }
-/* Exit: the orb lifts and dissolves rather than snapping away. */
 .nexa-splash.nexa-done {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }
-.nexa-splash.nexa-done .nexa-splash-inner {
-  opacity: 0;
+.nexa-splash-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.nexa-splash-logo {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b57d0;
+  box-shadow: 0 12px 32px rgba(11, 87, 208, 0.24);
+}
+:root[data-theme="nexa"] .nexa-splash-logo {
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+.nexa-splash-svg {
+  width: 68%;
+  height: 68%;
+  display: block;
+}
+.nexa-splash-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+@media (max-width: 480px) {
+  .nexa-splash-logo {
+    width: 80px;
+    height: 80px;
+    border-radius: 20px;
+  }
+}
+
+/* Shimmer skeleton placeholders for first-open chat list */
+.nexa-skel-wrap { padding: 6px 8px; }
+.nexa-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+}
+.nexa-skel-av {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, rgba(13,24,48,0.06) 25%, rgba(13,24,48,0.12) 50%, rgba(13,24,48,0.06) 75%);
+  background-size: 200% 100%;
+  animation: nexaSkelShimmer 1.3s ease-in-out infinite;
+}
+.nexa-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.nexa-skel-line {
+  height: 11px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(13,24,48,0.06) 25%, rgba(13,24,48,0.12) 50%, rgba(13,24,48,0.06) 75%);
+  background-size: 200% 100%;
+  animation: nexaSkelShimmer 1.3s ease-in-out infinite;
+}
+.nexa-skel-line.short { width: 42%; height: 12px; }
+.nexa-skel-line.long { width: 74%; height: 10px; }
+:root[data-theme="nexa"] .nexa-skel-av,
+:root[data-theme="nexa"] .nexa-skel-line {
+  background: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(255,255,255,0.11) 50%, rgba(255,255,255,0.05) 75%);
+  background-size: 200% 100%;
+}
+@keyframes nexaSkelShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 /* ── Aurora backdrop ─────────────────────────────────────────────────────── */

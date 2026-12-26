@@ -832,8 +832,19 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(err => {
   console.warn("Dashboard persistence error:", err);
 });
 
+function hasWarmBootCache(uid) {
+  try {
+    if (!uid) return false;
+    return localStorage.getItem("nexa_cached_users_" + uid) !== null
+      && localStorage.getItem("nexa_connections_" + uid) !== null
+      && localStorage.getItem("nexa_my_profile_" + uid) !== null;
+  } catch (e) { return false; }
+}
+
+let _bootedUid = null;
 auth.onAuthStateChanged(async (user) => {
   if (!user) {
+    _bootedUid = null;
     if (accountStatusUnsub) accountStatusUnsub();
     try {
       localStorage.removeItem("nexa_signed_in");
@@ -854,6 +865,8 @@ auth.onAuthStateChanged(async (user) => {
 
   currentUser = user;
   window.currentUser = user;
+  if (_bootedUid === user.uid) return;
+  _bootedUid = user.uid;
   // Device-local PIN gate: shown once per browser session when App Lock is on.
   // Runs before the app paints so no chat content flashes behind the lock.
   maybeShowAppLock();
@@ -893,7 +906,49 @@ auth.onAuthStateChanged(async (user) => {
 
   initPeerJS();
 
-  await loadProfile();
+  const warm = hasWarmBootCache(user.uid);
+  const profilePromise = loadProfile();
+  if (warm) {
+    // Instant smooth native-app reveal for returning users: start every live
+    // listener in parallel and lift the minimal logo splash immediately on the
+    // next paint frame — zero waiting on Firestore round-trips.
+    startUsersListener();
+    startSharedPresenceListener();
+    startConnectionsListener();
+    startFollowsListener();
+    checkProfileUrlParam();
+    loadInitialChatTimestamps();
+    setupHeartbeat();
+    startDisappearSweep();
+    initTabSwipe();
+    loadUnreadCounts();
+    listenIncoming();
+    initPWA();
+    updateOnline(true);
+    maybeReopenLastChat();
+    listenMyGroups();
+    listenMyChannels();
+    listenDiscoverChannels();
+    maybeReopenLastChannel();
+    syncDesktopIdle();
+    checkGroupInviteUrlParam();
+    checkChannelInviteUrlParam();
+    checkVideoUrlParam();
+    checkChannelPostUrlParam();
+    requestAnimationFrame(() => {
+      try {
+        const landOnChats = !!(selectedUser || selectedGroup || selectedChannel);
+        switchTab(landOnChats ? 'chats' : 'stories');
+      } catch (e) {}
+      nexaBootFinish();
+    });
+    checkReturningUserWelcome();
+    checkAppUpdate();
+    flushPendingPushHistory();
+    return;
+  }
+
+  await profilePromise;
   nexaBootStep('profile');
 
   if (!profileSetupRequired) {
@@ -1128,13 +1183,13 @@ function revealNexaApp() {
   requestAnimationFrame(() => {
     splash.classList.add('nexa-done');
     try { updateNavIndicator(currentTab); } catch (e) {}
-    // Must outlast the .nexa-done transition (.3s) or the node disappears
+    // Must outlast the .nexa-done transition (.22s) or the node disappears
     // while it is still fading and the reveal looks like a cut.
     setTimeout(() => {
       splash.style.display = 'none';
-    }, 380);
+    }, 260);
     // Reveal is committing — the dashboard is settled; show the welcome then.
-    setTimeout(flushWelcomeToast, 250);
+    setTimeout(flushWelcomeToast, 180);
   });
 }
 /* Safety timeout: never trap the user behind the splash if init hangs. This is

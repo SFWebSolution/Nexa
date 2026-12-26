@@ -212,16 +212,21 @@
     var label = COUNTDOWN_LABEL[season];
     if (!label) return;
     if (document.getElementById('seCountdown')) return;
+    // Mount inline inside the Home pane slot only — never float fixed over chats.
+    var host = document.getElementById('seCountdownSlot');
+    if (!host) return;
 
     var card = document.createElement('div');
     card.id = 'seCountdown';
     card.className = 'se-countdown';
     card.innerHTML =
-      '<button class="se-countdown-close" type="button" aria-label="Dismiss">\u00d7</button>' +
-      '<div class="se-countdown-label"></div>' +
+      '<div class="se-countdown-copy">' +
+        '<div class="se-countdown-label"></div>' +
+        '<div class="se-countdown-sub"></div>' +
+      '</div>' +
       '<div class="se-countdown-value"></div>' +
-      '<div class="se-countdown-sub"></div>';
-    document.body.appendChild(card);
+      '<button class="se-countdown-close" type="button" aria-label="Dismiss">\u00d7</button>';
+    host.appendChild(card);
 
     var labelEl = card.querySelector('.se-countdown-label');
     var valueEl = card.querySelector('.se-countdown-value');
