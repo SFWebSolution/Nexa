@@ -8950,10 +8950,9 @@ function buildMessage(id, msg, fromMe) {
     inner += `<div class="reply-quote reply-quote-clickable" data-reply-to="${replyTarget}" onclick="scrollToMsg('${replyTarget}')"><div class="reply-quote-author"><i data-lucide="corner-up-left" style="width: 11px; height: 11px; vertical-align: -1px; margin-right: 4px;"></i>${rAuthor}</div><div class="reply-quote-text">${linkify(typeof rText === "string" ? rText : "(message)")}</div></div>`;
   }
 
-  // Forwarded label
+  // Forwarded label (WhatsApp-style: clean "Forwarded" without exposing sender IDs)
   if (msg.forwarded) {
-    const fFrom = msg.forwardedFrom ? ` from ${escapeHtml(msg.forwardedFrom)}` : '';
-    inner += `<div class="forwarded-label"><i data-lucide="forward" style="width: 12px; height: 12px;"></i> Forwarded${fFrom}</div>`;
+    inner += `<div class="forwarded-label"><i data-lucide="forward" style="width: 12px; height: 12px;"></i> Forwarded</div>`;
   }
 
   // In-chat group/channel invite card (WhatsApp-style Follow/Join
@@ -15978,6 +15977,13 @@ function restoreInstantState() {
       if (dc) deletedChats = JSON.parse(dc);
     } catch (e) {}
 
+    // Accepted connections MUST be restored BEFORE renderUsers() — otherwise
+    // isConnectedTo() returns false and wipes the instant-painted chat list!
+    try {
+      const connRaw = localStorage.getItem("nexa_connections_" + uid);
+      if (connRaw) myConnections = JSON.parse(connRaw) || {};
+    } catch (e) {}
+
     // The user list itself (names, avatars) — renders instantly.
     try {
       const saved = localStorage.getItem("nexa_cached_users_" + uid);
@@ -16912,10 +16918,9 @@ function buildGroupMessage(id, msg, fromMe) {
     inner += `<div class="reply-quote reply-quote-clickable" data-reply-to="${replyTarget}" onclick="scrollToGroupMsg('${replyTarget}')"><div class="reply-quote-author"><i data-lucide="corner-up-left" style="width: 11px; height: 11px; vertical-align: -1px; margin-right: 4px;"></i>${rAuthor}</div><div class="reply-quote-text">${linkify(typeof rText === "string" ? rText : "(message)")}</div></div>`;
   }
 
-  // 2b. Forwarded label
+  // 2b. Forwarded label (clean "Forwarded" without exposing sender IDs)
   if (msg.forwarded) {
-    const fFrom = msg.forwardedFrom ? ` from ${escapeHtml(msg.forwardedFrom)}` : '';
-    inner += `<div class="forwarded-label"><i data-lucide="forward" style="width: 12px; height: 12px;"></i> Forwarded${fFrom}</div>`;
+    inner += `<div class="forwarded-label"><i data-lucide="forward" style="width: 12px; height: 12px;"></i> Forwarded</div>`;
   }
 
   // 2b2. In-chat group/channel invite card (renders even inside group streams)
@@ -18638,7 +18643,7 @@ function renderChannelPostsList(posts) {
           </div>
         </div>
         ${replyQuoteHtml}
-        ${post.forwarded ? `<div class="forwarded-label" style="margin-bottom: 6px;"><i data-lucide="forward" style="width: 12px; height: 12px;"></i> Forwarded${post.forwardedFrom ? ` from ${escapeHtml(post.forwardedFrom)}` : ''}</div>` : ''}
+        ${post.forwarded ? `<div class="forwarded-label" style="margin-bottom: 6px;"><i data-lucide="forward" style="width: 12px; height: 12px;"></i> Forwarded</div>` : ''}
         ${mediaHtml}
         ${bodyText ? `<div class="channel-post-text">${formatMessageText(bodyText)}</div>` : ''}
         ${bodyText ? maybeTranslationStrip(post.id, bodyText, post.authorUid === currentUser.uid) : ''}
@@ -20368,8 +20373,7 @@ async function executeForward() {
           senderName: senderName,
           senderAvatar: currentUser.photoURL || 'https://i.imgur.com/HeIi0wU.png',
           createdAt: Date.now(),
-          forwarded: true,
-          forwardedFrom: msg.senderName || msg.from || 'Unknown'
+          forwarded: true
         };
         if (msg.text) payload.text = msg.text;
         if (msg.image) payload.image = msg.image;
@@ -20396,14 +20400,14 @@ async function executeForward() {
         continue;
       } else {
         // Forward to 1:1 contact
+        const nowTs = Date.now();
         const payload = {
           from: currentUser.uid,
           to: targetId,
-          messageId: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8),
-          createdAt: Date.now(),
+          messageId: "m_" + nowTs + "_" + Math.random().toString(36).slice(2, 8),
+          createdAt: nowTs,
           read: false,
-          forwarded: true,
-          forwardedFrom: msg.senderName || msg.from || 'Unknown'
+          forwarded: true
         };
         if (msg.text) payload.text = msg.text;
         if (msg.image) payload.image = msg.image;
@@ -20413,6 +20417,16 @@ async function executeForward() {
         if (msg.caption) payload.caption = msg.caption;
 
         await db.collection('chats').add(cleanPayload(payload));
+        if (deletedChats[targetId]) {
+          delete deletedChats[targetId];
+          saveDeletedChats();
+        }
+        if (!latestMsgTime[targetId] || nowTs > latestMsgTime[targetId]) {
+          latestMsgTime[targetId] = nowTs;
+          latestMsgText[targetId] = msgPreviewText(payload);
+          saveLatestMsgState();
+          scheduleRender();
+        }
         notifyPeerOfMessage(payload);
       }
       successCount++;
