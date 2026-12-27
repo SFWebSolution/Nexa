@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v52-deeplink-warmboot';
+const CACHE_NAME = 'nexa-v53-watch-share-fix';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

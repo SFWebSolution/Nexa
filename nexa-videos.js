@@ -1735,16 +1735,13 @@
     } catch (e) {}
   }
 
-  // Share links go to the backend's per-video landing page so the preview card
-  // carries THIS video's thumbnail and caption. watch.html is a static file, so
-  // every video link previewed with the same generic Nexa image.
-  const SHARE_CARD_ORIGIN = 'https://nexa-backend-e6pq.onrender.com';
-  /* The share card is rendered by the backend, which cannot know whether an id
-     is a video or a photo from the URL alone - that is why a photo's link used
-     to preview as a video. `?t=photo` tells it which card to build. */
+  // Route video/Moment share links straight to watch.html (HTTP 200, verified
+  // Android App Link, auto-routes Moments via ?t=photo) while the backend's
+  // /s/video/:id endpoint is returning HTTP 500.
+  const SHARE_WATCH_ORIGIN = 'https://nexa-qydr.onrender.com';
   function shareUrlFor(id) {
-    return SHARE_CARD_ORIGIN + '/s/video/' + encodeURIComponent(id) +
-      (state.kind === 'photo' ? '?t=photo' : '');
+    return SHARE_WATCH_ORIGIN + '/watch.html?v=' + encodeURIComponent(id) +
+      (state.kind === 'photo' ? '&t=photo' : '');
   }
 
   // The badge label is ROUNDED ("1.2k"), so re-parsing it to do +1 is lossy —
