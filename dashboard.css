@@ -1391,12 +1391,10 @@ select:focus-visible {
 
 .msg.me .bubble:hover {
   box-shadow: 0 7px 24px rgba(79, 143, 255, 0.38);
-  transform: translateY(-1px);
 }
 
 .msg.them .bubble:hover {
   box-shadow: 0 5px 20px rgba(0, 0, 0, 0.35);
-  transform: translateY(-1px);
 }
 
 .msg-text {
@@ -19860,8 +19858,8 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
   animation: csdPop 0.16s ease-out;
 }
 @keyframes csdPop {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .csd-head {
   display: flex;
@@ -19936,7 +19934,6 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
 }
 .csd-item:hover {
   background: var(--primary-soft);
-  transform: translateY(-1px);
 }
 .csd-item:active { transform: scale(0.94); }
 .csd-emoji {
@@ -20068,4 +20065,34 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
   .sticker-anim-wave {
     animation: none !important;
   }
+}
+
+/* ── Global Anti-Shake Stability Lock ───────────────────────────────────── */
+html, body {
+  overflow-x: clip;
+}
+.messages,
+.users,
+.comm-info-scroll,
+.home-pane,
+.settings-pane,
+.csd-grid {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+@media (hover: none) {
+  .bubble:hover,
+  .user-item:hover,
+  .home-tile:hover,
+  .csd-item:hover,
+  .s-tab-btn:hover,
+  .comm-member-row:hover {
+    transform: none !important;
+  }
+}
+/* Prevent late layout shift when chat/info modals open on mobile */
+.msg,
+.msg-row,
+.bubble {
+  will-change: auto;
 }
