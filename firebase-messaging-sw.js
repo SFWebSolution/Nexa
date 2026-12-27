@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v53-watch-share-fix';
+const CACHE_NAME = 'nexa-v54-read-quota-fix';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
