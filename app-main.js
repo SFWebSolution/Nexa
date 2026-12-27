@@ -22056,27 +22056,122 @@ function selectStickerPack(pack) {
   renderStickerDrawer();
 }
 
+// Set window.NEXA_GIPHY_API_KEY (or save a free key from developers.giphy.com)
+// to enable live GIPHY trending & search inside the chat GIFs tab.
+let _giphyResults = [];
+let _giphyQuery = '';
+let _giphyDebounce = null;
+let _giphyLoading = false;
+
+function _getGiphyKey() {
+  try {
+    return String(window.NEXA_GIPHY_API_KEY || localStorage.getItem('nexa_giphy_api_key') || '').trim();
+  } catch (e) { return ''; }
+}
+
+function saveGiphyApiKey() {
+  const inp = document.getElementById('csdGiphyKeyInp');
+  const key = inp ? inp.value.trim() : '';
+  if (!key) {
+    if (typeof showNotifToast === 'function') showNotifToast('Paste your GIPHY API key first.', 'info');
+    return;
+  }
+  try { localStorage.setItem('nexa_giphy_api_key', key); } catch (e) {}
+  if (typeof showNotifToast === 'function') showNotifToast('GIPHY key saved!', 'success');
+  fetchGiphyGifs(_giphyQuery);
+}
+
+function handleGiphySearchInput(val) {
+  _giphyQuery = String(val || '');
+  clearTimeout(_giphyDebounce);
+  _giphyDebounce = setTimeout(() => fetchGiphyGifs(_giphyQuery), 350);
+}
+
+async function fetchGiphyGifs(query) {
+  const key = _getGiphyKey();
+  if (!key) { renderStickerDrawer(); return; }
+  _giphyLoading = true;
+  renderStickerDrawer();
+  try {
+    const q = String(query || '').trim();
+    const endpoint = q
+      ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&limit=20&rating=pg-13`
+      : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(key)}&limit=20&rating=pg-13`;
+    const res = await fetch(endpoint);
+    if (!res.ok) throw new Error('GIPHY HTTP ' + res.status);
+    const data = await res.json();
+    _giphyResults = (data && Array.isArray(data.data) ? data.data : []).map(g => {
+      const imgs = g.images || {};
+      const url = (imgs.fixed_width && imgs.fixed_width.url) || (imgs.downsized && imgs.downsized.url) || (imgs.original && imgs.original.url) || '';
+      const thumb = (imgs.fixed_width_small && imgs.fixed_width_small.url) || url;
+      return url ? { id: 'gp_' + g.id, url, thumb, label: (g.title || 'GIF').slice(0, 20) } : null;
+    }).filter(Boolean);
+  } catch (err) {
+    console.warn('GIPHY search failed:', err);
+    _giphyResults = [];
+    if (typeof showNotifToast === 'function') showNotifToast('Could not load GIPHY results. Check key or connection.', 'error');
+  } finally {
+    _giphyLoading = false;
+    if (_activeStickerPack === 'gifs') renderStickerDrawer();
+  }
+}
+
 function renderStickerDrawer() {
   const grid = document.getElementById('csdGrid');
   if (!grid) return;
 
   if (_activeStickerPack === 'gifs') {
-    const gifs = _loadStoredStickers('gifs');
-    const barHtml = `<div class="csd-gif-bar">
-      <input type="url" id="csdGifUrlInp" class="csd-gif-inp" placeholder="Paste GIF link (.gif) or upload…" onkeydown="if(event.key==='Enter')saveGifFromUrl()">
-      <button type="button" class="csd-gif-btn" onclick="saveGifFromUrl()">Add</button>
+    const key = _getGiphyKey();
+    const savedGifs = _loadStoredStickers('gifs');
+    const searchBar = `<div class="csd-gif-bar">
+      <input type="search" id="csdGiphySearchInp" class="csd-gif-inp" value="${escapeHtml(_giphyQuery)}" placeholder="Search GIPHY GIFs…" oninput="handleGiphySearchInput(this.value)">
+      <button type="button" class="csd-gif-btn" onclick="fetchGiphyGifs(document.getElementById('csdGiphySearchInp').value)">Search</button>
       <button type="button" class="csd-gif-btn" style="background:var(--bg-3);color:var(--text-0);" onclick="triggerCustomStickerUpload()">Upload</button>
     </div>`;
-    if (!gifs.length) {
-      grid.innerHTML = barHtml + `<div class="csd-empty">Upload any animated GIF from your device or paste a direct .gif link to save &amp; send it here!</div>`;
+
+    if (!key) {
+      const keySetup = `<div class="csd-giphy-setup">
+        <div style="font-size:12px;color:var(--text-2);line-height:1.4;">To enable live <strong>GIPHY</strong> search, paste a free API key from <a href="https://developers.giphy.com/" target="_blank" rel="noopener noreferrer" style="color:var(--primary);">developers.giphy.com</a>:</div>
+        <div class="csd-gif-bar" style="margin:6px 0 0;">
+          <input type="text" id="csdGiphyKeyInp" class="csd-gif-inp" placeholder="GIPHY API key…" onkeydown="if(event.key==='Enter')saveGiphyApiKey()">
+          <button type="button" class="csd-gif-btn" onclick="saveGiphyApiKey()">Save</button>
+        </div>
+        <div class="csd-gif-bar" style="margin:8px 0 0;">
+          <input type="url" id="csdGifUrlInp" class="csd-gif-inp" placeholder="Or paste a direct .gif link…" onkeydown="if(event.key==='Enter')saveGifFromUrl()">
+          <button type="button" class="csd-gif-btn" style="background:var(--bg-3);color:var(--text-0);" onclick="saveGifFromUrl()">Add</button>
+        </div>
+      </div>`;
+      const savedHtml = savedGifs.map((s, idx) => `
+        <button type="button" class="csd-item" onclick="sendStickerFromDrawer(${idx})" title="${escapeHtml(s.label || 'GIF')}">
+          <button type="button" class="csd-del" onclick="event.stopPropagation();deleteSavedGif(${idx})" title="Remove">×</button>
+          <img class="csd-thumb" src="${safeMediaUrl(s.url)}" alt="${escapeHtml(s.label || 'GIF')}" loading="lazy">
+        </button>
+      `).join('');
+      grid.innerHTML = searchBar + keySetup + savedHtml;
       return;
     }
-    grid.innerHTML = barHtml + gifs.map((s, idx) => `
-      <button type="button" class="csd-item" onclick="sendStickerFromDrawer(${idx})" title="${escapeHtml(s.label || 'GIF')}">
-        <button type="button" class="csd-del" onclick="event.stopPropagation();deleteSavedGif(${idx})" title="Remove">×</button>
-        <img class="csd-thumb" src="${safeMediaUrl(s.url)}" alt="${escapeHtml(s.label || 'GIF')}" loading="lazy">
+
+    if (!_giphyResults.length && !_giphyLoading && !_giphyQuery) {
+      setTimeout(() => { if (_activeStickerPack === 'gifs' && !_giphyLoading && !_giphyResults.length) fetchGiphyGifs(''); }, 0);
+    }
+
+    if (_giphyLoading) {
+      grid.innerHTML = searchBar + `<div class="csd-empty">Searching GIPHY…</div>`;
+      return;
+    }
+
+    const displayList = _giphyResults.length ? _giphyResults : savedGifs;
+    if (!displayList.length) {
+      grid.innerHTML = searchBar + `<div class="csd-empty">No GIFs found. Try another search or upload one.</div>`;
+      return;
+    }
+
+    grid.innerHTML = searchBar + displayList.map((s, idx) => `
+      <button type="button" class="csd-item" onclick="sendGiphyOrSavedGif(${idx})" title="${escapeHtml(s.label || 'GIF')}">
+        ${_giphyResults.length ? '' : `<button type="button" class="csd-del" onclick="event.stopPropagation();deleteSavedGif(${idx})" title="Remove">×</button>`}
+        <img class="csd-thumb" src="${safeMediaUrl(s.thumb || s.url)}" alt="${escapeHtml(s.label || 'GIF')}" loading="lazy">
       </button>
-    `).join('');
+    `).join('') + `<div class="csd-giphy-attr">Powered by GIPHY</div>`;
     return;
   }
 
@@ -22109,6 +22204,12 @@ function renderStickerDrawer() {
       ${s.label ? `<span class="csd-label">${escapeHtml(s.label)}</span>` : ''}
     </button>`;
   }).join('');
+}
+
+function sendGiphyOrSavedGif(idx) {
+  const list = _giphyResults.length ? _giphyResults : _loadStoredStickers('gifs');
+  const item = list[idx];
+  if (item) sendChatSticker({ id: item.id, url: item.url, label: item.label || 'GIF' });
 }
 
 function sendStickerFromDrawer(idx) {

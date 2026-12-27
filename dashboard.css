@@ -20286,3 +20286,19 @@ html, body {
   cursor: pointer;
   white-space: nowrap;
 }
+.csd-giphy-setup {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-2) 85%, transparent);
+  border: 1px solid var(--border-dk);
+}
+.csd-giphy-attr {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  padding: 2px 0 4px;
+}
