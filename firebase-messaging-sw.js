@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v44-modern-ui';
+const CACHE_NAME = 'nexa-v45-bubble-width-fix';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
