@@ -20096,3 +20096,209 @@ html, body {
 .bubble {
   will-change: auto;
 }
+
+/* ── WhatsApp-style Sticker Maker Modal ─────────────────────────────────── */
+.sm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 11500;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.sm-overlay.open { display: flex; }
+.sm-card {
+  width: 100%;
+  max-width: 380px;
+  border-radius: 22px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-md);
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.sm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-dk);
+}
+.sm-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-0);
+}
+.sm-close {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 22px;
+  line-height: 1;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.sm-preview-wrap {
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: repeating-conic-gradient(rgba(148, 163, 184, 0.14) 0% 25%, transparent 0% 50%) 50% / 18px 18px;
+}
+#stickerMakerCanvas {
+  width: 210px;
+  height: 210px;
+  border-radius: 16px;
+  display: block;
+}
+.sm-controls {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sm-pill-btn {
+  border: 1px solid var(--border-md);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.sm-pill-btn:hover { background: var(--primary-soft); color: var(--primary); }
+.sm-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-md);
+  background: var(--bg-2);
+  color: var(--text-0);
+  font-size: 13.5px;
+}
+.sm-swatches {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sm-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border-md);
+  cursor: pointer;
+  padding: 0;
+}
+.sm-swatch.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.sm-select {
+  border-radius: 10px;
+  border: 1px solid var(--border-md);
+  background: var(--bg-2);
+  color: var(--text-0);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+}
+.sm-emojis {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sm-emojis::-webkit-scrollbar { display: none; }
+.sm-emoji-btn {
+  border: 1px solid var(--border-dk);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 16px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sm-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border-dk);
+}
+.sm-btn-ghost,
+.sm-btn-primary {
+  border: none;
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sm-btn-ghost {
+  background: var(--bg-2);
+  color: var(--text-1);
+}
+.sm-btn-primary {
+  background: var(--primary);
+  color: #fff;
+}
+.csd-gif-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.csd-gif-inp {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-md);
+  background: var(--bg-2);
+  color: var(--text-0);
+  font-size: 12px;
+}
+.csd-gif-btn {
+  border: none;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.csd-giphy-setup {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-2) 85%, transparent);
+  border: 1px solid var(--border-dk);
+}
+.csd-giphy-attr {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  padding: 2px 0 4px;
+}
