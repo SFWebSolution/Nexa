@@ -10288,6 +10288,21 @@ input:user-valid {
   max-height: calc(100vh - max(16px, 4vh) - 16px);
 }
 
+/* Use dynamic viewport height on mobile WebViews so the card doesn't jump
+   when system bars or toolbars settle, and disable the duplicate child
+   opacity animation inside the backdrop-filter overlay (prevents flicker). */
+@supports (height: 100dvh) {
+  .comm-modal-card {
+    height: calc(100dvh - max(16px, 4vh) - 16px);
+    max-height: calc(100dvh - max(16px, 4vh) - 16px);
+  }
+}
+
+.comm-modal-overlay.active .comm-modal-card {
+  animation: none;
+  transform: translateZ(0);
+}
+
 @keyframes commModalFade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -19442,3 +19457,187 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
 .user-item .user-preview {
   line-height: 1.35;
 }
+
+/* ── In-app Camera Video Recorder (Stories & Videos) ───────────────────── */
+.ncr-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.ncr-overlay.active { opacity: 1; }
+.ncr-progress {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.16);
+  z-index: 3;
+}
+.ncr-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #ef4444;
+  transition: width 0.2s linear;
+}
+.ncr-top {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ncr-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ncr-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.48);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ncr-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+}
+.ncr-timer.recording .ncr-dot {
+  background: #ef4444;
+  animation: ncrPulse 1s infinite ease-in-out;
+}
+@keyframes ncrPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.ncr-stage {
+  flex: 1 1 auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+}
+.ncr-title-hint {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+.ncr-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+.ncr-video.mirrored { transform: scaleX(-1); }
+.ncr-err {
+  position: absolute;
+  padding: 16px 20px;
+  max-width: 300px;
+  border-radius: 14px;
+  background: rgba(24, 24, 27, 0.92);
+  color: #fff;
+  text-align: center;
+  font-size: 13.5px;
+}
+.ncr-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ncr-live-controls,
+.ncr-review-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.ncr-shutter {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  background: rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.ncr-shutter-inner {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #ef4444;
+  transition: width 0.15s ease, height 0.15s ease, border-radius 0.15s ease;
+}
+.ncr-shutter.recording .ncr-shutter-inner {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+.ncr-btn {
+  padding: 11px 22px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+}
+.ncr-btn-ghost {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.ncr-btn-primary {
+  background: var(--primary, #166fe5);
+  color: #fff;
+}
+.nv-pick-record {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(239, 68, 68, 0.9);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nv-pick-record:active { transform: scale(0.97); }

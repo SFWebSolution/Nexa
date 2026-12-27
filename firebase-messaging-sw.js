@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v42-clean-splash';
+const CACHE_NAME = 'nexa-v43-sharp-update';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

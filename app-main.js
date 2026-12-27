@@ -15376,6 +15376,278 @@ function previewStatusVideo(e) {
   reader.readAsDataURL(file);
 }
 
+// ── In-app Camera Video Recorder (shared by Stories & Videos) ─────────────
+window.nexaOpenVideoRecorder = function (opts) {
+  opts = opts || {};
+  const maxSeconds = Math.max(5, Math.min(300, Number(opts.maxSeconds) || 60));
+  const title = opts.title || 'Record Video';
+  const onRecorded = typeof opts.onRecorded === 'function' ? opts.onRecorded : null;
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    if (typeof showNotifToast === 'function') {
+      showNotifToast('Camera recording is not supported on this device/browser.', 'error');
+    } else {
+      alert('Camera recording is not supported on this device/browser.');
+    }
+    return;
+  }
+
+  let overlay = document.getElementById('nexaCamRecorder');
+  if (overlay) overlay.remove();
+
+  overlay = document.createElement('div');
+  overlay.id = 'nexaCamRecorder';
+  overlay.className = 'ncr-overlay';
+  overlay.innerHTML = `
+    <div class="ncr-progress"><div class="ncr-progress-fill" id="ncrProgressFill"></div></div>
+    <div class="ncr-top">
+      <button type="button" class="ncr-icon-btn" id="ncrCloseBtn" aria-label="Close camera">
+        <i data-lucide="x" style="width:22px;height:22px;"></i>
+      </button>
+      <div class="ncr-timer" id="ncrTimer">
+        <span class="ncr-dot"></span>
+        <span id="ncrTimerText">0:00 / ${Math.floor(maxSeconds / 60)}:${String(maxSeconds % 60).padStart(2, '0')}</span>
+      </div>
+      <button type="button" class="ncr-icon-btn" id="ncrFlipBtn" aria-label="Switch camera">
+        <i data-lucide="refresh-cw" style="width:20px;height:20px;"></i>
+      </button>
+    </div>
+    <div class="ncr-stage">
+      <div class="ncr-title-hint" id="ncrTitleHint">${escapeHtml(title)}</div>
+      <video id="ncrLiveVideo" class="ncr-video mirrored" autoplay playsinline muted></video>
+      <video id="ncrPlaybackVideo" class="ncr-video" playsinline loop controls style="display:none;"></video>
+      <div class="ncr-err" id="ncrErr" style="display:none;"></div>
+    </div>
+    <div class="ncr-bottom">
+      <div class="ncr-live-controls" id="ncrLiveControls">
+        <button type="button" class="ncr-shutter" id="ncrShutterBtn" aria-label="Start recording">
+          <span class="ncr-shutter-inner"></span>
+        </button>
+      </div>
+      <div class="ncr-review-controls" id="ncrReviewControls" style="display:none;">
+        <button type="button" class="ncr-btn ncr-btn-ghost" id="ncrRetakeBtn">Retake</button>
+        <button type="button" class="ncr-btn ncr-btn-primary" id="ncrUseBtn">Use Video</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  if (window.lucide) {
+    try { lucide.createIcons({ root: overlay }); } catch (e) { lucide.createIcons(); }
+  }
+
+  const liveVideo = overlay.querySelector('#ncrLiveVideo');
+  const playbackVideo = overlay.querySelector('#ncrPlaybackVideo');
+  const closeBtn = overlay.querySelector('#ncrCloseBtn');
+  const flipBtn = overlay.querySelector('#ncrFlipBtn');
+  const shutterBtn = overlay.querySelector('#ncrShutterBtn');
+  const liveControls = overlay.querySelector('#ncrLiveControls');
+  const reviewControls = overlay.querySelector('#ncrReviewControls');
+  const retakeBtn = overlay.querySelector('#ncrRetakeBtn');
+  const useBtn = overlay.querySelector('#ncrUseBtn');
+  const timerEl = overlay.querySelector('#ncrTimer');
+  const timerText = overlay.querySelector('#ncrTimerText');
+  const progressFill = overlay.querySelector('#ncrProgressFill');
+  const errEl = overlay.querySelector('#ncrErr');
+
+  let facingMode = 'user';
+  let stream = null;
+  let recorder = null;
+  let chunks = [];
+  let recordedBlob = null;
+  let recordedMime = 'video/webm';
+  let playbackUrl = null;
+  let tickTimer = null;
+  let startedAt = 0;
+  let isRecording = false;
+  let closed = false;
+
+  const fmt = (sec) => {
+    const s = Math.max(0, Math.floor(sec));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  };
+
+  function pickMime() {
+    const candidates = [
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm',
+      'video/mp4'
+    ];
+    for (const m of candidates) {
+      try { if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m; } catch (e) {}
+    }
+    return '';
+  }
+
+  function stopStream() {
+    if (stream) {
+      stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+      stream = null;
+    }
+    if (liveVideo) liveVideo.srcObject = null;
+  }
+
+  function clearPlayback() {
+    if (playbackVideo) {
+      try { playbackVideo.pause(); } catch (e) {}
+      playbackVideo.removeAttribute('src');
+      playbackVideo.load();
+      playbackVideo.style.display = 'none';
+    }
+    if (playbackUrl) {
+      try { URL.revokeObjectURL(playbackUrl); } catch (e) {}
+      playbackUrl = null;
+    }
+  }
+
+  function cleanup() {
+    closed = true;
+    clearInterval(tickTimer);
+    tickTimer = null;
+    if (recorder && recorder.state !== 'inactive') {
+      try { recorder.onstop = null; recorder.stop(); } catch (e) {}
+    }
+    recorder = null;
+    stopStream();
+    clearPlayback();
+    overlay.remove();
+  }
+
+  async function startCamera() {
+    stopStream();
+    errEl.style.display = 'none';
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: { echoCancellation: true, noiseSuppression: true }
+      });
+      if (closed) { stopStream(); return; }
+      liveVideo.classList.toggle('mirrored', facingMode === 'user');
+      liveVideo.style.display = '';
+      liveVideo.srcObject = stream;
+      await liveVideo.play().catch(() => {});
+    } catch (e) {
+      errEl.textContent = 'Camera/microphone access denied or unavailable.';
+      errEl.style.display = 'block';
+    }
+  }
+
+  function updateTimer() {
+    const elapsed = (Date.now() - startedAt) / 1000;
+    timerText.textContent = `${fmt(elapsed)} / ${fmt(maxSeconds)}`;
+    progressFill.style.width = `${Math.min(100, (elapsed / maxSeconds) * 100)}%`;
+    if (elapsed >= maxSeconds) stopRecording();
+  }
+
+  function startRecording() {
+    if (!stream || isRecording) return;
+    chunks = [];
+    recordedBlob = null;
+    const mime = pickMime();
+    try {
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      recordedMime = recorder.mimeType || mime || 'video/webm';
+    } catch (e) {
+      recorder = new MediaRecorder(stream);
+      recordedMime = recorder.mimeType || 'video/webm';
+    }
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+    recorder.onstop = () => {
+      clearInterval(tickTimer);
+      tickTimer = null;
+      isRecording = false;
+      shutterBtn.classList.remove('recording');
+      timerEl.classList.remove('recording');
+      flipBtn.disabled = false;
+      if (closed || !chunks.length) return;
+      recordedBlob = new Blob(chunks, { type: recordedMime });
+      clearPlayback();
+      playbackUrl = URL.createObjectURL(recordedBlob);
+      stopStream();
+      liveVideo.style.display = 'none';
+      playbackVideo.src = playbackUrl;
+      playbackVideo.style.display = '';
+      playbackVideo.play().catch(() => {});
+      liveControls.style.display = 'none';
+      reviewControls.style.display = 'flex';
+      flipBtn.style.visibility = 'hidden';
+    };
+    recorder.start(250);
+    isRecording = true;
+    startedAt = Date.now();
+    shutterBtn.classList.add('recording');
+    timerEl.classList.add('recording');
+    flipBtn.disabled = true;
+    progressFill.style.width = '0%';
+    tickTimer = setInterval(updateTimer, 200);
+    updateTimer();
+  }
+
+  function stopRecording() {
+    if (recorder && recorder.state !== 'inactive') {
+      try { recorder.stop(); } catch (e) {}
+    }
+  }
+
+  closeBtn.onclick = cleanup;
+  flipBtn.onclick = () => {
+    if (isRecording) return;
+    facingMode = facingMode === 'user' ? 'environment' : 'user';
+    startCamera();
+  };
+  shutterBtn.onclick = () => {
+    if (isRecording) stopRecording();
+    else startRecording();
+  };
+  retakeBtn.onclick = () => {
+    clearPlayback();
+    recordedBlob = null;
+    chunks = [];
+    progressFill.style.width = '0%';
+    timerText.textContent = `0:00 / ${fmt(maxSeconds)}`;
+    reviewControls.style.display = 'none';
+    liveControls.style.display = 'flex';
+    flipBtn.style.visibility = 'visible';
+    startCamera();
+  };
+  useBtn.onclick = () => {
+    if (!recordedBlob) return;
+    const ext = /mp4/i.test(recordedMime) ? 'mp4' : 'webm';
+    const file = new File([recordedBlob], `nexa-video-${Date.now()}.${ext}`, { type: recordedMime || 'video/webm' });
+    cleanup();
+    if (onRecorded) onRecorded(file);
+  };
+
+  requestAnimationFrame(() => overlay.classList.add('active'));
+  startCamera();
+};
+
+function openStoryVideoRecorder() {
+  if (typeof window.nexaOpenVideoRecorder !== 'function') return;
+  window.nexaOpenVideoRecorder({
+    maxSeconds: 60,
+    title: 'Record Story',
+    onRecorded: (file) => {
+      statusFile = file;
+      statusTab = 'video';
+      document.querySelectorAll('.status-tab').forEach(el => el.classList.remove('active'));
+      const tabBtn = document.getElementById('tabRecordVideo');
+      if (tabBtn) tabBtn.classList.add('active');
+      const textInput = document.getElementById('statusTextInput');
+      if (textInput) {
+        textInput.style.display = 'block';
+        textInput.placeholder = 'Add caption (optional)…';
+      }
+      refreshStoryBgRow();
+      const url = URL.createObjectURL(file);
+      setStatusPreview(`<video src="${url}" style="width: 100%; height: 100%; object-fit: contain;" controls playsinline></video>`);
+      if (pendingStickerChoice) { const c = pendingStickerChoice; pendingStickerChoice = null; attachStorySticker(c); }
+    }
+  });
+}
+
 async function searchTrendingMusic() {
   const query = document.getElementById("musicSearchInput").value.trim();
   if (!query) return;
@@ -17301,17 +17573,11 @@ async function openGroupInfo() {
   document.getElementById('groupInfoMeta').textContent = `${selectedGroup.membersCount || 1} members`;
   document.getElementById('groupInfoDesc').textContent = selectedGroup.description || 'No description provided';
 
-  /* Show the modal BEFORE any await. It used to open after the members
-     round-trip, so tapping Info did nothing for a moment and then the card
-     appeared already mid-populate. Opening first makes the tap feel instant;
-     the members/media sections fill in underneath. */
-  modal.classList.add('active');
-  if (window.lucide) lucide.createIcons();
-
   const isOwner = selectedGroup.ownerUid === currentUser.uid;
   const isAdmin = isOwner || (selectedGroup.admins || []).includes(currentUser.uid);
 
-  // Edit avatar & details visibility for admins
+  // Edit avatar & details visibility for admins — set BEFORE showing modal so
+  // nothing pops or reflows while the modal fades in.
   const avatarBadge = document.getElementById('groupAvatarEditBadge');
   if (avatarBadge) avatarBadge.style.display = isAdmin ? 'flex' : 'none';
 
@@ -17333,10 +17599,24 @@ async function openGroupInfo() {
   const onlyAdminsCheck = document.getElementById('groupInfoOnlyAdminsCanPost');
   if (onlyAdminsCheck) onlyAdminsCheck.checked = !!selectedGroup.settings?.onlyAdminsCanPost;
 
-  // Load members
+  // Owner delete button
+  const deleteBtn = document.getElementById('groupDeleteBtn');
+  if (deleteBtn) deleteBtn.style.display = isOwner ? 'inline-flex' : 'none';
+
   const membersList = document.getElementById('groupInfoMembersList');
   if (membersList) {
     membersList.innerHTML = '<div style="color:var(--text-3);padding:10px;text-align:center;">Loading members…</div>';
+  }
+
+  /* Refresh icons inside the modal and show it BEFORE any await, with every
+     sync visibility toggle already settled so zero layout jump happens. */
+  if (window.lucide) {
+    try { lucide.createIcons({ root: modal }); } catch (e) { lucide.createIcons(); }
+  }
+  modal.classList.add('active');
+
+  // Load members
+  if (membersList) {
     try {
       const snap = await db.collection('groups').doc(selectedGroup.id).collection('members').get();
       currentGroupMembersList = [];
@@ -17348,10 +17628,6 @@ async function openGroupInfo() {
       console.error(err);
     }
   }
-
-  // Owner delete button
-  const deleteBtn = document.getElementById('groupDeleteBtn');
-  if (deleteBtn) deleteBtn.style.display = isOwner ? 'inline-flex' : 'none';
 
   // Load WhatsApp-style Shared Media
   loadGroupSharedMedia();
@@ -19397,16 +19673,11 @@ function openChannelInfo() {
   document.getElementById('channelInfoMeta').textContent = `${formatCount(selectedChannel.subscribersCount || 1)} subscribers • ${selectedChannel.category || 'General'}`;
   document.getElementById('channelInfoDesc').textContent = selectedChannel.description || 'No description';
 
-  /* Show the card before the async media fetch, same as the group panel: the
-     tap responds immediately and the media section fills in underneath instead
-     of the card appearing late and then shifting. */
-  modal.classList.add('active');
-  if (window.lucide) lucide.createIcons();
-
   const isOwner = selectedChannel.ownerUid === currentUser.uid;
   const isAdmin = isOwner || (selectedChannel.admins || []).includes(currentUser.uid);
 
-  // Edit avatar and metadata visibility for admins/owners
+  // Edit avatar and metadata visibility for admins/owners — settle BEFORE
+  // showing the modal so zero reflow/jump happens during open.
   const avatarBadge = document.getElementById('channelAvatarEditBadge');
   if (avatarBadge) avatarBadge.style.display = isAdmin ? 'flex' : 'none';
 
@@ -19482,6 +19753,11 @@ function openChannelInfo() {
       `;
     }).join('');
   }
+
+  if (window.lucide) {
+    try { lucide.createIcons({ root: modal }); } catch (e) { lucide.createIcons(); }
+  }
+  modal.classList.add('active');
 
   // Load WhatsApp-style Shared Media
   loadChannelSharedMedia();
