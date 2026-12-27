@@ -909,6 +909,9 @@ auth.onAuthStateChanged(async (user) => {
   const warm = hasWarmBootCache(user.uid);
   const profilePromise = loadProfile();
   if (warm) {
+    // Capture deep-link intent BEFORE check*UrlParam strips window.location.search,
+    // so warm-boot reveal never switches away from a shared video/moment/profile/post/invite.
+    const _hadDeepLink = /[?&](video|profile|joinGroup|joinChannel|post)=/.test(window.location.search || '');
     // Instant smooth native-app reveal for returning users: start every live
     // listener in parallel and lift the minimal logo splash immediately on the
     // next paint frame — zero waiting on Firestore round-trips.
@@ -925,11 +928,11 @@ auth.onAuthStateChanged(async (user) => {
     listenIncoming();
     initPWA();
     updateOnline(true);
-    maybeReopenLastChat();
+    if (!_hadDeepLink) maybeReopenLastChat();
     listenMyGroups();
     listenMyChannels();
     listenDiscoverChannels();
-    maybeReopenLastChannel();
+    if (!_hadDeepLink) maybeReopenLastChannel();
     syncDesktopIdle();
     checkGroupInviteUrlParam();
     checkChannelInviteUrlParam();
@@ -937,8 +940,10 @@ auth.onAuthStateChanged(async (user) => {
     checkChannelPostUrlParam();
     requestAnimationFrame(() => {
       try {
-        const landOnChats = !!(selectedUser || selectedGroup || selectedChannel);
-        switchTab(landOnChats ? 'chats' : 'stories');
+        if (!_hadDeepLink) {
+          const landOnChats = !!(selectedUser || selectedGroup || selectedChannel);
+          switchTab(landOnChats ? 'chats' : 'stories');
+        }
       } catch (e) {}
       nexaBootFinish();
     });

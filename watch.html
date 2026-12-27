@@ -257,8 +257,8 @@ function renderError(message) {
 // the link still works: it routes them through sign-in straight to the clip.
 function renderSignInGate() {
   body.innerHTML =
-    '<div class="wstatus">🔒 Sign in to Nexa to watch this video.</div>' +
-    '<button class="wbtn wbtn-primary" id="wgate">Sign in and watch</button>' +
+    '<div class="wstatus">' + (isPhoto ? '🔒 Sign in to Nexa to view this Moment.' : '🔒 Sign in to Nexa to watch this video.') + '</div>' +
+    '<button class="wbtn wbtn-primary" id="wgate">' + (isPhoto ? 'Sign in and view' : 'Sign in and watch') + '</button>' +
     '<a class="wbtn wbtn-ghost" href="/signup.html?next=' + encodeURIComponent("/watch.html?v=" + videoId + (isPhoto ? "&t=photo" : "")) + '">New to Nexa? Create an account</a>' +
     (isNativeApp() ? '' : '<div class="whint">Opens the Nexa app if you have it — otherwise continues in your browser.</div>');
   document.getElementById("wgate").addEventListener("click", () => {
