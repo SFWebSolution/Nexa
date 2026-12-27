@@ -202,7 +202,7 @@ function timeAgo(ms) {
 // alone is ambiguous. `?t=photo` (set by shareUrlFor in nexa-videos.js) is what
 // says which feed owns it - without it a shared Moment opens the video feed and
 // shows nothing.
-const isPhoto = new URLSearchParams(window.location.search).get("t") === "photo";
+let isPhoto = new URLSearchParams(window.location.search).get("t") === "photo";
 
 // The dashboard deep-link that opens this exact post in the right feed.
 function continueUrl() {
@@ -259,7 +259,7 @@ function renderSignInGate() {
   body.innerHTML =
     '<div class="wstatus">🔒 Sign in to Nexa to watch this video.</div>' +
     '<button class="wbtn wbtn-primary" id="wgate">Sign in and watch</button>' +
-    '<a class="wbtn wbtn-ghost" href="/signup.html?next=' + encodeURIComponent("/watch.html?v=" + videoId) + '">New to Nexa? Create an account</a>' +
+    '<a class="wbtn wbtn-ghost" href="/signup.html?next=' + encodeURIComponent("/watch.html?v=" + videoId + (isPhoto ? "&t=photo" : "")) + '">New to Nexa? Create an account</a>' +
     (isNativeApp() ? '' : '<div class="whint">Opens the Nexa app if you have it — otherwise continues in your browser.</div>');
   document.getElementById("wgate").addEventListener("click", () => {
     openAppOrFallback(isNativeApp() ? continueUrl() : loginUrl());
@@ -288,6 +288,7 @@ async function loadVideoInto(stage, url) {
 }
 
 function renderCard(v, signedIn) {
+  if (v && v.kind === "photo") isPhoto = true;
   const poster = safeUrl(v.thumbUrl) || "";
   const videoUrl = safeUrl(v.videoUrl);
   const dur = v.duration ? fmtDur(Number(v.duration) * 1000) : "";
