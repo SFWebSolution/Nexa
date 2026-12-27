@@ -1403,7 +1403,8 @@ select:focus-visible {
   font-size: 13.5px;
   line-height: 1.6;
   font-weight: 500;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .msg.them .msg-text {
@@ -19726,6 +19727,7 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
 
 /* Crisp modern message bubbles with refined depth */
 .msg .bubble {
+  max-width: 100%;
   border-radius: 18px;
   box-shadow: 0 1px 2px rgba(13, 24, 48, 0.06);
 }
@@ -19773,7 +19775,7 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
     padding-left: 12px;
     padding-right: 12px;
   }
-  .msg .bubble {
+  .msg {
     max-width: 86%;
   }
   .ncr-shutter {
@@ -19799,7 +19801,7 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
 
 /* Laptops & desktops (1025px+): subtle framed spaciousness */
 @media (min-width: 1025px) {
-  .msg .bubble {
+  .msg {
     max-width: min(68%, 620px);
   }
   .chat-header {
@@ -19817,7 +19819,7 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
 
 /* Wide screens (1440px+): generous reading rhythm */
 @media (min-width: 1440px) {
-  .msg .bubble {
+  .msg {
     max-width: min(62%, 680px);
   }
 }
