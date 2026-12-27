@@ -812,7 +812,7 @@
     syncFollowButtons();
     if (window.lucide) window.lucide.createIcons();
     setupObserver();
-    if (!feed.querySelector('.nv-card.nv-visible')) {
+    if (!state.focusVideoId && !feed.querySelector('.nv-card.nv-visible')) {
       const first = feed.querySelector('.nv-card');
       if (first) first.classList.add('nv-visible');
     }
@@ -869,12 +869,26 @@
     const feed = el('nvFeed');
     if (!feed) return;
     const jump = () => {
-      const card = feed.querySelector('.nv-card[data-id="' + id.replace(/["'\\]/g, '') + '"]');
+      const safeId = id.replace(/["'\\]/g, '');
+      const card = feed.querySelector('.nv-card[data-id="' + safeId + '"]');
       if (!card) return false;
+      // Pause every other video and clear active state so the top video never
+      // keeps playing over the deep-linked clip.
+      feed.querySelectorAll('.nv-card').forEach(c => {
+        if (c === card) return;
+        c.classList.remove('nv-visible', 'nv-playing');
+        const ov = c.querySelector('.nv-video');
+        if (ov && !ov.paused) { try { ov.pause(); } catch (e) {} }
+      });
+      state.activeId = id;
       card.scrollIntoView({ block: 'start' });
       card.classList.add('nv-visible');
       const video = card.querySelector('.nv-video');
-      if (video) tryPlay(video);
+      if (video) {
+        try { video.currentTime = 0; } catch (e) {}
+        tryPlay(video);
+        card.classList.add('nv-playing');
+      }
       state.focusVideoId = null;
       return true;
     };
@@ -884,8 +898,24 @@
     window.db.collection('videos').doc(id).get().then(d => {
       state.focusFetching = false;
       if (!d.exists) { state.focusVideoId = null; return; }
+      const data = Object.assign({ id: d.id }, d.data());
+      const docIsPhoto = data.kind === 'photo';
+      // If a shared link landed in the wrong feed (e.g. a Moment opened in
+      // Videos), route to the matching feed so it always displays.
+      if (docIsPhoto && state.kind !== 'photo') {
+        state.focusVideoId = null;
+        if (typeof window.openHomeMoments === 'function') window.openHomeMoments();
+        open(id, { kind: 'photo', hostId: 'nexaMomentsRoot' });
+        return;
+      }
+      if (!docIsPhoto && state.kind === 'photo') {
+        state.focusVideoId = null;
+        if (typeof window.openHomeVideos === 'function') window.openHomeVideos();
+        open(id, { kind: 'video', hostId: 'nexaVideosRoot' });
+        return;
+      }
       if (!state.videos.some(v => v.id === id)) {
-        state.videos = [Object.assign({ id: d.id }, d.data())].concat(state.videos);
+        state.videos = [data].concat(state.videos);
         renderFeed();
       }
       requestAnimationFrame(() => { if (state.focusVideoId) focusPendingVideo(); });
@@ -3081,6 +3111,7 @@
     state.posting = true;
     const postBtn = el('nvComposerPost');
     if (postBtn) { postBtn.disabled = true; postBtn.textContent = 'Posting\u2026'; }
+    const fileNames = state.pendingPhotos.map(p => (p && p.file && p.file.name) || '').filter(Boolean);
     setRing(true, 0, 'Uploading\u2026');
     uploadPhotos((pct, stage) => setRing(true, Math.min(99, pct), stage || 'Uploading\u2026'))
       .then(urls => {
@@ -3143,7 +3174,6 @@
     state.posting = true;
     const postBtn = el('nvComposerPost');
     if (postBtn) { postBtn.disabled = true; postBtn.textContent = 'Posting…'; }
-    const fileNames = state.pendingPhotos.map(p => (p && p.file && p.file.name) || '').filter(Boolean);
     setRing(true, 0, 'Uploading…');
 
     // Real byte progress 0->99 while uploading (never 100 until the bytes are
