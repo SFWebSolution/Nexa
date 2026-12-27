@@ -593,16 +593,16 @@ console.log("\n8) group/channel instant-open message cache");
     /serverShares > state\.sharesExact\[v\.id\]/.test(vids));
   ok("share has a clipboard + execCommand fallback",
     /function copyShareFallback\(id, payload\)/.test(vids) && /document\.execCommand\('copy'\)/.test(vids));
-  ok("share link points at the per-video preview card",
-    /const SHARE_CARD_ORIGIN = 'https:\/\/nexa-backend-e6pq\.onrender\.com';/.test(vids) &&
+  ok("share link points at the working watch page",
+    /const SHARE_WATCH_ORIGIN = 'https:\/\/nexa-qydr\.onrender\.com';/.test(vids) &&
     /function shareUrlFor\(id\) \{/.test(vids) &&
-    /SHARE_CARD_ORIGIN \+ '\/s\/video\/' \+ encodeURIComponent\(id\)/.test(vids));
-  /* A photo's link must tell the card renderer it is a Moment, otherwise the
+    /SHARE_WATCH_ORIGIN \+ '\/watch\.html\?v=' \+ encodeURIComponent\(id\)/.test(vids));
+  /* A photo's link must tell watch.html it is a Moment, otherwise the
      preview said "video" for a picture - and a VIDEO's link must stay clean. */
   ok("a photo share link is marked as a photo",
-    /state\.kind === 'photo' \? '\?t=photo' : ''/.test(vids));
+    /state\.kind === 'photo' \? '&t=photo' : ''/.test(vids));
   ok("a video share link carries no photo marker",
-    /SHARE_CARD_ORIGIN \+ '\/s\/video\/' \+ encodeURIComponent\(id\) \+\s*\n\s*\(state\.kind === 'photo'/.test(vids));
+    /SHARE_WATCH_ORIGIN \+ '\/watch\.html\?v=' \+ encodeURIComponent\(id\) \+\s*\r?\n\s*\(state\.kind === 'photo'/.test(vids));
 
   // ── Composer preview: sound + duration ────────────────────────────────────
   ok("composer preview is NOT hard-muted", /nv-composer-preview" id="nvComposerPreview" playsinline loop/.test(vids) &&

@@ -2377,10 +2377,29 @@ function nexaNoteQuotaError(err) {
   try { if (window.NexaMaintenance) window.NexaMaintenance.check(err); } catch (e) {}
 }
 
-function startUsersListener() {
-  loadCachedUsers();
+let _usersFetchInFlight = false;
+let _usersLastFetchAt = 0;
+const USERS_REFRESH_TTL_MS = 10 * 60 * 1000; // 10 min cache window
 
-  db.collection("users").onSnapshot(snap => {
+function startUsersListener(force) {
+  loadCachedUsers();
+  if (_usersFetchInFlight) return;
+  if (!force && _usersLastFetchAt && (Date.now() - _usersLastFetchAt) < USERS_REFRESH_TTL_MS && allUsersData.length) {
+    renderUsers();
+    nexaBootStep('users');
+    return;
+  }
+  _usersFetchInFlight = true;
+  if (usersListenerUnsub) { try { usersListenerUnsub(); } catch (e) {} usersListenerUnsub = null; }
+
+  // One-shot .get() instead of a permanent full-collection onSnapshot listener:
+  // previously every user update (bio/photo/token/followCount) re-fired reads on
+  // ALL open clients, and retries never cleared usersListenerUnsub (spawning
+  // duplicate listeners). Caching + 10-min TTL cuts Spark-plan reads massively.
+  db.collection("users").get().then(snap => {
+    _usersFetchInFlight = false;
+    _usersLastFetchAt = Date.now();
+    _usersListenerRetry = 0;
     allUsersData = [];
     const seenUids = new Set();
 
@@ -2418,19 +2437,21 @@ function startUsersListener() {
     // The chat list is the real "ready" signal — the dashboard is only worth
     // revealing once the user list has actually arrived from Firestore.
     nexaBootStep('users');
-  }, err => {
-    console.error('Users listener error:', err);
+  }).catch(err => {
+    _usersFetchInFlight = false;
+    console.error('Users fetch error:', err);
     nexaNoteQuotaError(err);
-    // Never leave the list stuck on "Loading users…". Fall back to the cache
-    // and retry the listener (a first-load hiccup then self-heals instead of
-    // requiring the user to close and reopen the app).
-    _usersListenerRetry += 1;
-    if (_usersListenerRetry <= 3) {
-      if (usersListenerUnsub) { try { usersListenerUnsub(); } catch (e) {} usersListenerUnsub = null; }
-      setTimeout(() => { if (!usersListenerUnsub) startUsersListener(); }, 1500 * _usersListenerRetry);
-    } else {
-      renderUsers();
+    const isQuota = err && (err.code === 'resource-exhausted' || /quota|resource-exhausted/i.test(String(err.message || '')));
+    // Never retry-storm when already over the Spark-plan quota.
+    if (!isQuota) {
+      _usersListenerRetry += 1;
+      if (_usersListenerRetry <= 2) {
+        setTimeout(() => { startUsersListener(true); }, 3000 * _usersListenerRetry);
+        return;
+      }
     }
+    renderUsers();
+    nexaBootStep('users');
   });
 }
 let usersListenerUnsub = null;
@@ -18270,22 +18291,34 @@ function handleSelectChannelItem(channelId) {
   if (chan) selectChannelFeed(chan);
 }
 
-// ── Public Discover Channels Directory ─────────────────────────────────────
+// ── Public Discover Channels Directory (one-shot cached fetch) ─────────────
 let unsubDiscoverChannels = null;
-function listenDiscoverChannels() {
-  if (unsubDiscoverChannels || !db) return;
-  unsubDiscoverChannels = db.collection('channels')
+let _discoverChannelsFetchedAt = 0;
+let _discoverChannelsInFlight = false;
+function listenDiscoverChannels(force) {
+  if (!db || _discoverChannelsInFlight) return;
+  if (!force && _discoverChannelsFetchedAt && (Date.now() - _discoverChannelsFetchedAt) < 10 * 60 * 1000 && discoverChannels.length) {
+    if (activeCommunitySubTab === 'channels') renderChannelsDiscover();
+    return;
+  }
+  _discoverChannelsInFlight = true;
+  db.collection('channels')
     .where('isPublic', '==', true)
-    .limit(50)
-    .onSnapshot(snap => {
+    .limit(30)
+    .get()
+    .then(snap => {
+      _discoverChannelsInFlight = false;
+      _discoverChannelsFetchedAt = Date.now();
       discoverChannels = [];
       snap.forEach(d => discoverChannels.push({ id: d.id, ...d.data() }));
       discoverChannels.sort((a, b) => (b.subscribersCount || 0) - (a.subscribersCount || 0));
       if (activeCommunitySubTab === 'channels') {
         renderChannelsDiscover();
       }
-    }, err => {
-      console.warn('Discover channels listener error:', err);
+    })
+    .catch(err => {
+      _discoverChannelsInFlight = false;
+      console.warn('Discover channels fetch error:', err);
       nexaNoteQuotaError(err);
     });
 }
