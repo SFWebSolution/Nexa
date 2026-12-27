@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v46-chat-stickers';
+const CACHE_NAME = 'nexa-v47-no-shake';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
