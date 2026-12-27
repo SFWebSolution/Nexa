@@ -9078,7 +9078,18 @@ function buildMessage(id, msg, fromMe) {
     // Universal file/document attachment — any file type (PDF, doc, zip, audio,
     // etc.). Audio files render an inline player so they can be listened to in
     // the chat; everything else renders a tappable card to open/download.
-    if (msg.fileUrl) {
+    if (msg.type === 'sticker' || msg.stickerUrl || msg.stickerEmoji) {
+      bubble.classList.add("sticker-bubble");
+      if (msg.stickerUrl) {
+        const sUrl = safeMediaUrl(msg.stickerUrl);
+        if (sUrl) {
+          inner += `<div class="chat-sticker-wrap"><img class="chat-sticker-img" src="${sUrl}" alt="${escapeHtml(msg.stickerLabel || 'Sticker')}" loading="lazy" draggable="false"></div>`;
+        }
+      } else if (msg.stickerEmoji) {
+        const animCls = msg.stickerAnim ? ` sticker-anim-${String(msg.stickerAnim).replace(/[^a-z-]/g, '')}` : '';
+        inner += `<div class="chat-sticker-wrap"><div class="chat-sticker-emoji${animCls}" aria-label="${escapeHtml(msg.stickerLabel || 'Sticker')}">${escapeHtml(msg.stickerEmoji)}</div>${msg.stickerLabel ? `<div class="chat-sticker-badge">${escapeHtml(msg.stickerLabel)}</div>` : ''}</div>`;
+      }
+    } else if (msg.fileUrl) {
       const fUrl = safeMediaUrl(msg.fileUrl);
       const fname = escapeHtml(msg.fileName || "Attachment");
       const fsize = msg.fileSize ? formatFileSize(msg.fileSize) : "";
@@ -17286,6 +17297,20 @@ function buildGroupMessage(id, msg, fromMe) {
     }
   }
 
+  // 5b. Sticker (borderless WhatsApp-style)
+  if (msg.type === 'sticker' || msg.stickerUrl || msg.stickerEmoji) {
+    bubble.classList.add("sticker-bubble");
+    if (msg.stickerUrl) {
+      const sUrl = safeMediaUrl(msg.stickerUrl);
+      if (sUrl) {
+        inner += `<div class="chat-sticker-wrap"><img class="chat-sticker-img" src="${sUrl}" alt="${escapeHtml(msg.stickerLabel || 'Sticker')}" loading="lazy" draggable="false"></div>`;
+      }
+    } else if (msg.stickerEmoji) {
+      const animCls = msg.stickerAnim ? ` sticker-anim-${String(msg.stickerAnim).replace(/[^a-z-]/g, '')}` : '';
+      inner += `<div class="chat-sticker-wrap"><div class="chat-sticker-emoji${animCls}" aria-label="${escapeHtml(msg.stickerLabel || 'Sticker')}">${escapeHtml(msg.stickerEmoji)}</div>${msg.stickerLabel ? `<div class="chat-sticker-badge">${escapeHtml(msg.stickerLabel)}</div>` : ''}</div>`;
+    }
+  }
+
   // 6. Generic File / Document Attachment
   if (msg.fileUrl) {
     const fUrl = safeMediaUrl(msg.fileUrl);
@@ -21953,3 +21978,235 @@ try {
     }
   });
 } catch (e) { console.warn('Nexa bridge exposure failed', e); }
+
+// ── WhatsApp-style Chat Stickers (Built-in + Custom Image/GIF Upload) ──────
+const NEXA_STICKER_PACKS = {
+  reactions: [
+    { id: 'r_laugh', emoji: '😂', label: 'LMAO', anim: 'bounce' },
+    { id: 'r_fire', emoji: '🔥', label: 'FIRE', anim: 'pulse' },
+    { id: 'r_love', emoji: '❤️', label: 'LOVE', anim: 'pulse' },
+    { id: 'r_clap', emoji: '👏', label: 'RESPECT', anim: 'bounce' },
+    { id: 'r_cry', emoji: '😭', label: 'DEAD', anim: 'bounce' },
+    { id: 'r_100', emoji: '💯', label: 'REAL', anim: 'pulse' },
+    { id: 'r_shock', emoji: '😱', label: 'WHOA', anim: 'wave' },
+    { id: 'r_wink', emoji: '😉', label: 'SMOOTH', anim: 'wave' },
+    { id: 'r_ok', emoji: '👌', label: 'SHARP', anim: 'pulse' },
+    { id: 'r_pray', emoji: '🙏', label: 'PLEASE', anim: 'bounce' },
+    { id: 'r_salute', emoji: '🫡', label: 'SALUTE', anim: 'wave' },
+    { id: 'r_mind', emoji: '🤯', label: 'WILD', anim: 'pulse' }
+  ],
+  vibes: [
+    { id: 'v_wave', emoji: '👋', label: 'HOW FAR', anim: 'wave' },
+    { id: 'v_party', emoji: '🎉', label: 'TURN UP', anim: 'bounce' },
+    { id: 'v_crown', emoji: '👑', label: 'BOSS', anim: 'pulse' },
+    { id: 'v_cool', emoji: '😎', label: 'CHILL', anim: 'wave' },
+    { id: 'v_money', emoji: '💸', label: 'BIG BAG', anim: 'bounce' },
+    { id: 'v_star', emoji: '🤩', label: 'STAR', anim: 'pulse' },
+    { id: 'v_music', emoji: '🎶', label: 'VIBE', anim: 'wave' },
+    { id: 'v_sleep', emoji: '😴', label: 'GOODNIGHT', anim: 'pulse' },
+    { id: 'v_coffee', emoji: '☕', label: 'MORNING', anim: 'wave' },
+    { id: 'v_rocket', emoji: '🚀', label: 'TO THE TOP', anim: 'bounce' },
+    { id: 'v_hug', emoji: '🤗', label: 'BIG HUG', anim: 'pulse' },
+    { id: 'v_peace', emoji: '✌️', label: 'PEACE', anim: 'wave' }
+  ]
+};
+let _activeStickerPack = 'reactions';
+let _sendingSticker = false;
+
+function _stickerStorageKey(kind) {
+  const uid = (currentUser && currentUser.uid) ? currentUser.uid : 'anon';
+  return `nexa_${kind}_stickers_${uid}`;
+}
+function _loadStoredStickers(kind) {
+  try {
+    const raw = localStorage.getItem(_stickerStorageKey(kind));
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function _saveStoredStickers(kind, arr) {
+  try { localStorage.setItem(_stickerStorageKey(kind), JSON.stringify(arr)); } catch (e) {}
+}
+
+function toggleStickerDrawer(e) {
+  if (e) e.stopPropagation();
+  const drawer = document.getElementById('chatStickerDrawer');
+  if (!drawer) return;
+  const open = drawer.classList.toggle('open');
+  if (open) {
+    const attachMenu = document.getElementById('attachMenu');
+    if (attachMenu) attachMenu.classList.remove('open');
+    renderStickerDrawer();
+    if (window.lucide) {
+      try { lucide.createIcons({ root: drawer }); } catch (err) {}
+    }
+  }
+}
+
+function closeStickerDrawer() {
+  const drawer = document.getElementById('chatStickerDrawer');
+  if (drawer) drawer.classList.remove('open');
+}
+
+function selectStickerPack(pack) {
+  _activeStickerPack = pack || 'reactions';
+  document.querySelectorAll('#csdTabs .csd-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.pack === _activeStickerPack);
+  });
+  renderStickerDrawer();
+}
+
+function renderStickerDrawer() {
+  const grid = document.getElementById('csdGrid');
+  if (!grid) return;
+  let items = [];
+  if (_activeStickerPack === 'recent') items = _loadStoredStickers('recent');
+  else if (_activeStickerPack === 'custom') items = _loadStoredStickers('custom');
+  else items = NEXA_STICKER_PACKS[_activeStickerPack] || NEXA_STICKER_PACKS.reactions;
+
+  if (!items.length) {
+    const msg = _activeStickerPack === 'custom'
+      ? 'Upload any image or animated GIF with + to create your own stickers.'
+      : 'No recent stickers yet. Tap a sticker to send it!';
+    grid.innerHTML = `<div class="csd-empty">${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  grid.innerHTML = items.map((s, idx) => {
+    const isCustom = _activeStickerPack === 'custom';
+    const delBtn = isCustom
+      ? `<button type="button" class="csd-del" onclick="event.stopPropagation();deleteCustomSticker(${idx})" title="Remove">×</button>`
+      : '';
+    if (s.url) {
+      return `<button type="button" class="csd-item" onclick="sendStickerFromDrawer(${idx})" title="${escapeHtml(s.label || 'Sticker')}">
+        ${delBtn}
+        <img class="csd-thumb" src="${safeMediaUrl(s.url)}" alt="${escapeHtml(s.label || 'Sticker')}" loading="lazy">
+      </button>`;
+    }
+    return `<button type="button" class="csd-item" onclick="sendStickerFromDrawer(${idx})" title="${escapeHtml(s.label || 'Sticker')}">
+      <span class="csd-emoji">${escapeHtml(s.emoji || '😊')}</span>
+      ${s.label ? `<span class="csd-label">${escapeHtml(s.label)}</span>` : ''}
+    </button>`;
+  }).join('');
+}
+
+function sendStickerFromDrawer(idx) {
+  let items = [];
+  if (_activeStickerPack === 'recent') items = _loadStoredStickers('recent');
+  else if (_activeStickerPack === 'custom') items = _loadStoredStickers('custom');
+  else items = NEXA_STICKER_PACKS[_activeStickerPack] || NEXA_STICKER_PACKS.reactions;
+  const item = items[idx];
+  if (item) sendChatSticker(item);
+}
+
+async function sendChatSticker(item) {
+  if (!item || !currentUser || _sendingSticker) return;
+  const inGroup = (typeof chatMode !== 'undefined' && chatMode === 'group' && typeof selectedGroup !== 'undefined' && selectedGroup);
+  if (!inGroup && !selectedUser) {
+    if (typeof showNotifToast === 'function') showNotifToast('Open a chat first to send a sticker.', 'info');
+    return;
+  }
+
+  _sendingSticker = true;
+  closeStickerDrawer();
+
+  // Record in Recent (deduped, capped at 18)
+  const key = item.id || item.url || item.emoji;
+  const recent = _loadStoredStickers('recent').filter(x => (x.id || x.url || x.emoji) !== key);
+  recent.unshift(item);
+  _saveStoredStickers('recent', recent.slice(0, 18));
+
+  const now = Date.now();
+  const payload = {
+    type: 'sticker',
+    createdAt: now,
+    stickerLabel: item.label || 'Sticker'
+  };
+  if (item.url) payload.stickerUrl = item.url;
+  else {
+    payload.stickerEmoji = item.emoji || '😊';
+    if (item.anim) payload.stickerAnim = item.anim;
+  }
+
+  try {
+    if (inGroup) {
+      payload.senderUid = currentUser.uid;
+      payload.senderName = currentUser.displayName || 'Member';
+      await db.collection('groups').doc(selectedGroup.id).collection('messages').add(payload);
+      if (typeof updateGroupPreview === 'function') {
+        updateGroupPreview(selectedGroup.id, 'Sticker', currentUser.uid, now);
+      }
+    } else {
+      const toUid = selectedUser.uid;
+      payload.from = currentUser.uid;
+      payload.to = toUid;
+      payload.read = isSelfChat();
+      await db.collection('chats').add(payload);
+      latestMsgTime[toUid] = now;
+      latestMsgText[toUid] = 'Sticker';
+      if (deletedChats && deletedChats[toUid]) {
+        delete deletedChats[toUid];
+        try { localStorage.setItem(`nexa_deleted_${currentUser.uid}`, JSON.stringify(deletedChats)); } catch (e) {}
+      }
+      if (typeof saveLatestTimestamps === 'function') saveLatestTimestamps();
+      if (typeof scheduleRender === 'function') scheduleRender();
+    }
+  } catch (err) {
+    console.error('sendChatSticker failed:', err);
+    if (typeof showNotifToast === 'function') showNotifToast('Could not send sticker.', 'error');
+  } finally {
+    _sendingSticker = false;
+  }
+}
+
+function triggerCustomStickerUpload() {
+  const input = document.getElementById('customStickerInput');
+  if (input) input.click();
+}
+
+async function handleCustomStickerUpload(e) {
+  const file = e && e.target && e.target.files ? e.target.files[0] : null;
+  if (e && e.target) e.target.value = '';
+  if (!file) return;
+  if (!/^image\//.test(file.type)) {
+    if (typeof showNotifToast === 'function') showNotifToast('Please pick an image or GIF file.', 'error');
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    if (typeof showNotifToast === 'function') showNotifToast('Sticker must be under 5 MB.', 'error');
+    return;
+  }
+  try {
+    if (typeof showNotifToast === 'function') showNotifToast('Uploading sticker…', 'info');
+    const url = await uploadFile(file);
+    if (!url) throw new Error('Upload returned no URL');
+    const custom = _loadStoredStickers('custom');
+    const entry = { id: 'c_' + Date.now(), url, label: (file.name || 'Sticker').replace(/\.[^.]+$/, '').slice(0, 14) };
+    custom.unshift(entry);
+    _saveStoredStickers('custom', custom.slice(0, 40));
+    selectStickerPack('custom');
+    if (typeof showNotifToast === 'function') showNotifToast('Sticker saved!', 'success');
+  } catch (err) {
+    console.error('handleCustomStickerUpload failed:', err);
+    if (typeof showNotifToast === 'function') showNotifToast('Sticker upload failed.', 'error');
+  }
+}
+
+function deleteCustomSticker(idx) {
+  const custom = _loadStoredStickers('custom');
+  custom.splice(idx, 1);
+  _saveStoredStickers('custom', custom);
+  renderStickerDrawer();
+}
+
+document.addEventListener('click', (ev) => {
+  const drawer = document.getElementById('chatStickerDrawer');
+  if (!drawer || !drawer.classList.contains('open')) return;
+  if (drawer.contains(ev.target)) return;
+  const btn = document.getElementById('stickerToggleBtn');
+  if (btn && btn.contains(ev.target)) return;
+  drawer.classList.remove('open');
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') closeStickerDrawer();
+});

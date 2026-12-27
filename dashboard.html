@@ -1515,8 +1515,24 @@
           <span class="attach-menu-check" id="viewOnceCheck"><i data-lucide="check" style="width: 14px; height: 14px;"></i></span>
         </button>
       </div>
+      <div class="chat-sticker-drawer" id="chatStickerDrawer" role="dialog" aria-label="Stickers">
+        <div class="csd-head">
+          <div class="csd-tabs" id="csdTabs">
+            <button type="button" class="csd-tab" data-pack="recent" onclick="selectStickerPack('recent')">Recent</button>
+            <button type="button" class="csd-tab active" data-pack="reactions" onclick="selectStickerPack('reactions')">Reactions</button>
+            <button type="button" class="csd-tab" data-pack="vibes" onclick="selectStickerPack('vibes')">Vibes</button>
+            <button type="button" class="csd-tab" data-pack="custom" onclick="selectStickerPack('custom')">Mine</button>
+          </div>
+          <button type="button" class="csd-upload-btn" onclick="triggerCustomStickerUpload()" title="Upload image or GIF sticker" aria-label="Upload sticker">
+            <i data-lucide="plus" style="width:16px;height:16px;"></i>
+          </button>
+        </div>
+        <div class="csd-grid" id="csdGrid"></div>
+        <input type="file" id="customStickerInput" hidden accept="image/*,.gif" onchange="handleCustomStickerUpload(event)">
+      </div>
       <div class="input-wrap" id="inputWrap">
         <button class="iact-btn attach-toggle-btn" id="attachToggleBtn" onclick="toggleAttachMenu(event)" title="Attach" aria-label="Attach"><i data-lucide="plus" style="width: 21px; height: 21px;"></i></button>
+        <button class="iact-btn sticker-toggle-btn" id="stickerToggleBtn" onclick="toggleStickerDrawer(event)" title="Stickers" aria-label="Stickers"><i data-lucide="smile" style="width: 20px; height: 20px;"></i></button>
         <textarea id="text" rows="1" placeholder="Type a message…" maxlength="5000" onkeypress="handleKeyPress(event)" onfocus="handleStoryPauseOnTyping()" onblur="handleStoryResumeOnTyping()" oninput="handleStoryResumeOnTyping(); autoGrowComposer(this); toggleActionButtons()"></textarea>
         <div class="voice-bar" id="voicePanel" style="display: none;" role="group" aria-label="Voice note">
           <button class="vnb-icon" id="voicePreviewPlay" onclick="toggleVoicePreview()" title="Play" aria-label="Play recording" style="display: none;"><i data-lucide="play" style="width: 16px; height: 16px;"></i></button>
