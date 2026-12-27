@@ -19641,3 +19641,195 @@ html.nexa-native .nx-profile-cover-fx { opacity: .5; }
   cursor: pointer;
 }
 .nv-pick-record:active { transform: scale(0.97); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2026 MODERN UI POLISH PASS — ALL SCREENS (Phones, Tablets, Laptops)
+   Uses existing theme tokens only; preserves locked layout/modal contracts.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Crisp thin scrollbars on laptop/desktop without crowding mobile */
+@media (hover: hover) and (pointer: fine) {
+  .users::-webkit-scrollbar,
+  .messages::-webkit-scrollbar,
+  .comm-info-scroll::-webkit-scrollbar,
+  .home-pane::-webkit-scrollbar,
+  .settings-pane::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .users::-webkit-scrollbar-track,
+  .messages::-webkit-scrollbar-track,
+  .comm-info-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .users::-webkit-scrollbar-thumb,
+  .messages::-webkit-scrollbar-thumb,
+  .comm-info-scroll::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--text-3) 28%, transparent);
+    border-radius: 999px;
+  }
+  .users::-webkit-scrollbar-thumb:hover,
+  .messages::-webkit-scrollbar-thumb:hover,
+  .comm-info-scroll::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--text-3) 48%, transparent);
+  }
+}
+
+/* Polished accessible focus rings across inputs and buttons */
+:is(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary) 65%, transparent);
+  outline-offset: 2px;
+}
+
+/* Refined surface elevation & subtle hairlines for sidebar, header & composer */
+.chat-header {
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid var(--border-dk);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--border-md) 40%, transparent);
+}
+
+.sidebar {
+  border-right: 1px solid var(--border-dk);
+}
+
+/* Cleaner, more modern chat rows with subtle active indicator */
+.user-item {
+  border-radius: 14px;
+  margin: 2px 8px;
+  transition: background-color 0.16s var(--ease), transform 0.12s var(--ease);
+}
+.user-item:active {
+  transform: scale(0.992);
+}
+.user-item.active {
+  background: color-mix(in srgb, var(--primary) 11%, var(--bg-1));
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+:root[data-theme="nexa"] .user-item.active {
+  background: color-mix(in srgb, var(--primary) 16%, var(--bg-2));
+}
+
+/* Refined search input pill */
+#userSearch,
+.search-input,
+.comm-inline-search {
+  border-radius: 999px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+#userSearch:focus,
+.search-input:focus,
+.comm-inline-search:focus {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+/* Crisp modern message bubbles with refined depth */
+.msg .bubble {
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(13, 24, 48, 0.06);
+}
+.msg.me .bubble {
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+:root[data-theme="nexa"] .msg .bubble {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+/* Home quick tiles & settings cards feel sharper and lift smoothly */
+.home-tile,
+.comm-member-row,
+.settings-card {
+  transition: transform 0.16s var(--ease), border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+.home-tile:hover {
+  border-color: color-mix(in srgb, var(--primary) 30%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+.home-tile:active {
+  transform: scale(0.98);
+}
+
+/* Floating mobile bottom nav polish */
+@media (max-width: 768px) {
+  .mobile-bottom-nav {
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border-top: 1px solid var(--border-dk);
+  }
+  .chat-header {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .user-item {
+    margin: 1px 6px;
+    border-radius: 12px;
+  }
+}
+
+/* Small phones (320px–420px): tighter breathing room, zero cramping */
+@media (max-width: 420px) {
+  .home-pane {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .msg .bubble {
+    max-width: 86%;
+  }
+  .ncr-shutter {
+    width: 68px;
+    height: 68px;
+  }
+  .ncr-shutter-inner {
+    width: 50px;
+    height: 50px;
+  }
+}
+
+/* Tablets (769px–1024px): balanced two-pane density */
+@media (min-width: 769px) and (max-width: 1024px) {
+  .chat-header {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .user-item {
+    margin: 2px 6px;
+  }
+}
+
+/* Laptops & desktops (1025px+): subtle framed spaciousness */
+@media (min-width: 1025px) {
+  .msg .bubble {
+    max-width: min(68%, 620px);
+  }
+  .chat-header {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .s-tab-btn {
+    border-radius: 12px;
+    transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  }
+  .s-tab-btn:hover:not(.active) {
+    background: color-mix(in srgb, var(--primary) 8%, transparent);
+  }
+}
+
+/* Wide screens (1440px+): generous reading rhythm */
+@media (min-width: 1440px) {
+  .msg .bubble {
+    max-width: min(62%, 680px);
+  }
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .user-item,
+  .home-tile,
+  .s-tab-btn,
+  .ncr-overlay,
+  .ncr-progress-fill {
+    transition: none !important;
+    animation: none !important;
+  }
+}
