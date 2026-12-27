@@ -22063,10 +22063,12 @@ let _giphyQuery = '';
 let _giphyDebounce = null;
 let _giphyLoading = false;
 
+const NEXA_DEFAULT_GIPHY_KEY = 'KBK6Qp7Cztqy1yxoewof6VCzkCrhiaBv';
+
 function _getGiphyKey() {
   try {
-    return String(window.NEXA_GIPHY_API_KEY || localStorage.getItem('nexa_giphy_api_key') || '').trim();
-  } catch (e) { return ''; }
+    return String(window.NEXA_GIPHY_API_KEY || localStorage.getItem('nexa_giphy_api_key') || NEXA_DEFAULT_GIPHY_KEY || '').trim();
+  } catch (e) { return NEXA_DEFAULT_GIPHY_KEY; }
 }
 
 function saveGiphyApiKey() {

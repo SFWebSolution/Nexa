@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v49-giphy-search';
+const CACHE_NAME = 'nexa-v50-giphy-key';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
