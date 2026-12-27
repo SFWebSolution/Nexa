@@ -659,3 +659,30 @@ input[type="password"]:focus {
 .btn-primary:active {
   transform: scale(0.96) !important;
 }
+
+/* ── Modern Responsive Polish (Phones, Tablets & Laptops) ───────────────── */
+:is(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 70%, transparent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .btn-primary {
+    border-radius: 14px !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  .btn-primary {
+    letter-spacing: 0.01em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary {
+    transition: none !important;
+  }
+  .btn-primary:hover {
+    transform: none !important;
+  }
+}

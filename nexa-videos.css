@@ -1836,3 +1836,37 @@ html.nexa-native .nv-watermark {
   .nv-more-menu { animation: none; }
 }
 
+/* ── Modern Polish Pass (Phones, Tablets & Laptops) ─────────────────────── */
+.nv-rail-btn,
+.nv-rail-more {
+  transition: transform 0.14s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.nv-rail-btn:active,
+.nv-rail-more:active {
+  transform: scale(0.92);
+}
+.nv-composer {
+  border-radius: 22px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+.nv-empty-btn {
+  border-radius: 999px;
+  font-weight: 600;
+  transition: transform 0.14s ease, box-shadow 0.16s ease;
+}
+.nv-empty-btn:active {
+  transform: scale(0.97);
+}
+@media (min-width: 900px) {
+  .nv-composer {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-rail-btn,
+  .nv-rail-more,
+  .nv-empty-btn {
+    transition: none !important;
+  }
+}
+
