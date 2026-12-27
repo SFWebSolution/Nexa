@@ -2764,6 +2764,9 @@
               '<div class="nv-pick-title">' + (state.kind === 'photo' ? 'Select photos' : 'Select a video') + '</div>' +
               '<div class="nv-pick-sub">From your gallery or camera</div>' +
               '<div class="nv-pick-cta">Tap to browse</div>' +
+              (state.kind !== 'photo'
+                ? '<button type="button" class="nv-pick-record" onclick="event.stopPropagation();nexaVideosRecordVideo()"><i data-lucide="camera" style="width:15px;height:15px;"></i><span>Record video</span></button>'
+                : '') +
             '</div>' +
             /* Moments preview: a local thumbnail strip you can add to or prune
                before posting. Empty for the video composer. */
@@ -2951,14 +2954,8 @@
     return step();
   }
 
-  function onFileChosen(e) {
-    // Copy BEFORE clearing: `e.target.files` is a LIVE FileList, so resetting
-    // the input empties the very list we are holding and every photo is lost.
-    const picked = Array.prototype.slice.call(e.target.files || []);
-    e.target.value = '';
-    if (!picked.length) return;
-    if (state.kind === 'photo') { addPhotos(picked); return; }
-    const file = picked[0];
+  function acceptVideoFile(file) {
+    if (!file) return;
     if (!/^video\//.test(file.type)) { toast('Please choose a video file', 'error'); return; }
     if (file.size > MAX_VIDEO_BYTES) {
       const mb = Math.round(file.size / (1024 * 1024));
@@ -3017,6 +3014,28 @@
         }
       };
     }
+  }
+
+  function onFileChosen(e) {
+    // Copy BEFORE clearing: `e.target.files` is a LIVE FileList, so resetting
+    // the input empties the very list we are holding and every photo is lost.
+    const picked = Array.prototype.slice.call(e.target.files || []);
+    e.target.value = '';
+    if (!picked.length) return;
+    if (state.kind === 'photo') { addPhotos(picked); return; }
+    acceptVideoFile(picked[0]);
+  }
+
+  function recordVideo() {
+    if (typeof window.nexaOpenVideoRecorder !== 'function') {
+      toast('Camera recording is not available right now.', 'error');
+      return;
+    }
+    window.nexaOpenVideoRecorder({
+      maxSeconds: Math.min(300, Math.round((MAX_VIDEO_MS || 180000) / 1000)),
+      title: 'Record Video',
+      onRecorded: (file) => acceptVideoFile(file)
+    });
   }
 
   function togglePreviewSound() {
@@ -3403,6 +3422,7 @@
   window.nexaVideosCloseComposer = closeComposer;
   window.nexaVideosComposerBackdrop = composerBackdrop;
   window.nexaVideosPickFile = pickFile;
+  window.nexaVideosRecordVideo = recordVideo;
   window.nexaVideosPost = post;
   window.nexaVideosCaptionInput = captionInput;
   window.nexaVideosCommentInput = commentInput;

@@ -258,7 +258,7 @@ console.log("\n5b) the splash is not blocked behind the CDN SDKs");
   const cdn = [
     "firebase-app-compat.js", "firebase-auth-compat.js",
     "firebase-firestore-compat.js", "firebase-messaging-compat.js",
-    "peerjs@1.5.4", "lucide@0.469.0",
+    "peerjs@1.5.4", "lucide@1.96.0",
   ];
 
   ok("the splash markup exists", splashAt > 0);
