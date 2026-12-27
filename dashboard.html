@@ -1521,14 +1521,65 @@
             <button type="button" class="csd-tab" data-pack="recent" onclick="selectStickerPack('recent')">Recent</button>
             <button type="button" class="csd-tab active" data-pack="reactions" onclick="selectStickerPack('reactions')">Reactions</button>
             <button type="button" class="csd-tab" data-pack="vibes" onclick="selectStickerPack('vibes')">Vibes</button>
+            <button type="button" class="csd-tab" data-pack="gifs" onclick="selectStickerPack('gifs')">GIFs</button>
             <button type="button" class="csd-tab" data-pack="custom" onclick="selectStickerPack('custom')">Mine</button>
           </div>
-          <button type="button" class="csd-upload-btn" onclick="triggerCustomStickerUpload()" title="Upload image or GIF sticker" aria-label="Upload sticker">
+          <button type="button" class="csd-upload-btn" onclick="openStickerMaker()" title="Create sticker or upload GIF" aria-label="Create sticker">
             <i data-lucide="plus" style="width:16px;height:16px;"></i>
           </button>
         </div>
         <div class="csd-grid" id="csdGrid"></div>
         <input type="file" id="customStickerInput" hidden accept="image/*,.gif" onchange="handleCustomStickerUpload(event)">
+      </div>
+      <!-- WhatsApp-style Sticker Maker Modal -->
+      <div class="sm-overlay" id="stickerMakerModal" onclick="if(event.target===this)closeStickerMaker()">
+        <div class="sm-card" role="dialog" aria-label="Create Sticker">
+          <div class="sm-head">
+            <div class="sm-title">Create Sticker</div>
+            <button type="button" class="sm-close" onclick="closeStickerMaker()" aria-label="Close">×</button>
+          </div>
+          <div class="sm-preview-wrap">
+            <canvas id="stickerMakerCanvas" width="512" height="512"></canvas>
+          </div>
+          <div class="sm-controls">
+            <div class="sm-row">
+              <button type="button" class="sm-pill-btn" onclick="document.getElementById('smImageInput').click()">Pick Image</button>
+              <button type="button" class="sm-pill-btn" onclick="document.getElementById('customStickerInput').click();closeStickerMaker();">Upload GIF</button>
+              <button type="button" class="sm-pill-btn" onclick="smClearImage()">Clear Img</button>
+              <input type="file" id="smImageInput" hidden accept="image/*" onchange="smHandleImage(event)">
+            </div>
+            <input type="text" id="smTextInput" class="sm-input" placeholder="Add sticker text (e.g. LMAO, SHARP)…" maxlength="28" oninput="renderStickerMakerCanvas()">
+            <div class="sm-row">
+              <div class="sm-swatches" id="smColorSwatches">
+                <button type="button" class="sm-swatch active" style="background:#ffffff" data-color="#ffffff" onclick="smSetColor('#ffffff',this)" aria-label="White"></button>
+                <button type="button" class="sm-swatch" style="background:#0f172a" data-color="#0f172a" onclick="smSetColor('#0f172a',this)" aria-label="Black"></button>
+                <button type="button" class="sm-swatch" style="background:#166fe5" data-color="#166fe5" onclick="smSetColor('#166fe5',this)" aria-label="Blue"></button>
+                <button type="button" class="sm-swatch" style="background:#facc15" data-color="#facc15" onclick="smSetColor('#facc15',this)" aria-label="Yellow"></button>
+                <button type="button" class="sm-swatch" style="background:#ef4444" data-color="#ef4444" onclick="smSetColor('#ef4444',this)" aria-label="Red"></button>
+                <button type="button" class="sm-swatch" style="background:#22c55e" data-color="#22c55e" onclick="smSetColor('#22c55e',this)" aria-label="Green"></button>
+              </div>
+              <select id="smTextPos" class="sm-select" onchange="renderStickerMakerCanvas()" aria-label="Text position">
+                <option value="bottom">Bottom</option>
+                <option value="center">Center</option>
+                <option value="top">Top</option>
+              </select>
+            </div>
+            <div class="sm-emojis" id="smEmojiRow">
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('')">None</button>
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('😂')">😂</button>
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('🔥')">🔥</button>
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('❤️')">❤️</button>
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('😭')">😭</button>
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('💯')">💯</button>
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('😎')">😎</button>
+              <button type="button" class="sm-emoji-btn" onclick="smPickEmoji('👑')">👑</button>
+            </div>
+          </div>
+          <div class="sm-foot">
+            <button type="button" class="sm-btn-ghost" onclick="closeStickerMaker()">Cancel</button>
+            <button type="button" class="sm-btn-primary" id="smSaveBtn" onclick="smSaveSticker()">Save Sticker</button>
+          </div>
+        </div>
       </div>
       <div class="input-wrap" id="inputWrap">
         <button class="iact-btn attach-toggle-btn" id="attachToggleBtn" onclick="toggleAttachMenu(event)" title="Attach" aria-label="Attach"><i data-lucide="plus" style="width: 21px; height: 21px;"></i></button>

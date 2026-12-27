@@ -22059,6 +22059,27 @@ function selectStickerPack(pack) {
 function renderStickerDrawer() {
   const grid = document.getElementById('csdGrid');
   if (!grid) return;
+
+  if (_activeStickerPack === 'gifs') {
+    const gifs = _loadStoredStickers('gifs');
+    const barHtml = `<div class="csd-gif-bar">
+      <input type="url" id="csdGifUrlInp" class="csd-gif-inp" placeholder="Paste GIF link (.gif) or upload…" onkeydown="if(event.key==='Enter')saveGifFromUrl()">
+      <button type="button" class="csd-gif-btn" onclick="saveGifFromUrl()">Add</button>
+      <button type="button" class="csd-gif-btn" style="background:var(--bg-3);color:var(--text-0);" onclick="triggerCustomStickerUpload()">Upload</button>
+    </div>`;
+    if (!gifs.length) {
+      grid.innerHTML = barHtml + `<div class="csd-empty">Upload any animated GIF from your device or paste a direct .gif link to save &amp; send it here!</div>`;
+      return;
+    }
+    grid.innerHTML = barHtml + gifs.map((s, idx) => `
+      <button type="button" class="csd-item" onclick="sendStickerFromDrawer(${idx})" title="${escapeHtml(s.label || 'GIF')}">
+        <button type="button" class="csd-del" onclick="event.stopPropagation();deleteSavedGif(${idx})" title="Remove">×</button>
+        <img class="csd-thumb" src="${safeMediaUrl(s.url)}" alt="${escapeHtml(s.label || 'GIF')}" loading="lazy">
+      </button>
+    `).join('');
+    return;
+  }
+
   let items = [];
   if (_activeStickerPack === 'recent') items = _loadStoredStickers('recent');
   else if (_activeStickerPack === 'custom') items = _loadStoredStickers('custom');
@@ -22066,7 +22087,7 @@ function renderStickerDrawer() {
 
   if (!items.length) {
     const msg = _activeStickerPack === 'custom'
-      ? 'Upload any image or animated GIF with + to create your own stickers.'
+      ? 'Tap + to create a custom sticker with text, emoji, or image — or upload a GIF!'
       : 'No recent stickers yet. Tap a sticker to send it!';
     grid.innerHTML = `<div class="csd-empty">${escapeHtml(msg)}</div>`;
     return;
@@ -22094,9 +22115,190 @@ function sendStickerFromDrawer(idx) {
   let items = [];
   if (_activeStickerPack === 'recent') items = _loadStoredStickers('recent');
   else if (_activeStickerPack === 'custom') items = _loadStoredStickers('custom');
+  else if (_activeStickerPack === 'gifs') items = _loadStoredStickers('gifs');
   else items = NEXA_STICKER_PACKS[_activeStickerPack] || NEXA_STICKER_PACKS.reactions;
   const item = items[idx];
   if (item) sendChatSticker(item);
+}
+
+function saveGifFromUrl() {
+  const inp = document.getElementById('csdGifUrlInp');
+  const raw = inp ? inp.value.trim() : '';
+  if (!raw || !/^https?:\/\//i.test(raw)) {
+    if (typeof showNotifToast === 'function') showNotifToast('Paste a valid https:// GIF link.', 'error');
+    return;
+  }
+  const gifs = _loadStoredStickers('gifs');
+  gifs.unshift({ id: 'g_' + Date.now(), url: raw, label: 'GIF' });
+  _saveStoredStickers('gifs', gifs.slice(0, 40));
+  if (inp) inp.value = '';
+  renderStickerDrawer();
+  if (typeof showNotifToast === 'function') showNotifToast('GIF added!', 'success');
+}
+
+function deleteSavedGif(idx) {
+  const gifs = _loadStoredStickers('gifs');
+  gifs.splice(idx, 1);
+  _saveStoredStickers('gifs', gifs);
+  renderStickerDrawer();
+}
+
+// ── WhatsApp-style Sticker Maker (Canvas: Image + Text + Emoji → PNG) ──────
+let _smImg = null;
+let _smColor = '#ffffff';
+let _smEmoji = '';
+
+function openStickerMaker() {
+  closeStickerDrawer();
+  const modal = document.getElementById('stickerMakerModal');
+  if (!modal) return;
+  _smImg = null;
+  _smEmoji = '';
+  _smColor = '#ffffff';
+  const txt = document.getElementById('smTextInput');
+  if (txt) txt.value = '';
+  const pos = document.getElementById('smTextPos');
+  if (pos) pos.value = 'bottom';
+  document.querySelectorAll('#smColorSwatches .sm-swatch').forEach(b => {
+    b.classList.toggle('active', b.dataset.color === '#ffffff');
+  });
+  modal.classList.add('open');
+  renderStickerMakerCanvas();
+}
+
+function closeStickerMaker() {
+  const modal = document.getElementById('stickerMakerModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function smHandleImage(e) {
+  const file = e && e.target && e.target.files ? e.target.files[0] : null;
+  if (e && e.target) e.target.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => { _smImg = img; renderStickerMakerCanvas(); };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function smClearImage() {
+  _smImg = null;
+  renderStickerMakerCanvas();
+}
+
+function smSetColor(color, btn) {
+  _smColor = color || '#ffffff';
+  document.querySelectorAll('#smColorSwatches .sm-swatch').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderStickerMakerCanvas();
+}
+
+function smPickEmoji(emoji) {
+  _smEmoji = emoji || '';
+  renderStickerMakerCanvas();
+}
+
+function renderStickerMakerCanvas() {
+  const canvas = document.getElementById('stickerMakerCanvas');
+  if (!canvas || !canvas.getContext) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  if (_smImg) {
+    // Rounded cover crop inside 512×512 with subtle white sticker border
+    const pad = 18;
+    const size = W - pad * 2;
+    const r = 48;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pad + r, pad);
+    ctx.arcTo(pad + size, pad, pad + size, pad + size, r);
+    ctx.arcTo(pad + size, pad + size, pad, pad + size, r);
+    ctx.arcTo(pad, pad + size, pad, pad, r);
+    ctx.arcTo(pad, pad, pad + size, pad, r);
+    ctx.closePath();
+    ctx.clip();
+    const scale = Math.max(size / _smImg.width, size / _smImg.height);
+    const dw = _smImg.width * scale;
+    const dh = _smImg.height * scale;
+    ctx.drawImage(_smImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    ctx.restore();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.beginPath();
+    ctx.moveTo(pad + r, pad);
+    ctx.arcTo(pad + size, pad, pad + size, pad + size, r);
+    ctx.arcTo(pad + size, pad + size, pad, pad + size, r);
+    ctx.arcTo(pad, pad + size, pad, pad, r);
+    ctx.arcTo(pad, pad, pad + size, pad, r);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  if (_smEmoji) {
+    ctx.save();
+    ctx.font = _smImg ? '120px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif' : '220px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(_smEmoji, W / 2, _smImg ? H * 0.34 : H * 0.44);
+    ctx.restore();
+  }
+
+  const txtEl = document.getElementById('smTextInput');
+  const text = txtEl ? txtEl.value.trim() : '';
+  if (text) {
+    const posEl = document.getElementById('smTextPos');
+    const pos = posEl ? posEl.value : 'bottom';
+    const y = pos === 'top' ? 88 : pos === 'center' ? H / 2 : H - 84;
+    ctx.save();
+    ctx.font = '900 58px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = _smColor === '#0f172a' ? '#ffffff' : '#0f172a';
+    ctx.strokeText(text, W / 2, y, W - 56);
+    ctx.fillStyle = _smColor;
+    ctx.fillText(text, W / 2, y, W - 56);
+    ctx.restore();
+  }
+}
+
+async function smSaveSticker() {
+  const canvas = document.getElementById('stickerMakerCanvas');
+  const btn = document.getElementById('smSaveBtn');
+  const txtEl = document.getElementById('smTextInput');
+  const label = (txtEl && txtEl.value.trim()) ? txtEl.value.trim().slice(0, 14) : 'Sticker';
+  if (!_smImg && !_smEmoji && !(txtEl && txtEl.value.trim())) {
+    if (typeof showNotifToast === 'function') showNotifToast('Add an image, emoji, or text first.', 'info');
+    return;
+  }
+  if (!canvas) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Could not export sticker');
+    const file = new File([blob], `nexa-sticker-${Date.now()}.png`, { type: 'image/png' });
+    const url = await uploadFile(file);
+    if (!url) throw new Error('Upload returned no URL');
+    const custom = _loadStoredStickers('custom');
+    custom.unshift({ id: 'c_' + Date.now(), url, label });
+    _saveStoredStickers('custom', custom.slice(0, 40));
+    closeStickerMaker();
+    const drawer = document.getElementById('chatStickerDrawer');
+    if (drawer) drawer.classList.add('open');
+    selectStickerPack('custom');
+    if (typeof showNotifToast === 'function') showNotifToast('Sticker created!', 'success');
+  } catch (err) {
+    console.error('smSaveSticker failed:', err);
+    if (typeof showNotifToast === 'function') showNotifToast('Could not save sticker.', 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Save Sticker'; }
+  }
 }
 
 async function sendChatSticker(item) {
