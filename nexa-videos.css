@@ -725,8 +725,18 @@ html.nexa-native .nv-dur {
 .nv-loading {
   position: absolute; inset: 0; display: none; place-items: center;
   pointer-events: none; z-index: 7;
+  opacity: 0;
 }
-.nv-card.nv-buffering .nv-loading { display: grid; }
+/* Only reveal the spinner if buffering genuinely lingers (>400ms) so fast
+   networks play sleekly without flashing a rolling loader on every clip. */
+.nv-card.nv-buffering .nv-loading {
+  display: grid;
+  animation: nvSpinReveal 0.18s ease 0.4s forwards;
+}
+@keyframes nvSpinReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .nv-spinner {
   width: 42px; height: 42px; border-radius: 50%;
   border: 3px solid rgba(255, 255, 255, 0.28);
@@ -1932,6 +1942,62 @@ html.nexa-native .nv-watermark {
     max-width: 580px;
     margin-left: auto;
     margin-right: auto;
+  }
+}
+
+/* ── Modern 2026 Videos & Moments Composer Refresh ──────────────────────── */
+.nv-composer {
+  border-radius: 26px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.62);
+}
+.nv-composer-head {
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.nv-composer-post {
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-weight: 700;
+  background: linear-gradient(135deg, #2b8fff, #166fe5);
+  box-shadow: 0 4px 14px rgba(22, 111, 229, 0.42);
+}
+.nv-composer-cancel {
+  border-radius: 999px;
+  padding: 7px 12px;
+}
+.nv-composer-pick {
+  border-radius: 22px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.24);
+  background: radial-gradient(circle at 50% 0%, rgba(43, 143, 255, 0.14), rgba(15, 23, 42, 0.55) 70%);
+}
+.nv-pick-cta {
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-weight: 700;
+}
+.nv-composer-sheet {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.nv-composer-sheet textarea {
+  border-radius: 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+.nv-composer-sheet textarea:focus {
+  border-color: rgba(43, 143, 255, 0.65);
+  box-shadow: 0 0 0 3px rgba(43, 143, 255, 0.16);
+  outline: none;
+}
+@media (max-width: 640px) {
+  .nv-composer {
+    border-radius: 0;
+    border: none;
   }
 }
 
