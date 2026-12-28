@@ -1882,16 +1882,25 @@ html.nexa-native .nv-watermark {
 
 /* ── Sleek 2026 Videos & Moments Visual Refresh ─────────────────────────── */
 /* ── Sleek Floating Snap Card Look (inspired by modern video feeds) ────── */
+/* Keep zero padding/gap on the scroll-snap container so EVERY video fills
+   exactly 100% of the snap viewport — the next video never peeks out below. */
 .nv-feed:not(.nv-feed-posts) {
-  padding: 6px 8px calc(86px + env(safe-area-inset-bottom, 0px));
-  gap: 12px;
+  padding: 0;
+  gap: 0;
+  background: #05070c;
 }
 .nv-feed:not(.nv-feed-posts) .nv-card:not(.nv-post) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  box-sizing: border-box;
   border-radius: 24px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 6px solid #05070c;
   background: #070b14;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+  box-shadow: none;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
 }
 /* Clean top vignette so author/header controls stay sharp over any footage */
 .nv-card:not(.nv-post)::before {
