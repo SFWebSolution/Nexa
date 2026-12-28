@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v62-snap-card-playback';
+const CACHE_NAME = 'nexa-v63-video-full-snap';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
