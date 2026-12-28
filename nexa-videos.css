@@ -2001,3 +2001,50 @@ html.nexa-native .nv-watermark {
   }
 }
 
+/* ── Premium Cinema Reels (Videos) & Editorial Cards (Moments) ─────────── */
+/* Smoother, deeper bottom gradient scrim so captions & handles read sharply
+   against bright footage without hiding the video itself. */
+.nv-card:not(.nv-post)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.72) 0%,
+    rgba(0, 0, 0, 0.34) 48%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+.nv-card:not(.nv-post) .nv-meta,
+.nv-card:not(.nv-post) .nv-rail {
+  z-index: 5;
+}
+.nv-card:not(.nv-post) .nv-video {
+  background: #05070c;
+}
+
+/* Editorial Moment post framing: cleaner rounded media stage + softer borders */
+.nv-feed-posts .nv-card {
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--border-md, rgba(148, 163, 184, 0.18)) 80%, transparent);
+  background: var(--bg-1, #0f172a);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.08);
+}
+.nv-feed-posts .nv-post-stage {
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 0 10px;
+}
+.nv-feed-posts .nv-post-rail {
+  padding: 8px 12px 10px;
+}
+.nv-feed-posts .nv-caption {
+  padding: 0 14px 14px;
+  line-height: 1.48;
+}
+

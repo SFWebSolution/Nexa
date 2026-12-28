@@ -14163,11 +14163,22 @@ function renderStorySlide(idx) {
   storyFrame.className = "story-viewer-frame";
   content.appendChild(storyFrame);
 
-  // Story media loading indicator — show while the image/video buffers so the
-  // viewer never looks frozen, hide the moment it's ready to display.
+  // Story media loading indicator — delay showing by 350ms so fast connections
+  // display and play instantly with zero rolling-circle flash. It only appears
+  // when the network is genuinely slow.
   const loadingEl = document.getElementById("storyLoading");
-  const showLoading = () => { if (loadingEl) loadingEl.classList.add("show"); };
-  const hideLoading = () => { if (loadingEl) loadingEl.classList.remove("show"); };
+  let _storyLoadTimer = null;
+  const showLoading = () => {
+    clearTimeout(_storyLoadTimer);
+    _storyLoadTimer = setTimeout(() => {
+      if (loadingEl) loadingEl.classList.add("show");
+    }, 350);
+  };
+  const hideLoading = () => {
+    clearTimeout(_storyLoadTimer);
+    _storyLoadTimer = null;
+    if (loadingEl) loadingEl.classList.remove("show");
+  };
 
   if (storyAudioElement) {
     storyAudioElement.pause();
@@ -14236,8 +14247,13 @@ function renderStorySlide(idx) {
     startStoryAnimation(duration);
   } else if (story.type === "video" && story.url) {
     const vid = document.createElement("video");
+    vid.preload = "auto";
     showLoading();
     vid.addEventListener("canplay", hideLoading);
+    vid.addEventListener("canplaythrough", hideLoading);
+    vid.addEventListener("playing", hideLoading);
+    vid.addEventListener("waiting", showLoading);
+    vid.addEventListener("stalled", showLoading);
     vid.addEventListener("error", hideLoading);
     vid.src = story.url;
     vid.autoplay = true;
