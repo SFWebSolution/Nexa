@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v57-upload-progress';
+const CACHE_NAME = 'nexa-v58-upload-progress-tuned';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

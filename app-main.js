@@ -9669,12 +9669,12 @@ function _setGlobalUploadProgress(pct, label, state) {
   }
 }
 
-function uploadFile(file, onProgress) {
+function uploadFile(file, onProgress, opts) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     const uploadName = nexaUploadName(file);
     const shortName = String((file && file.name) || "file").slice(0, 26);
-    const useGlobalBar = typeof onProgress !== "function";
+    const useGlobalBar = typeof onProgress !== "function" && !(opts && opts.noBar);
     if (useGlobalBar) _setGlobalUploadProgress(2, "Uploading " + shortName + "…");
 
     form.append("file", file, uploadName);
@@ -10645,7 +10645,7 @@ async function sendVoice() {
   try {
     const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
     const f = new File([blob], "voice." + ext, { type: mime });
-    const url = await uploadFile(f);
+    const url = await uploadFile(f, null, { noBar: true });
     if (url) {
       if (currentChatMode === 'group') {
         await sendGroupMessageWithExtras({ audio: url, duration: dur });
@@ -22499,7 +22499,7 @@ async function smSaveSticker() {
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!blob) throw new Error('Could not export sticker');
     const file = new File([blob], `nexa-sticker-${Date.now()}.png`, { type: 'image/png' });
-    const url = await uploadFile(file);
+    const url = await uploadFile(file, null, { noBar: true });
     if (!url) throw new Error('Upload returned no URL');
     const custom = _loadStoredStickers('custom');
     custom.unshift({ id: 'c_' + Date.now(), url, label });
@@ -22596,7 +22596,7 @@ async function handleCustomStickerUpload(e) {
   }
   try {
     if (typeof showNotifToast === 'function') showNotifToast('Uploading sticker…', 'info');
-    const url = await uploadFile(file);
+    const url = await uploadFile(file, null, { noBar: true });
     if (!url) throw new Error('Upload returned no URL');
     const custom = _loadStoredStickers('custom');
     const entry = { id: 'c_' + Date.now(), url, label: (file.name || 'Sticker').replace(/\.[^.]+$/, '').slice(0, 14) };
