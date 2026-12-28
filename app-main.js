@@ -9626,10 +9626,57 @@ function nexaUploadName(file) {
   return base + ".dat";
 }
 
+// Sleek global floating upload progress bar — automatically shown whenever
+// any uploadFile() call runs without its own custom progress ring (files,
+// images, videos, profile pic, cover photo, avatars, stickers, GIFs).
+let _nexaUploadBarTimer = null;
+function _ensureUploadBar() {
+  let el = document.getElementById("nexaGlobalUploadBar");
+  if (el) return el;
+  el = document.createElement("div");
+  el.id = "nexaGlobalUploadBar";
+  el.className = "nx-upbar";
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", "polite");
+  el.innerHTML =
+    '<div class="nx-upbar-top">' +
+      '<span class="nx-upbar-label" id="nxUpBarLabel">Uploading…</span>' +
+      '<span class="nx-upbar-pct" id="nxUpBarPct">0%</span>' +
+    '</div>' +
+    '<div class="nx-upbar-track"><div class="nx-upbar-fill" id="nxUpBarFill"></div></div>';
+  document.body.appendChild(el);
+  return el;
+}
+function _setGlobalUploadProgress(pct, label, state) {
+  const el = _ensureUploadBar();
+  const lbl = document.getElementById("nxUpBarLabel");
+  const pctEl = document.getElementById("nxUpBarPct");
+  const fill = document.getElementById("nxUpBarFill");
+  clearTimeout(_nexaUploadBarTimer);
+  el.classList.remove("done", "error");
+  if (state === "done") el.classList.add("done");
+  if (state === "error") el.classList.add("error");
+  const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  if (lbl && label) lbl.textContent = label;
+  if (pctEl) pctEl.textContent = state === "error" ? "!" : (p + "%");
+  if (fill) fill.style.width = (state === "error" ? 100 : p) + "%";
+  el.classList.add("show");
+  if (state === "done" || state === "error") {
+    _nexaUploadBarTimer = setTimeout(() => {
+      el.classList.remove("show", "done", "error");
+      if (fill) fill.style.width = "0%";
+    }, state === "error" ? 2600 : 1200);
+  }
+}
+
 function uploadFile(file, onProgress) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     const uploadName = nexaUploadName(file);
+    const shortName = String((file && file.name) || "file").slice(0, 26);
+    const useGlobalBar = typeof onProgress !== "function";
+    if (useGlobalBar) _setGlobalUploadProgress(2, "Uploading " + shortName + "…");
+
     form.append("file", file, uploadName);
     form.append("upload_preset", UPLOAD_PRESET);
     // `auto` sniffs the CONTENT and routes a PDF to /image/upload regardless of
@@ -9639,26 +9686,37 @@ function uploadFile(file, onProgress) {
     const endpoint = uploadName !== file.name ? "raw" : "auto";
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${endpoint}/upload`);
-    if (typeof onProgress === "function") {
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) onProgress((e.loaded / e.total) * 100, e.loaded, e.total);
-      };
-    }
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const pct = Math.min(99, (e.loaded / e.total) * 100);
+      if (useGlobalBar) _setGlobalUploadProgress(pct, "Uploading " + shortName + "…");
+      else onProgress(pct, e.loaded, e.total);
+    };
     xhr.onload = () => {
       let data = {};
       try { data = JSON.parse(xhr.responseText); } catch (_) {}
       if (xhr.status < 200 || xhr.status >= 300) {
-        reject(new Error((data.error && data.error.message) || "Upload failed"));
+        const msg = (data.error && data.error.message) || ("Upload failed (HTTP " + xhr.status + ")");
+        if (useGlobalBar) _setGlobalUploadProgress(100, msg, "error");
+        reject(new Error(msg));
         return;
       }
       if (!data.secure_url) {
+        if (useGlobalBar) _setGlobalUploadProgress(100, "No URL returned from server", "error");
         reject(new Error("No URL returned from server"));
         return;
       }
+      if (useGlobalBar) _setGlobalUploadProgress(100, "Uploaded!", "done");
       resolve(data.secure_url);
     };
-    xhr.onerror = () => reject(new Error("Network error during upload"));
-    xhr.onabort = () => reject(new Error("Upload cancelled"));
+    xhr.onerror = () => {
+      if (useGlobalBar) _setGlobalUploadProgress(100, "Network error during upload", "error");
+      reject(new Error("Network error during upload"));
+    };
+    xhr.onabort = () => {
+      if (useGlobalBar) _setGlobalUploadProgress(100, "Upload cancelled", "error");
+      reject(new Error("Upload cancelled"));
+    };
     xhr.send(form);
   });
 }
