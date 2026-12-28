@@ -14163,7 +14163,7 @@ function renderStorySlide(idx) {
   storyFrame.className = "story-viewer-frame";
   content.appendChild(storyFrame);
 
-  // Story media loading indicator — delay showing by 350ms so fast connections
+  // Story media loading indicator — delay showing by 900ms so fast connections
   // display and play instantly with zero rolling-circle flash. It only appears
   // when the network is genuinely slow.
   const loadingEl = document.getElementById("storyLoading");
@@ -14172,7 +14172,7 @@ function renderStorySlide(idx) {
     clearTimeout(_storyLoadTimer);
     _storyLoadTimer = setTimeout(() => {
       if (loadingEl) loadingEl.classList.add("show");
-    }, 350);
+    }, 900);
   };
   const hideLoading = () => {
     clearTimeout(_storyLoadTimer);
@@ -14252,9 +14252,23 @@ function renderStorySlide(idx) {
     vid.addEventListener("canplay", hideLoading);
     vid.addEventListener("canplaythrough", hideLoading);
     vid.addEventListener("playing", hideLoading);
+    vid.addEventListener("timeupdate", () => { if (!vid.paused) hideLoading(); });
     vid.addEventListener("waiting", showLoading);
     vid.addEventListener("stalled", showLoading);
     vid.addEventListener("error", hideLoading);
+    const _onStoryOnline = () => {
+      if (!document.body.contains(vid)) {
+        window.removeEventListener("online", _onStoryOnline);
+        return;
+      }
+      if (vid.readyState < 2 || vid.error) {
+        try { vid.load(); } catch (e) {}
+      }
+      if (!isStoryPaused) {
+        try { vid.play().catch(() => {}); } catch (e) {}
+      }
+    };
+    window.addEventListener("online", _onStoryOnline);
     vid.src = story.url;
     vid.autoplay = true;
     vid.playsInline = true;

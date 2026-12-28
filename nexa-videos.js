@@ -1244,11 +1244,46 @@
     const show = () => { setLoading(card, true); armStall(); };
     const hide = () => { setLoading(card, false); clearStall(); card._nvRecovered = false; };
     // Skip `loadstart` so off-screen/fresh cards don't flash a spinner before
-    // playback even begins; only real buffering (waiting/stalled/seeking) triggers it.
-    ['waiting', 'stalled', 'seeking'].forEach(ev => video.addEventListener(ev, show));
+    // playback even begins; only genuine buffering triggers it.
+    ['waiting', 'stalled'].forEach(ev => video.addEventListener(ev, show));
+    video.addEventListener('seeking', () => { if (video.readyState < 2) show(); });
     ['playing', 'canplay', 'canplaythrough', 'seeked', 'pause'].forEach(ev => video.addEventListener(ev, hide));
-    video.addEventListener('timeupdate', () => { if (!video.paused) clearStall(); });
-    video.addEventListener('error', () => { clearStall(); errTimer = setTimeout(() => card.classList.add('nv-error-show'), 400); });
+    video.addEventListener('timeupdate', () => {
+      if (!video.paused) {
+        if (card.classList.contains('nv-buffering')) setLoading(card, false);
+        clearStall();
+        card._nvRecovered = false;
+      }
+    });
+    video.addEventListener('error', () => {
+      clearStall();
+      clearTimeout(errTimer);
+      errTimer = setTimeout(() => {
+        if (video.error) card.classList.add('nv-error-show');
+      }, 600);
+    });
+  }
+
+  // Auto-resume stalled/errored visible video the moment the network comes back.
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !window._nvOnlineHooked) {
+    window._nvOnlineHooked = true;
+    window.addEventListener('online', () => {
+      try {
+        const feed = el('nvFeed');
+        if (!feed) return;
+        const active = feed.querySelector('.nv-card.nv-visible') || feed.querySelector('.nv-card');
+        if (!active) return;
+        const v = active.querySelector('.nv-video');
+        if (!v) return;
+        if (active.classList.contains('nv-error-show') || active.classList.contains('nv-buffering') || v.readyState < 2) {
+          active.classList.remove('nv-error-show');
+          active._nvRecovered = false;
+          recoverVideo(active, v);
+        } else if (v.paused) {
+          tryPlay(v);
+        }
+      } catch (e) {}
+    });
   }
   function recoverVideo(card, video) {
     if (!video) return;
