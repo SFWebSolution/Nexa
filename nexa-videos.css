@@ -725,8 +725,18 @@ html.nexa-native .nv-dur {
 .nv-loading {
   position: absolute; inset: 0; display: none; place-items: center;
   pointer-events: none; z-index: 7;
+  opacity: 0;
 }
-.nv-card.nv-buffering .nv-loading { display: grid; }
+/* Only reveal the spinner if buffering genuinely lingers (>400ms) so fast
+   networks play sleekly without flashing a rolling loader on every clip. */
+.nv-card.nv-buffering .nv-loading {
+  display: grid;
+  animation: nvSpinReveal 0.18s ease 0.4s forwards;
+}
+@keyframes nvSpinReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .nv-spinner {
   width: 42px; height: 42px; border-radius: 50%;
   border: 3px solid rgba(255, 255, 255, 0.28);

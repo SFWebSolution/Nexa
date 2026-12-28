@@ -1127,7 +1127,7 @@
       '<div class="nv-card" data-id="' + esc(v.id) + '" data-uid="' + esc(v.uid || '') + '">' +
         '<video class="nv-video" src="' + esc(safeUrl(v.videoUrl)) + '"' + poster +
 
-          ' playsinline webkit-playsinline loop preload="metadata"></video>' +
+          ' playsinline webkit-playsinline loop preload="auto"></video>' +
         watermarkHtml(v) +
         '<div class="nv-shade"></div>' +
         '<div class="nv-heart" id="nvHeart-' + esc(v.id) + '">' +
@@ -1243,7 +1243,9 @@
     };
     const show = () => { setLoading(card, true); armStall(); };
     const hide = () => { setLoading(card, false); clearStall(); card._nvRecovered = false; };
-    ['loadstart', 'waiting', 'stalled', 'seeking'].forEach(ev => video.addEventListener(ev, show));
+    // Skip `loadstart` so off-screen/fresh cards don't flash a spinner before
+    // playback even begins; only real buffering (waiting/stalled/seeking) triggers it.
+    ['waiting', 'stalled', 'seeking'].forEach(ev => video.addEventListener(ev, show));
     ['playing', 'canplay', 'canplaythrough', 'seeked', 'pause'].forEach(ev => video.addEventListener(ev, hide));
     video.addEventListener('timeupdate', () => { if (!video.paused) clearStall(); });
     video.addEventListener('error', () => { clearStall(); errTimer = setTimeout(() => card.classList.add('nv-error-show'), 400); });
