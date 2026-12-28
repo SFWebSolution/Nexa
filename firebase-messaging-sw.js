@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v55-file-send-fix';
+const CACHE_NAME = 'nexa-v56-moments-sleek-fix';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
