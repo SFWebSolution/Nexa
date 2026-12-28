@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v61-stories-reels-polish';
+const CACHE_NAME = 'nexa-v62-snap-card-playback';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
