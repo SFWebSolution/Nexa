@@ -20302,3 +20302,65 @@ html, body {
   color: var(--text-3);
   padding: 2px 0 4px;
 }
+
+/* ── Global Floating Upload Progress Bar ────────────────────────────────── */
+.nx-upbar {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) translateY(-14px);
+  width: min(360px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-1) 95%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--border-md);
+  box-shadow: var(--shadow-lg);
+  z-index: 15000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.2s var(--ease);
+}
+.nx-upbar.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.nx-upbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-0);
+}
+.nx-upbar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-upbar-pct {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+.nx-upbar-track {
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 22%, transparent);
+  overflow: hidden;
+}
+.nx-upbar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--primary), var(--primary-lt));
+  transition: width 0.15s linear;
+}
+.nx-upbar.done .nx-upbar-fill { background: #16b364; }
+.nx-upbar.done .nx-upbar-pct { color: #16b364; }
+.nx-upbar.error .nx-upbar-fill { background: #e11d48; }
+.nx-upbar.error .nx-upbar-pct { color: #e11d48; }
