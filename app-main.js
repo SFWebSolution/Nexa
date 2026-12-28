@@ -9982,6 +9982,8 @@ async function sendMediaComposer() {
   const batchPreview = total + (total === 1 ? " attachment" : " attachments");
   let sent = 0;
   const failedIdx = new Set();
+  let lastErrorMsg = "";
+  let hadDeliverError = false;
 
   try {
     for (let i = 0; i < total; i++) {
@@ -10001,6 +10003,7 @@ async function sendMediaComposer() {
         url = await uploadFile(file);
       } catch (err) {
         console.error(err);
+        lastErrorMsg = (err && err.message) ? String(err.message) : "";
         failedIdx.add(i);
         continue;
       }
@@ -10034,6 +10037,12 @@ async function sendMediaComposer() {
         sent++;
       } catch (err) {
         console.error(err);
+        hadDeliverError = true;
+        nexaNoteQuotaError(err);
+        const isQuota = err && (err.code === 'resource-exhausted' || /quota|resource-exhausted/i.test(String(err.message || '')));
+        lastErrorMsg = isQuota
+          ? "Daily database quota reached. Please try again after reset."
+          : ((err && err.message) ? String(err.message) : "");
         failedIdx.add(i);
       }
     }
@@ -10045,6 +10054,10 @@ async function sendMediaComposer() {
       else showNotifToast("✓ Sent!", "success");
     } else if (sent > 0) {
       showNotifToast("Sent " + sent + " of " + total + ". The rest failed to upload.", "error");
+    } else if (hadDeliverError && lastErrorMsg) {
+      showNotifToast(lastErrorMsg, "error");
+    } else if (lastErrorMsg) {
+      showNotifToast("Upload failed: " + lastErrorMsg, "error");
     } else {
       showNotifToast("Upload failed. Check your connection and try again.", "error");
     }
