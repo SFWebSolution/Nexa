@@ -3713,8 +3713,12 @@ function switchTab(tabName) {
   // keep reading in the background (Spark-quota friendly); it re-subscribes
   // when the Videos sub-tab is opened again.
   if (tabName !== 'stories' && window.NexaVideos) window.NexaVideos.close();
-  // Also leave the Videos sub-page, so returning to Home lands on the list.
-  if (tabName !== 'stories') closeHomeVideos();
+  // Also leave the Videos AND Moments sub-pages, so returning to Home lands
+  // cleanly on the Home list instead of showing Home + Moments stacked together.
+  if (tabName !== 'stories') {
+    closeHomeVideos();
+    closeHomeMoments();
+  }
 
   // Same idea for the Settings -> My Videos sub-page: leaving the Settings tab
   // must drop its Firestore listener (the sub-page teardown only runs on Back).

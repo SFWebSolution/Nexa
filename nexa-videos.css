@@ -1870,3 +1870,68 @@ html.nexa-native .nv-watermark {
   }
 }
 
+/* ── Sleek 2026 Videos & Moments Visual Refresh ─────────────────────────── */
+/* Refined pill action buttons with frosted glass backing on video reels */
+.nv-card:not(.nv-post) .nv-rail-btn,
+.nv-card:not(.nv-post) .nv-rail-more {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  background: rgba(15, 23, 42, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 7px 6px;
+}
+
+.nv-card:not(.nv-post) .nv-follow-btn {
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Sleek elevated post cards for Moments */
+.nv-feed-posts .nv-card {
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border-dk, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+  margin: 0 0 14px;
+}
+
+.nv-feed-posts .nv-post-rail .nv-rail-btn {
+  border-radius: 999px;
+  padding: 6px 10px;
+}
+
+.nv-feed-posts .nv-post-rail .nv-rail-btn:hover {
+  background: rgba(22, 111, 229, 0.09);
+}
+
+/* Crisp avatar ring on video & Moment authors */
+.nv-meta-av,
+.nv-author-av {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+}
+
+/* Smoother, cleaner progress scrubber line on videos */
+.nv-progress-fill {
+  border-radius: 999px;
+}
+
+/* Subtle polish on Moments/Videos sub-page header bars */
+.moments-subpage-bar {
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-bottom: 1px solid var(--border-dk, rgba(255, 255, 255, 0.08));
+}
+
+/* Desktop/laptop framing so Moments & Videos look crisp on big screens */
+@media (min-width: 900px) {
+  .nv-feed-posts .nv-card {
+    max-width: 580px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
