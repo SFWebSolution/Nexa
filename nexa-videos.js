@@ -746,6 +746,11 @@
     if (!host.dataset.built) {
       host.dataset.built = '1';
       host.innerHTML =
+        '<div class="nv-feed-tabs" id="nvFeedTabs" role="tablist" aria-label="Feed filter">' +
+          '<button type="button" class="nv-feed-tab active" data-tab="foryou" onclick="nexaVideosSetFeedTab(\'foryou\')" role="tab" aria-selected="true">For You</button>' +
+          '<button type="button" class="nv-feed-tab" data-tab="following" onclick="nexaVideosSetFeedTab(\'following\')" role="tab" aria-selected="false">Following</button>' +
+          '<button type="button" class="nv-feed-tab" data-tab="trending" onclick="nexaVideosSetFeedTab(\'trending\')" role="tab" aria-selected="false">Trending</button>' +
+        '</div>' +
         '<div class="nv-feed" id="nvFeed" tabindex="0"></div>' +
         '<button class="nv-sound" id="nvSoundBtn" onclick="nexaVideosToggleSound()" aria-label="Toggle sound">' +
           '<i data-lucide="volume-x" style="width:20px;height:20px;"></i></button>' +
@@ -772,13 +777,56 @@
   // clip you were watching. It now diffs: existing cards are REUSED (their
   // <video> is never touched) and only the changed numbers/meta are patched;
   // new cards are inserted, deleted ones removed, order fixed.
+  function filteredFeedVideos() {
+    const list = state.videos.slice();
+    const tab = state.feedTab || 'foryou';
+    if (tab === 'following') {
+      const me = whoAmI();
+      return list.filter(v => {
+        if (!v || !v.uid) return false;
+        if (v.uid === me) return true;
+        try { return relationshipWith(v.uid).following === 'accepted'; } catch (e) { return false; }
+      });
+    }
+    if (tab === 'trending') {
+      return list.sort((a, b) => {
+        const score = (x) => ((Number(x.likes) || 0) * 2) + ((Number(x.commentsCount) || 0) * 3) + ((Number(x.shares) || 0) * 2) + ((Number(x.views) || 0) * 0.05);
+        const diff = score(b) - score(a);
+        return diff !== 0 ? diff : ((Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+      });
+    }
+    return list;
+  }
+
+  function setFeedTab(tab) {
+    const next = (tab === 'following' || tab === 'trending') ? tab : 'foryou';
+    if (state.feedTab === next) return;
+    state.feedTab = next;
+    const tabs = el('nvFeedTabs');
+    if (tabs) {
+      tabs.querySelectorAll('.nv-feed-tab').forEach(b => {
+        const active = b.getAttribute('data-tab') === next;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    }
+    renderFeed();
+    const feed = el('nvFeed');
+    if (feed) { try { feed.scrollTop = 0; } catch (e) {} }
+  }
+
   function renderFeed() {
     const feed = el('nvFeed');
     if (!feed) return;
-    if (!state.videos.length) {
-      renderEmpty(state.kind === 'photo'
-        ? 'No Moments yet. Share your first photo!'
-        : 'No videos yet. Be the first to post one!');
+    const visible = filteredFeedVideos();
+    if (!visible.length) {
+      const noun = state.kind === 'photo' ? 'Moments' : 'videos';
+      const msg = (state.feedTab === 'following')
+        ? ('No ' + noun + ' from people you follow yet.')
+        : (state.kind === 'photo'
+            ? 'No Moments yet. Share your first photo!'
+            : 'No videos yet. Be the first to post one!');
+      renderEmpty(msg);
       return;
     }
     const empty = feed.querySelector('.nv-empty');
@@ -788,11 +836,11 @@
     feed.querySelectorAll('.nv-card').forEach(c => { existing[c.getAttribute('data-id')] = c; });
 
     const wanted = {};
-    state.videos.forEach(v => { wanted[v.id] = true; });
+    visible.forEach(v => { wanted[v.id] = true; });
     Object.keys(existing).forEach(id => { if (!wanted[id]) existing[id].remove(); });
 
     let prev = null;
-    state.videos.forEach(v => {
+    visible.forEach(v => {
       let card = existing[v.id];
       if (!card) {
         const t = document.createElement('div');
@@ -1156,6 +1204,8 @@
             '<i data-lucide="download" style="width:25px;height:25px;"></i></button>' +
           '<button class="nv-rail-btn nv-rail-save" data-act="save" data-id="' + esc(v.id) + '" aria-label="Save">' +
             '<i data-lucide="bookmark" style="width:25px;height:25px;"></i></button>' +
+          '<button class="nv-rail-btn nv-rail-fullscreen" data-act="fullscreen" data-id="' + esc(v.id) + '" aria-label="Fullscreen">' +
+            '<i data-lucide="maximize-2" style="width:22px;height:22px;"></i></button>' +
         '</div>' +
         '<div class="nv-scrub-tip" aria-hidden="true">0:00</div>' +
         '<div class="nv-progress"><i id="nvProg-' + esc(v.id) + '"></i></div>' +
@@ -1521,6 +1571,28 @@
     return null;
   }
 
+  function toggleVideoFullscreen(card) {
+    if (!card) return;
+    const video = card.querySelector('.nv-video');
+    try {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        return;
+      }
+      if (card.requestFullscreen) {
+        card.requestFullscreen().catch(() => {
+          if (video && video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+        });
+      } else if (card.webkitRequestFullscreen) {
+        card.webkitRequestFullscreen();
+      } else if (video && video.webkitEnterFullscreen) {
+        video.webkitEnterFullscreen();
+      }
+    } catch (e) {}
+  }
+
   function onFeedClick(e) {
     const btn = e.target.closest && e.target.closest('[data-act]');
     if (btn) {
@@ -1533,6 +1605,7 @@
       else if (act === 'share') shareVideo(id);
       else if (act === 'download') downloadVideo(id, btn);
       else if (act === 'save') toggleSave(id, btn);
+      else if (act === 'fullscreen') toggleVideoFullscreen(btn.closest('.nv-card'));
       else if (act === 'edit') openEditVideo(id);
       else if (act === 'delete') deleteVideo(id);
       else if (act === 'more') openMoreMenu(id, btn, btn.closest('.nv-card'));
@@ -3462,6 +3535,7 @@
     openComments: openComments
   };
   window.nexaVideosToggleSound = toggleSound;
+  window.nexaVideosSetFeedTab = setFeedTab;
   window.nexaVideosTogglePreviewSound = togglePreviewSound;
   window.nexaVideosOpenComposer = openComposer;
   /* Moments reuses this whole module against a second host element. */
