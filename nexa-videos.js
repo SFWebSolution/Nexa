@@ -1571,26 +1571,76 @@
     return null;
   }
 
+  function _syncFullscreenIcon(card, isFs) {
+    const btn = card && card.querySelector('.nv-rail-fullscreen');
+    if (!btn) return;
+    btn.setAttribute('aria-label', isFs ? 'Exit fullscreen' : 'Fullscreen');
+    btn.innerHTML = '<i data-lucide="' + (isFs ? 'minimize-2' : 'maximize-2') + '" style="width:22px;height:22px;"></i>';
+    if (window.lucide) {
+      try { window.lucide.createIcons({ root: btn }); } catch (e) { window.lucide.createIcons(); }
+    }
+  }
+
+  function _exitCssFullscreen(card) {
+    if (!card) return;
+    card.classList.remove('nv-card-fs');
+    _syncFullscreenIcon(card, false);
+  }
+
   function toggleVideoFullscreen(card) {
     if (!card) return;
     const video = card.querySelector('.nv-video');
+    // If already in CSS fallback fullscreen, exit immediately.
+    if (card.classList.contains('nv-card-fs')) {
+      _exitCssFullscreen(card);
+      return;
+    }
     try {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
       if (fsEl) {
         if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        _syncFullscreenIcon(card, false);
         return;
       }
       if (card.requestFullscreen) {
-        card.requestFullscreen().catch(() => {
-          if (video && video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+        card.requestFullscreen().then(() => {
+          _syncFullscreenIcon(card, true);
+        }).catch(() => {
+          // Android WebView / restricted browser fallback: guaranteed edge-to-edge fullscreen
+          card.classList.add('nv-card-fs');
+          _syncFullscreenIcon(card, true);
         });
       } else if (card.webkitRequestFullscreen) {
         card.webkitRequestFullscreen();
+        _syncFullscreenIcon(card, true);
       } else if (video && video.webkitEnterFullscreen) {
         video.webkitEnterFullscreen();
+      } else {
+        card.classList.add('nv-card-fs');
+        _syncFullscreenIcon(card, true);
       }
-    } catch (e) {}
+    } catch (e) {
+      card.classList.add('nv-card-fs');
+      _syncFullscreenIcon(card, true);
+    }
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !window._nvFsHooked) {
+    window._nvFsHooked = true;
+    const onFsChange = () => {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      document.querySelectorAll('.nv-card').forEach(c => {
+        _syncFullscreenIcon(c, c === fsEl || c.classList.contains('nv-card-fs'));
+      });
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.nv-card.nv-card-fs').forEach(_exitCssFullscreen);
+      }
+    });
   }
 
   function onFeedClick(e) {

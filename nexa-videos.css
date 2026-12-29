@@ -1947,10 +1947,19 @@ html.nexa-native .nv-watermark {
   padding-top: 10px;
 }
 .nv-card:fullscreen,
-.nv-card:-webkit-full-screen {
+.nv-card:-webkit-full-screen,
+.nv-card.nv-card-fs {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 99999 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
   border: none !important;
   border-radius: 0 !important;
   max-width: none !important;
+  margin: 0 !important;
+  background: #000 !important;
 }
 /* Clean top vignette so author/header controls stay sharp over any footage */
 .nv-card:not(.nv-post)::before {
