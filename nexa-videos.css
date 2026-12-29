@@ -1961,6 +1961,51 @@ html.nexa-native .nv-watermark {
   margin: 0 !important;
   background: #000 !important;
 }
+.nv-card:fullscreen .nv-video,
+.nv-card:-webkit-full-screen .nv-video,
+.nv-card.nv-card-fs .nv-video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}
+.nv-card:fullscreen .nv-rail,
+.nv-card:-webkit-full-screen .nv-rail,
+.nv-card.nv-card-fs .nv-rail {
+  right: max(10px, env(safe-area-inset-right, 10px));
+  bottom: max(56px, calc(48px + env(safe-area-inset-bottom, 0px)));
+  gap: 10px;
+}
+.nv-card:fullscreen .nv-meta,
+.nv-card:-webkit-full-screen .nv-meta,
+.nv-card.nv-card-fs .nv-meta {
+  left: max(12px, env(safe-area-inset-left, 12px));
+  bottom: max(22px, calc(16px + env(safe-area-inset-bottom, 0px)));
+  right: 72px;
+}
+.nv-card:fullscreen .nv-progress,
+.nv-card:-webkit-full-screen .nv-progress,
+.nv-card.nv-card-fs .nv-progress {
+  bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
+.nv-card:fullscreen .nv-dur,
+.nv-card:-webkit-full-screen .nv-dur,
+.nv-card.nv-card-fs .nv-dur {
+  bottom: max(16px, calc(12px + env(safe-area-inset-bottom, 0px)));
+}
+@media (max-width: 480px) {
+  .nv-card:fullscreen .nv-rail,
+  .nv-card:-webkit-full-screen .nv-rail,
+  .nv-card.nv-card-fs .nv-rail {
+    gap: 8px;
+    bottom: max(48px, calc(40px + env(safe-area-inset-bottom, 0px)));
+  }
+  .nv-card:fullscreen .nv-rail-btn svg,
+  .nv-card:-webkit-full-screen .nv-rail-btn svg,
+  .nv-card.nv-card-fs .nv-rail-btn svg {
+    width: 22px;
+    height: 22px;
+  }
+}
 /* Clean top vignette so author/header controls stay sharp over any footage */
 .nv-card:not(.nv-post)::before {
   content: "";

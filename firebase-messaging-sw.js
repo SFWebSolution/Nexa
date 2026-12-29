@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v66-fullscreen-fallback';
+const CACHE_NAME = 'nexa-v67-fullscreen-small-screens';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
