@@ -1992,6 +1992,41 @@ html.nexa-native .nv-watermark {
 .nv-card.nv-card-fs .nv-dur {
   bottom: max(16px, calc(12px + env(safe-area-inset-bottom, 0px)));
 }
+.nv-fs-exit-btn {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top, 12px));
+  right: max(12px, env(safe-area-inset-right, 12px));
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+}
+.nv-fs-exit-btn:active { transform: scale(0.95); }
+
+/* Keep YouTube-style landscape fullscreen crisp and uncluttered */
+.nv-card.nv-card-fs .nv-rail {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  right: max(14px, env(safe-area-inset-right, 14px));
+  bottom: max(18px, env(safe-area-inset-bottom, 18px));
+  gap: 12px;
+}
+.nv-card.nv-card-fs .nv-meta {
+  max-width: 55%;
+  right: auto;
+  bottom: max(22px, env(safe-area-inset-bottom, 22px));
+}
 @media (max-width: 480px) {
   .nv-card:fullscreen .nv-rail,
   .nv-card:-webkit-full-screen .nv-rail,

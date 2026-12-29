@@ -1573,11 +1573,31 @@
 
   function _syncFullscreenIcon(card, isFs) {
     const btn = card && card.querySelector('.nv-rail-fullscreen');
-    if (!btn) return;
-    btn.setAttribute('aria-label', isFs ? 'Exit fullscreen' : 'Fullscreen');
-    btn.innerHTML = '<i data-lucide="' + (isFs ? 'minimize-2' : 'maximize-2') + '" style="width:22px;height:22px;"></i>';
-    if (window.lucide) {
-      try { window.lucide.createIcons({ root: btn }); } catch (e) { window.lucide.createIcons(); }
+    if (btn) {
+      btn.setAttribute('aria-label', isFs ? 'Exit fullscreen' : 'Fullscreen');
+      btn.innerHTML = '<i data-lucide="' + (isFs ? 'minimize-2' : 'maximize-2') + '" style="width:22px;height:22px;"></i>';
+      if (window.lucide) {
+        try { window.lucide.createIcons({ root: btn }); } catch (e) { window.lucide.createIcons(); }
+      }
+    }
+    // Floating top-right exit button inside fullscreen so it's always easy to tap out.
+    if (!card) return;
+    let exitBtn = card.querySelector('.nv-fs-exit-btn');
+    if (isFs) {
+      if (!exitBtn) {
+        exitBtn = document.createElement('button');
+        exitBtn.type = 'button';
+        exitBtn.className = 'nv-fs-exit-btn';
+        exitBtn.setAttribute('data-act', 'fullscreen');
+        exitBtn.setAttribute('aria-label', 'Exit fullscreen');
+        exitBtn.innerHTML = '<i data-lucide="minimize-2" style="width:18px;height:18px;"></i><span>Exit</span>';
+        card.appendChild(exitBtn);
+        if (window.lucide) {
+          try { window.lucide.createIcons({ root: exitBtn }); } catch (e) {}
+        }
+      }
+    } else if (exitBtn) {
+      exitBtn.remove();
     }
   }
 
@@ -1598,6 +1618,12 @@
     } catch (e) {}
     card.classList.add('nv-card-fs');
     _syncFullscreenIcon(card, true);
+    // Try YouTube-style landscape lock when supported by the browser/WebView.
+    try {
+      if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch (e) {}
     const video = card.querySelector('.nv-video');
     if (video && video.paused) tryPlay(video);
   }
@@ -1605,6 +1631,11 @@
   function _exitCssFullscreen(card) {
     if (!card) return;
     card.classList.remove('nv-card-fs');
+    try {
+      if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.unlock) {
+        screen.orientation.unlock();
+      }
+    } catch (e) {}
     try {
       const ph = card._nvFsPlaceholder;
       if (ph && ph.parentNode) {
