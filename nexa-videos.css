@@ -1904,9 +1904,11 @@ html.nexa-native .nv-watermark {
 }
 
 /* ── Top Feed Filter Tabs (For You | Following | Trending) ──────────────── */
+/* Sit in a clean dedicated strip ABOVE the feed so the pills never overlap
+   or block any video or Moment. */
 .nv-feed-tabs {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top, 12px));
+  top: max(8px, env(safe-area-inset-top, 8px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
@@ -1915,11 +1917,14 @@ html.nexa-native .nv-watermark {
   gap: 4px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.62);
+  background: rgba(15, 23, 42, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+.nv-feed-tabs + .nv-feed {
+  top: calc(52px + env(safe-area-inset-top, 0px));
 }
 .nv-feed-tab {
   border: none;
@@ -1939,7 +1944,7 @@ html.nexa-native .nv-watermark {
   box-shadow: 0 3px 10px rgba(22, 111, 229, 0.42);
 }
 .nv-feed-posts {
-  padding-top: 56px;
+  padding-top: 10px;
 }
 .nv-card:fullscreen,
 .nv-card:-webkit-full-screen {
