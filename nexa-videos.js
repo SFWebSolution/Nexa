@@ -811,6 +811,7 @@
       });
     }
     const feed = el('nvFeed');
+    let prevSnap = '';
     if (feed) {
       // Pause current clips and reset active marker so the newly selected tab's
       // top video/Moment starts cleanly right away.
@@ -820,17 +821,33 @@
         if (v && !v.paused) { try { v.pause(); } catch (e) {} }
       });
       state.activeId = null;
-      try { feed.scrollTo({ top: 0, behavior: 'auto' }); } catch (e) { try { feed.scrollTop = 0; } catch (_) {} }
+      prevSnap = feed.style.scrollSnapType;
+      feed.style.scrollSnapType = 'none';
+      feed.scrollTop = 0;
     }
     renderFeed();
-    if (feed && state.kind !== 'photo') {
-      const first = feed.querySelector('.nv-card');
-      if (first) {
-        first.classList.add('nv-visible');
-        state.activeId = first.getAttribute('data-id');
-        const vid = first.querySelector('.nv-video');
-        if (vid) tryPlay(vid);
-      }
+    if (feed) {
+      // Reset scroll AFTER DOM reorder so scroll-anchoring or mandatory snap
+      // never leaves the user halfway down the newly selected tab.
+      feed.scrollTop = 0;
+      const snapBack = () => {
+        feed.scrollTop = 0;
+        feed.style.scrollSnapType = prevSnap;
+        if (state.kind !== 'photo') {
+          const first = feed.querySelector('.nv-card');
+          if (first) {
+            first.classList.add('nv-visible');
+            state.activeId = first.getAttribute('data-id');
+            const vid = first.querySelector('.nv-video');
+            if (vid) {
+              try { vid.currentTime = 0; } catch (e) {}
+              tryPlay(vid);
+            }
+          }
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(snapBack);
+      else snapBack();
     }
   }
 
