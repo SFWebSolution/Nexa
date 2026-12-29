@@ -1946,20 +1946,41 @@ html.nexa-native .nv-watermark {
 .nv-feed-posts {
   padding-top: 10px;
 }
-.nv-card:fullscreen,
-.nv-card:-webkit-full-screen,
-.nv-card.nv-card-fs {
+/* ── Clean In-Place Fullscreen (zero pause, zero clipping on phones) ────── */
+body.nv-has-fs .nv-feed-tabs,
+body.nv-has-fs .mobile-bottom-nav,
+body.nv-has-fs .moments-subpage-bar {
+  display: none !important;
+}
+body.nv-has-fs .nv-feed {
   position: fixed !important;
   inset: 0 !important;
-  z-index: 99999 !important;
+  top: 0 !important;
+  z-index: 99990 !important;
   width: 100vw !important;
   height: 100vh !important;
   height: 100dvh !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: #000 !important;
+  overflow: hidden !important;
+  scroll-snap-type: none !important;
+}
+body.nv-has-fs .nv-card:not(.nv-card-fs) {
+  display: none !important;
+}
+.nv-card:fullscreen,
+.nv-card:-webkit-full-screen,
+.nv-card.nv-card-fs {
+  width: 100% !important;
+  height: 100% !important;
   border: none !important;
   border-radius: 0 !important;
   max-width: none !important;
   margin: 0 !important;
+  padding: 0 !important;
   background: #000 !important;
+  box-shadow: none !important;
 }
 .nv-card:fullscreen .nv-video,
 .nv-card:-webkit-full-screen .nv-video,
@@ -1967,80 +1988,44 @@ html.nexa-native .nv-watermark {
   width: 100% !important;
   height: 100% !important;
   object-fit: contain !important;
+  background: #000 !important;
 }
-.nv-card:fullscreen .nv-rail,
-.nv-card:-webkit-full-screen .nv-rail,
-.nv-card.nv-card-fs .nv-rail {
-  right: max(10px, env(safe-area-inset-right, 10px));
-  bottom: max(56px, calc(48px + env(safe-area-inset-bottom, 0px)));
-  gap: 10px;
+/* Hide distracting overlay chrome inside mobile fullscreen so nothing overlaps */
+.nv-card.nv-card-fs .nv-rail,
+.nv-card.nv-card-fs .nv-meta,
+.nv-card.nv-card-fs::before,
+.nv-card.nv-card-fs::after {
+  display: none !important;
 }
-.nv-card:fullscreen .nv-meta,
-.nv-card:-webkit-full-screen .nv-meta,
-.nv-card.nv-card-fs .nv-meta {
-  left: max(12px, env(safe-area-inset-left, 12px));
-  bottom: max(22px, calc(16px + env(safe-area-inset-bottom, 0px)));
-  right: 72px;
-}
-.nv-card:fullscreen .nv-progress,
-.nv-card:-webkit-full-screen .nv-progress,
 .nv-card.nv-card-fs .nv-progress {
-  bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  bottom: max(12px, env(safe-area-inset-bottom, 12px)) !important;
+  left: max(12px, env(safe-area-inset-left, 12px)) !important;
+  right: max(12px, env(safe-area-inset-right, 12px)) !important;
 }
-.nv-card:fullscreen .nv-dur,
-.nv-card:-webkit-full-screen .nv-dur,
 .nv-card.nv-card-fs .nv-dur {
-  bottom: max(16px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  bottom: max(24px, calc(20px + env(safe-area-inset-bottom, 0px))) !important;
+  left: max(14px, env(safe-area-inset-left, 14px)) !important;
 }
 .nv-fs-exit-btn {
-  position: absolute;
-  top: max(12px, env(safe-area-inset-top, 12px));
-  right: max(12px, env(safe-area-inset-right, 12px));
-  z-index: 30;
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top, 14px));
+  right: max(14px, env(safe-area-inset-right, 14px));
+  z-index: 99999;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
+  padding: 8px 16px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.68);
   color: #fff;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   cursor: pointer;
 }
 .nv-fs-exit-btn:active { transform: scale(0.95); }
-
-/* Keep YouTube-style landscape fullscreen crisp and uncluttered */
-.nv-card.nv-card-fs .nv-rail {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  right: max(14px, env(safe-area-inset-right, 14px));
-  bottom: max(18px, env(safe-area-inset-bottom, 18px));
-  gap: 12px;
-}
-.nv-card.nv-card-fs .nv-meta {
-  max-width: 55%;
-  right: auto;
-  bottom: max(22px, env(safe-area-inset-bottom, 22px));
-}
-@media (max-width: 480px) {
-  .nv-card:fullscreen .nv-rail,
-  .nv-card:-webkit-full-screen .nv-rail,
-  .nv-card.nv-card-fs .nv-rail {
-    gap: 8px;
-    bottom: max(48px, calc(40px + env(safe-area-inset-bottom, 0px)));
-  }
-  .nv-card:fullscreen .nv-rail-btn svg,
-  .nv-card:-webkit-full-screen .nv-rail-btn svg,
-  .nv-card.nv-card-fs .nv-rail-btn svg {
-    width: 22px;
-    height: 22px;
-  }
-}
 /* Clean top vignette so author/header controls stay sharp over any footage */
 .nv-card:not(.nv-post)::before {
   content: "";

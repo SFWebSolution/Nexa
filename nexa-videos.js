@@ -1601,29 +1601,15 @@
     }
   }
 
-  // Portal the card onto document.body during CSS fullscreen so no parent
-  // overflow / transform / backdrop-filter (like .nv-feed or #homeVideosPage)
-  // can trap `position: fixed` or shift the card downward on phones.
+  // In-place fullscreen: NEVER move the <video> card out of #nvFeed (DOM
+  // reparenting pauses playback and breaks the IntersectionObserver). Instead,
+  // flag the card + body so CSS expands the feed to the full viewport and
+  // hides the tabs and sibling cards — playback continues with zero glitch.
   function _enterCssFullscreen(card) {
     if (!card || card.classList.contains('nv-card-fs')) return;
-    try {
-      if (card.parentNode && card.parentNode !== document.body) {
-        const placeholder = document.createElement('div');
-        placeholder.className = 'nv-fs-placeholder';
-        placeholder.style.cssText = 'width:100%;height:100%;flex-shrink:0;';
-        card._nvFsPlaceholder = placeholder;
-        card.parentNode.insertBefore(placeholder, card);
-        document.body.appendChild(card);
-      }
-    } catch (e) {}
     card.classList.add('nv-card-fs');
+    if (document.body) document.body.classList.add('nv-has-fs');
     _syncFullscreenIcon(card, true);
-    // Try YouTube-style landscape lock when supported by the browser/WebView.
-    try {
-      if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.lock) {
-        screen.orientation.lock('landscape').catch(() => {});
-      }
-    } catch (e) {}
     const video = card.querySelector('.nv-video');
     if (video && video.paused) tryPlay(video);
   }
@@ -1631,26 +1617,15 @@
   function _exitCssFullscreen(card) {
     if (!card) return;
     card.classList.remove('nv-card-fs');
-    try {
-      if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.unlock) {
-        screen.orientation.unlock();
-      }
-    } catch (e) {}
-    try {
-      const ph = card._nvFsPlaceholder;
-      if (ph && ph.parentNode) {
-        ph.parentNode.insertBefore(card, ph);
-        ph.remove();
-      }
-      card._nvFsPlaceholder = null;
-    } catch (e) {}
+    if (document.body) document.body.classList.remove('nv-has-fs');
     _syncFullscreenIcon(card, false);
+    const video = card.querySelector('.nv-video');
+    if (video && video.paused) tryPlay(video);
   }
 
   function toggleVideoFullscreen(card) {
     if (!card) return;
-    const video = card.querySelector('.nv-video');
-    // If already in CSS fallback fullscreen, exit immediately.
+    // Toggle off immediately if already in fullscreen.
     if (card.classList.contains('nv-card-fs')) {
       _exitCssFullscreen(card);
       return;
@@ -1660,11 +1635,11 @@
       if (fsEl) {
         if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        _syncFullscreenIcon(card, false);
+        _exitCssFullscreen(card);
         return;
       }
-      // On mobile/touch screens & Android WebView, always use the portaled
-      // viewport fullscreen so nothing overlaps or clips downward.
+      // On phones & Android WebView, use clean in-place fullscreen (zero pause,
+      // zero clipping, zero disarrangement). On desktop try native fullscreen.
       const isSmallOrTouch = (typeof window !== 'undefined' && window.innerWidth <= 768)
         || /Android|iPhone|iPad|iPod|NexaMobileNative/i.test((navigator && navigator.userAgent) || '');
       if (isSmallOrTouch) {
@@ -1680,8 +1655,6 @@
       } else if (card.webkitRequestFullscreen) {
         card.webkitRequestFullscreen();
         _syncFullscreenIcon(card, true);
-      } else if (video && video.webkitEnterFullscreen) {
-        video.webkitEnterFullscreen();
       } else {
         _enterCssFullscreen(card);
       }
