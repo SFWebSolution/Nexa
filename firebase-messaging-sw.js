@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v70-clean-inline-fullscreen';
+const CACHE_NAME = 'nexa-v71-remove-fs-fix-tabs';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

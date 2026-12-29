@@ -634,6 +634,7 @@
       state.hostId = wantHost;
       state.started = false;
       state.videos = [];
+      state.feedTab = 'foryou';
       state.oldestCreatedAt = null;
       state.exhausted = false;
       state.activeId = null;
@@ -800,7 +801,6 @@
 
   function setFeedTab(tab) {
     const next = (tab === 'following' || tab === 'trending') ? tab : 'foryou';
-    if (state.feedTab === next) return;
     state.feedTab = next;
     const tabs = el('nvFeedTabs');
     if (tabs) {
@@ -810,9 +810,28 @@
         b.setAttribute('aria-selected', active ? 'true' : 'false');
       });
     }
-    renderFeed();
     const feed = el('nvFeed');
-    if (feed) { try { feed.scrollTop = 0; } catch (e) {} }
+    if (feed) {
+      // Pause current clips and reset active marker so the newly selected tab's
+      // top video/Moment starts cleanly right away.
+      feed.querySelectorAll('.nv-card').forEach(c => {
+        c.classList.remove('nv-visible', 'nv-playing');
+        const v = c.querySelector('.nv-video');
+        if (v && !v.paused) { try { v.pause(); } catch (e) {} }
+      });
+      state.activeId = null;
+      try { feed.scrollTo({ top: 0, behavior: 'auto' }); } catch (e) { try { feed.scrollTop = 0; } catch (_) {} }
+    }
+    renderFeed();
+    if (feed && state.kind !== 'photo') {
+      const first = feed.querySelector('.nv-card');
+      if (first) {
+        first.classList.add('nv-visible');
+        state.activeId = first.getAttribute('data-id');
+        const vid = first.querySelector('.nv-video');
+        if (vid) tryPlay(vid);
+      }
+    }
   }
 
   function renderFeed() {
@@ -1204,8 +1223,6 @@
             '<i data-lucide="download" style="width:25px;height:25px;"></i></button>' +
           '<button class="nv-rail-btn nv-rail-save" data-act="save" data-id="' + esc(v.id) + '" aria-label="Save">' +
             '<i data-lucide="bookmark" style="width:25px;height:25px;"></i></button>' +
-          '<button class="nv-rail-btn nv-rail-fullscreen" data-act="fullscreen" data-id="' + esc(v.id) + '" aria-label="Fullscreen">' +
-            '<i data-lucide="maximize-2" style="width:22px;height:22px;"></i></button>' +
         '</div>' +
         '<div class="nv-scrub-tip" aria-hidden="true">0:00</div>' +
         '<div class="nv-progress"><i id="nvProg-' + esc(v.id) + '"></i></div>' +
@@ -1571,115 +1588,6 @@
     return null;
   }
 
-  function _syncFullscreenIcon(card, isFs) {
-    const btn = card && card.querySelector('.nv-rail-fullscreen');
-    if (btn) {
-      btn.setAttribute('aria-label', isFs ? 'Exit fullscreen' : 'Fullscreen');
-      btn.innerHTML = '<i data-lucide="' + (isFs ? 'minimize-2' : 'maximize-2') + '" style="width:22px;height:22px;"></i>';
-      if (window.lucide) {
-        try { window.lucide.createIcons({ root: btn }); } catch (e) { window.lucide.createIcons(); }
-      }
-    }
-    // Floating top-right exit button inside fullscreen so it's always easy to tap out.
-    if (!card) return;
-    let exitBtn = card.querySelector('.nv-fs-exit-btn');
-    if (isFs) {
-      if (!exitBtn) {
-        exitBtn = document.createElement('button');
-        exitBtn.type = 'button';
-        exitBtn.className = 'nv-fs-exit-btn';
-        exitBtn.setAttribute('data-act', 'fullscreen');
-        exitBtn.setAttribute('aria-label', 'Exit fullscreen');
-        exitBtn.innerHTML = '<i data-lucide="minimize-2" style="width:18px;height:18px;"></i><span>Exit</span>';
-        card.appendChild(exitBtn);
-        if (window.lucide) {
-          try { window.lucide.createIcons({ root: exitBtn }); } catch (e) {}
-        }
-      }
-    } else if (exitBtn) {
-      exitBtn.remove();
-    }
-  }
-
-  // In-place fullscreen: NEVER move the <video> card out of #nvFeed (DOM
-  // reparenting pauses playback and breaks the IntersectionObserver). Instead,
-  // flag the card + body so CSS expands the feed to the full viewport and
-  // hides the tabs and sibling cards — playback continues with zero glitch.
-  function _enterCssFullscreen(card) {
-    if (!card || card.classList.contains('nv-card-fs')) return;
-    card.classList.add('nv-card-fs');
-    if (document.body) document.body.classList.add('nv-has-fs');
-    _syncFullscreenIcon(card, true);
-    const video = card.querySelector('.nv-video');
-    if (video && video.paused) tryPlay(video);
-  }
-
-  function _exitCssFullscreen(card) {
-    if (!card) return;
-    card.classList.remove('nv-card-fs');
-    if (document.body) document.body.classList.remove('nv-has-fs');
-    _syncFullscreenIcon(card, false);
-    const video = card.querySelector('.nv-video');
-    if (video && video.paused) tryPlay(video);
-  }
-
-  function toggleVideoFullscreen(card) {
-    if (!card) return;
-    // Toggle off immediately if already in fullscreen.
-    if (card.classList.contains('nv-card-fs')) {
-      _exitCssFullscreen(card);
-      return;
-    }
-    try {
-      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-      if (fsEl) {
-        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
-        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        _exitCssFullscreen(card);
-        return;
-      }
-      // On phones & Android WebView, use clean in-place fullscreen (zero pause,
-      // zero clipping, zero disarrangement). On desktop try native fullscreen.
-      const isSmallOrTouch = (typeof window !== 'undefined' && window.innerWidth <= 768)
-        || /Android|iPhone|iPad|iPod|NexaMobileNative/i.test((navigator && navigator.userAgent) || '');
-      if (isSmallOrTouch) {
-        _enterCssFullscreen(card);
-        return;
-      }
-      if (card.requestFullscreen) {
-        card.requestFullscreen().then(() => {
-          _syncFullscreenIcon(card, true);
-        }).catch(() => {
-          _enterCssFullscreen(card);
-        });
-      } else if (card.webkitRequestFullscreen) {
-        card.webkitRequestFullscreen();
-        _syncFullscreenIcon(card, true);
-      } else {
-        _enterCssFullscreen(card);
-      }
-    } catch (e) {
-      _enterCssFullscreen(card);
-    }
-  }
-
-  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !window._nvFsHooked) {
-    window._nvFsHooked = true;
-    const onFsChange = () => {
-      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-      document.querySelectorAll('.nv-card').forEach(c => {
-        _syncFullscreenIcon(c, c === fsEl || c.classList.contains('nv-card-fs'));
-      });
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    document.addEventListener('webkitfullscreenchange', onFsChange);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        document.querySelectorAll('.nv-card.nv-card-fs').forEach(_exitCssFullscreen);
-      }
-    });
-  }
-
   function onFeedClick(e) {
     const btn = e.target.closest && e.target.closest('[data-act]');
     if (btn) {
@@ -1692,7 +1600,6 @@
       else if (act === 'share') shareVideo(id);
       else if (act === 'download') downloadVideo(id, btn);
       else if (act === 'save') toggleSave(id, btn);
-      else if (act === 'fullscreen') toggleVideoFullscreen(btn.closest('.nv-card'));
       else if (act === 'edit') openEditVideo(id);
       else if (act === 'delete') deleteVideo(id);
       else if (act === 'more') openMoreMenu(id, btn, btn.closest('.nv-card'));
