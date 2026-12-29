@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v63-video-full-snap';
+const CACHE_NAME = 'nexa-v64-feed-tabs-fullscreen';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
