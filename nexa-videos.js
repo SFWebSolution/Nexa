@@ -1581,9 +1581,38 @@
     }
   }
 
+  // Portal the card onto document.body during CSS fullscreen so no parent
+  // overflow / transform / backdrop-filter (like .nv-feed or #homeVideosPage)
+  // can trap `position: fixed` or shift the card downward on phones.
+  function _enterCssFullscreen(card) {
+    if (!card || card.classList.contains('nv-card-fs')) return;
+    try {
+      if (card.parentNode && card.parentNode !== document.body) {
+        const placeholder = document.createElement('div');
+        placeholder.className = 'nv-fs-placeholder';
+        placeholder.style.cssText = 'width:100%;height:100%;flex-shrink:0;';
+        card._nvFsPlaceholder = placeholder;
+        card.parentNode.insertBefore(placeholder, card);
+        document.body.appendChild(card);
+      }
+    } catch (e) {}
+    card.classList.add('nv-card-fs');
+    _syncFullscreenIcon(card, true);
+    const video = card.querySelector('.nv-video');
+    if (video && video.paused) tryPlay(video);
+  }
+
   function _exitCssFullscreen(card) {
     if (!card) return;
     card.classList.remove('nv-card-fs');
+    try {
+      const ph = card._nvFsPlaceholder;
+      if (ph && ph.parentNode) {
+        ph.parentNode.insertBefore(card, ph);
+        ph.remove();
+      }
+      card._nvFsPlaceholder = null;
+    } catch (e) {}
     _syncFullscreenIcon(card, false);
   }
 
@@ -1603,13 +1632,19 @@
         _syncFullscreenIcon(card, false);
         return;
       }
+      // On mobile/touch screens & Android WebView, always use the portaled
+      // viewport fullscreen so nothing overlaps or clips downward.
+      const isSmallOrTouch = (typeof window !== 'undefined' && window.innerWidth <= 768)
+        || /Android|iPhone|iPad|iPod|NexaMobileNative/i.test((navigator && navigator.userAgent) || '');
+      if (isSmallOrTouch) {
+        _enterCssFullscreen(card);
+        return;
+      }
       if (card.requestFullscreen) {
         card.requestFullscreen().then(() => {
           _syncFullscreenIcon(card, true);
         }).catch(() => {
-          // Android WebView / restricted browser fallback: guaranteed edge-to-edge fullscreen
-          card.classList.add('nv-card-fs');
-          _syncFullscreenIcon(card, true);
+          _enterCssFullscreen(card);
         });
       } else if (card.webkitRequestFullscreen) {
         card.webkitRequestFullscreen();
@@ -1617,12 +1652,10 @@
       } else if (video && video.webkitEnterFullscreen) {
         video.webkitEnterFullscreen();
       } else {
-        card.classList.add('nv-card-fs');
-        _syncFullscreenIcon(card, true);
+        _enterCssFullscreen(card);
       }
     } catch (e) {
-      card.classList.add('nv-card-fs');
-      _syncFullscreenIcon(card, true);
+      _enterCssFullscreen(card);
     }
   }
 
