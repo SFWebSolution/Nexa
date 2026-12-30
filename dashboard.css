@@ -15469,7 +15469,131 @@ html.nexa-native .story-viewer-main {
    (profile 10200 / follow 10300 / edit 10400). */
 #profilePicModal { z-index: 10500; }
 
-/* Followers / Following sheet */
+/* ── Modern 2026 Profile Page Design Refresh ────────────────────────────── */
+.nx-profile-card {
+  border-radius: 0;
+  border: none;
+}
+@media (min-width: 700px) {
+  .nx-profile-card {
+    border-radius: 26px;
+    border: 1px solid var(--border-md);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+  }
+}
+.nx-profile-cover {
+  height: 156px;
+  background: linear-gradient(135deg, #0b5bd3 0%, #166fe5 52%, #38bdf8 100%);
+}
+.nx-profile-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.16) 0%, transparent 45%, rgba(0, 0, 0, 0.28) 100%);
+  pointer-events: none;
+}
+.nx-profile-back {
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.nx-profile-avatar-wrap {
+  width: 100px;
+  height: 100px;
+  margin: -50px auto 10px;
+  padding: 4px;
+  background: var(--bg-0);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.nx-profile-name {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+.nx-profile-stats {
+  gap: 8px;
+  margin: 16px 0 8px;
+}
+.nx-stat {
+  border-radius: 16px;
+  padding: 10px 8px;
+  background: color-mix(in srgb, var(--bg-1) 92%, transparent);
+  border: 1px solid var(--border-dk);
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.14s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.nx-stat:hover {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.nx-stat:active {
+  transform: scale(0.97);
+}
+.nx-stat-n {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.nx-stat-l {
+  font-size: 10.5px;
+  letter-spacing: 0.45px;
+}
+.nx-pa-btn {
+  padding: 10px 18px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--bg-1) 92%, transparent);
+  border: 1px solid var(--border-md);
+  box-shadow: var(--shadow-xs);
+}
+.nx-pa-btn.primary {
+  background: linear-gradient(135deg, var(--primary-lt, #4a94f0), var(--primary, #166fe5));
+  color: #fff;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 36%, transparent);
+}
+.nx-profile-tabs {
+  gap: 6px;
+  margin: 18px 14px 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-2) 85%, transparent);
+  border: 1px solid var(--border-dk);
+  border-bottom: 1px solid var(--border-dk);
+}
+.nx-ptab {
+  border-radius: 999px;
+  padding: 9px 10px;
+  margin-bottom: 0;
+  border-bottom: none;
+  font-size: 12.5px;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.nx-ptab.active {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.nx-profile-grid {
+  gap: 6px;
+  padding: 14px 14px 44px;
+}
+.nx-pv-tile {
+  border-radius: 12px;
+  border: 1px solid var(--border-dk);
+}
+.nx-follow-card {
+  border-radius: 26px 26px 0 0;
+  border-top: 1px solid var(--border-md);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.35);
+}
+@media (min-width: 700px) {
+  .nx-follow-card {
+    border-radius: 24px;
+    border: 1px solid var(--border-md);
+  }
+}
 .nx-follow-overlay {
   position: fixed; inset: 0; z-index: 10300; display: none;
   align-items: flex-end; justify-content: center;
