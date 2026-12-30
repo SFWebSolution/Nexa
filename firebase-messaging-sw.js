@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v72-tabs-start-top';
+const CACHE_NAME = 'nexa-v73-profile-and-tabs-polish';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

@@ -783,11 +783,13 @@
     const tab = state.feedTab || 'foryou';
     if (tab === 'following') {
       const me = whoAmI();
-      return list.filter(v => {
-        if (!v || !v.uid) return false;
-        if (v.uid === me) return true;
-        try { return relationshipWith(v.uid).following === 'accepted'; } catch (e) { return false; }
-      });
+      return list
+        .filter(v => {
+          if (!v || !v.uid) return false;
+          if (v.uid === me) return true;
+          try { return relationshipWith(v.uid).following === 'accepted'; } catch (e) { return false; }
+        })
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
     }
     if (tab === 'trending') {
       return list.sort((a, b) => {
@@ -796,20 +798,25 @@
         return diff !== 0 ? diff : ((Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
       });
     }
-    return list;
+    // For You: newest first, strictly deterministic from top to bottom.
+    return list.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+  }
+
+  function _syncFeedTabPills() {
+    const activeTab = state.feedTab || 'foryou';
+    const tabs = el('nvFeedTabs');
+    if (!tabs) return;
+    tabs.querySelectorAll('.nv-feed-tab').forEach(b => {
+      const active = b.getAttribute('data-tab') === activeTab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
   }
 
   function setFeedTab(tab) {
     const next = (tab === 'following' || tab === 'trending') ? tab : 'foryou';
     state.feedTab = next;
-    const tabs = el('nvFeedTabs');
-    if (tabs) {
-      tabs.querySelectorAll('.nv-feed-tab').forEach(b => {
-        const active = b.getAttribute('data-tab') === next;
-        b.classList.toggle('active', active);
-        b.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
-    }
+    _syncFeedTabPills();
     const feed = el('nvFeed');
     let prevSnap = '';
     if (feed) {
@@ -854,6 +861,7 @@
   function renderFeed() {
     const feed = el('nvFeed');
     if (!feed) return;
+    _syncFeedTabPills();
     const visible = filteredFeedVideos();
     if (!visible.length) {
       const noun = state.kind === 'photo' ? 'Moments' : 'videos';
