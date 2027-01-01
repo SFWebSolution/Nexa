@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v76-group-no-shake';
+const CACHE_NAME = 'nexa-v77-viewonce-and-24h-history';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

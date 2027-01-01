@@ -17487,21 +17487,35 @@ function buildGroupMessage(id, msg, fromMe) {
     inner += maybeTranslationStrip(id, msg.text, fromMe);
   }
 
-  // 4. Image
-  if (msg.image) {
-    const imgUrl = safeMediaUrl(msg.image);
-    const cap = msg.caption ? `<div class="media-caption below">${escapeHtml(msg.caption)}</div>` : "";
-    if (imgUrl) {
-      inner += `<div class="media-container"><img src="${imgUrl}" onclick="viewImg('${jsStr(imgUrl)}')" loading="lazy" alt="shared image" draggable="false"></div>${cap}`;
+  // 4 & 5. View Once / Image / Video
+  if (msg.isViewOnce && (msg.image || msg.video)) {
+    const mediaType = msg.image ? 'photo' : 'video';
+    const mediaLabel = msg.image ? 'Photo' : 'Video';
+    const url = safeMediaUrl(msg.image || msg.video);
+    const isOpened = !!msg.viewOnceOpened;
+    if (fromMe) {
+      inner += `<div class="view-once-badge ${isOpened ? 'opened' : ''}"><div class="view-once-circle">${isOpened ? '✓' : '1'}</div><span>${isOpened ? `Opened (${mediaLabel})` : `View once ${mediaLabel}`}</span></div>`;
+    } else if (isOpened) {
+      inner += `<div class="view-once-badge opened"><div class="view-once-circle">✓</div><span>Opened (${mediaLabel})</span></div>`;
+    } else if (url) {
+      const cap = msg.caption ? jsStr(msg.caption) : '';
+      inner += `<div class="view-once-badge" onclick="openViewOnceModal('${jsStr(url)}', '${mediaType}', '${jsStr(id)}', '${cap}')"><div class="view-once-circle">1</div><span>${mediaLabel}</span></div>`;
     }
-  }
+  } else {
+    if (msg.image) {
+      const imgUrl = safeMediaUrl(msg.image);
+      const cap = msg.caption ? `<div class="media-caption below">${escapeHtml(msg.caption)}</div>` : "";
+      if (imgUrl) {
+        inner += `<div class="media-container"><img src="${imgUrl}" onclick="viewImg('${jsStr(imgUrl)}')" loading="lazy" alt="shared image" draggable="false"></div>${cap}`;
+      }
+    }
 
-  // 5. Video
-  if (msg.video) {
-    const vidUrl = safeMediaUrl(msg.video);
-    const cap = msg.caption ? `<div class="media-caption below">${escapeHtml(msg.caption)}</div>` : "";
-    if (vidUrl) {
-      inner += `<div class="media-container media-video-poster" onclick="viewVideo('${jsStr(vidUrl)}')"><video preload="metadata" disablepictureinpicture muted playsinline><source src="${vidUrl}" type="video/mp4"></video><div class="media-play-overlay"><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div></div>${cap}`;
+    if (msg.video) {
+      const vidUrl = safeMediaUrl(msg.video);
+      const cap = msg.caption ? `<div class="media-caption below">${escapeHtml(msg.caption)}</div>` : "";
+      if (vidUrl) {
+        inner += `<div class="media-container media-video-poster" onclick="viewVideo('${jsStr(vidUrl)}')"><video preload="metadata" disablepictureinpicture muted playsinline><source src="${vidUrl}" type="video/mp4"></video><div class="media-play-overlay"><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div></div>${cap}`;
+      }
     }
   }
 
@@ -18182,9 +18196,10 @@ async function postGroupSystemMessage(groupId, text) {
 
 async function resolveSharedHistoryJoinedAt(groupId, shareLimit) {
   const now = Date.now();
+  const oneDayAgo = now - 24 * 60 * 60 * 1000; // Hard 1-day (24h) max
   const limit = Number(shareLimit) || 0;
   if (limit <= 0) return now;
-  if (limit >= 9999) return 0; // All history
+  if (limit >= 9999) return oneDayAgo; // Last 24h max
   try {
     const snap = await db.collection('groups').doc(groupId).collection('messages')
       .orderBy('createdAt', 'desc')
@@ -18196,7 +18211,7 @@ async function resolveSharedHistoryJoinedAt(groupId, shareLimit) {
       const t = Number((d.data() || {}).createdAt) || 0;
       if (t && t < oldest) oldest = t;
     });
-    return Math.max(0, oldest - 1);
+    return Math.max(oneDayAgo, oldest - 1);
   } catch (e) {
     console.warn('Could not resolve shared group history cutoff:', e);
     return now;
@@ -18242,7 +18257,7 @@ async function submitAddMembersToGroup() {
         isGroup: true, groupAdded: true, kind: 'group_added', recipientUids: addedUids, chatUid: groupId
       });
     }
-    const histNote = shareLimit ? (shareLimit >= 9999 ? ' (with full chat history)' : ` (with last ${shareLimit} messages)`) : '';
+    const histNote = shareLimit ? (shareLimit >= 9999 ? ' (with last 24h history)' : ` (with last ${shareLimit} messages, max 24h)`) : '';
     showNotifToast(`✓ Added ${selectedGroupMemberUids.size} member(s)${histNote}`, 'success');
     // Post WhatsApp-style system notice inside the group chat.
     const addedNames = addedUids.map(uid => {
@@ -20506,6 +20521,7 @@ async function loadGroupSharedMedia() {
     const mediaList = [];
     snap.forEach(doc => {
       const d = doc.data();
+      if (d.isViewOnce) return; // View Once media never stays in Shared Media
       if (d.image || d.video) {
         mediaList.push({ id: doc.id, ...d });
       }
@@ -20555,6 +20571,7 @@ async function loadChannelSharedMedia() {
     const mediaList = [];
     snap.forEach(doc => {
       const d = doc.data();
+      if (d.isViewOnce) return; // View Once media never stays in Shared Media
       if (d.image || d.video) {
         mediaList.push({ id: doc.id, ...d });
       }
