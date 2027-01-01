@@ -7737,6 +7737,7 @@ function saveCommMsgCache(kind, id, msgs) {
     const k = commMsgCacheKey(kind, id);
     if (!k) return;
     const clean = (msgs || [])
+      .filter(m => !m.isViewOnce) // never cache self-destructing view-once media
       .filter(m => !m.isSystem) // system notices are re-derived from the live doc
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     const slice = clean.slice(-COMM_MSG_CACHE_MAX);
@@ -9046,34 +9047,28 @@ function buildMessage(id, msg, fromMe) {
     if (invHtml) inner += invHtml;
   }
 
-  // Handle View Once Media
+  // Handle View Once Media — build into `inner` HTML (NOT bubble.appendChild)
+  // because `bubble.innerHTML = inner` runs below and used to wipe the badge,
+  // leaving an empty dot-like bubble!
+  let _voBind = null;
   if (msg.isViewOnce && (msg.image || msg.video || msg.audio)) {
-    const isOpened = msg.viewOnceOpened;
+    const isOpened = !!msg.viewOnceOpened;
     const mediaType = msg.image ? "Photo" : msg.video ? "Video" : msg.audio ? "Voice note" : "Media";
     const typeKey = msg.image ? "image" : msg.video ? "video" : "audio";
     const mediaUrl = safeMediaUrl(msg.image || msg.video || msg.audio);
 
-    const badge = document.createElement("div");
-    badge.className = `view-once-badge ${isOpened ? "opened" : ""}`;
-
     if (isOpened) {
-      badge.innerHTML = `
-        <div class="view-once-circle">✓</div>
-        <span>Opened (${mediaType})</span>
-      `;
+      inner += `<div class="view-once-badge opened"><div class="view-once-circle">✓</div><span>Opened (${mediaType})</span></div>`;
     } else {
-      badge.innerHTML = `
-        <div class="view-once-circle">1</div>
-        <span>${mediaType} (Tap to view)</span>
-      `;
-      if (!fromMe || currentUser.uid === msg.to) {
-        badge.onclick = () => openViewOnceModal(mediaUrl, typeKey, id, msg.caption);
-      } else {
-        badge.onclick = () => showNotifToast("Sent as View Once media", "info");
-      }
+      inner += `<div class="view-once-badge" data-vo-tap="1"><div class="view-once-circle">1</div><span>${mediaType} (Tap to view)</span></div>`;
+      _voBind = () => {
+        if (!fromMe || currentUser.uid === msg.to) {
+          openViewOnceModal(mediaUrl, typeKey, id, msg.caption);
+        } else {
+          showNotifToast("Sent as View Once media", "info");
+        }
+      };
     }
-
-    bubble.appendChild(badge);
   } else {
     if (msg.type === 'poll' && msg.pollOptions) {
       inner += buildPollHTML(id, msg);
@@ -9148,6 +9143,10 @@ function buildMessage(id, msg, fromMe) {
   const editLabel = msg.edited ? ' <span class="msg-edited">(edited)</span>' : '';
 
   bubble.innerHTML = inner;
+  if (_voBind) {
+    const voEl = bubble.querySelector('[data-vo-tap="1"]');
+    if (voEl) voEl.onclick = _voBind;
+  }
   if (msg.audio && !msg.isViewOnce) {
     bubble.appendChild(renderVoiceNotePlayer(id, msg.audio, msg.duration, fromMe));
   }
@@ -17233,15 +17232,14 @@ function selectGroupChat(group) {
   // Paint the cached messages (or the loading placeholder) NOW, synchronously,
   // before that await — otherwise the previous chat's messages stay on screen
   // for the whole read and the group looks like it opened "wrong" first.
+  let _cj; try { const r = localStorage.getItem(`nexa_gj_${currentUser.uid}_${group.id}`); if (r !== null) _cj = r === 'null' ? null : Number(r); } catch (e) {}
   const _cachedGroupMsgs = loadCommMsgCache('group', group.id);
-  if (_cachedGroupMsgs.length) {
-    renderGroupMessageList(_cachedGroupMsgs);
-  } else {
-    const gbox = document.getElementById('messages');
-    if (gbox) gbox.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-3);">Loading group messages…</div>';
-  }
+  if (_cachedGroupMsgs.length) renderGroupMessageList(_cachedGroupMsgs);
+  else { const gbox = document.getElementById('messages'); if (gbox) gbox.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-3);">Loading…</div>'; }
+  if (_cj !== undefined) loadGroupMessages(group.id, _cj);
   resolveGroupJoinedAt(group.id).then(joinedAt => {
-    if (selectedGroup && selectedGroup.id === group.id) loadGroupMessages(group.id, joinedAt);
+    try { localStorage.setItem(`nexa_gj_${currentUser.uid}_${group.id}`, joinedAt === null ? 'null' : String(joinedAt)); } catch (e) {}
+    if (selectedGroup && selectedGroup.id === group.id && joinedAt !== _cj) loadGroupMessages(group.id, joinedAt);
   });
   // Opening the group marks it seen, which clears its mention badge.
   renderMyGroups();
