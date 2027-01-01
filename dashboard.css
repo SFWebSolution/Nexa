@@ -20214,7 +20214,68 @@ html, body {
     transform: none !important;
   }
 }
-/* Prevent late layout shift when chat/info modals open on mobile */
+/* Steady WhatsApp-style group join/added notice (no flash or shake) */
+.group-system-pill {
+  animation: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+.group-system-pill span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--bg-2) 90%, transparent);
+  border: 1px solid var(--border-dk);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+/* ── Sharp WhatsApp-style View Once Pills (1:1 & Groups) ────────────────── */
+.view-once-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px 7px 8px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--text-0);
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+.msg.me .view-once-badge {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.view-once-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px dashed currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.view-once-badge.opened {
+  opacity: 0.72;
+  cursor: default;
+  border-style: solid;
+}
+.view-once-badge.opened .view-once-circle {
+  border-style: solid;
+  border-width: 1.5px;
+}
+.view-once-badge:active:not(.opened) {
+  opacity: 0.8;
+}
 .msg,
 .msg-row,
 .bubble {
