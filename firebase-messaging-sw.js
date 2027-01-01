@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v78-viewonce-badge-fix';
+const CACHE_NAME = 'nexa-v79-instant-group-join-pill';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

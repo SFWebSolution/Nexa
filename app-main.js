@@ -17233,9 +17233,14 @@ function selectGroupChat(group) {
   // before that await — otherwise the previous chat's messages stay on screen
   // for the whole read and the group looks like it opened "wrong" first.
   let _cj; try { const r = localStorage.getItem(`nexa_gj_${currentUser.uid}_${group.id}`); if (r !== null) _cj = r === 'null' ? null : Number(r); } catch (e) {}
+  // Merge cached chat messages with cached real join/added notices so system
+  // notices render on frame 0 alongside the chat instead of popping in ~1s later.
+  let _cachedSys = [];
+  try { const rs = localStorage.getItem(`nexa_gsys_${currentUser.uid}_${group.id}`); if (rs) _cachedSys = JSON.parse(rs) || []; } catch (e) {}
   const _cachedGroupMsgs = loadCommMsgCache('group', group.id);
-  if (_cachedGroupMsgs.length) renderGroupMessageList(_cachedGroupMsgs);
-  else { const gbox = document.getElementById('messages'); if (gbox) gbox.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-3);">Loading…</div>'; }
+  const _im = _cachedGroupMsgs.concat(_cachedSys).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  if (_im.length) renderGroupMessageList(_im);
+  else { const g = document.getElementById('messages'); if (g) g.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-3);">Loading…</div>'; }
   if (_cj !== undefined) loadGroupMessages(group.id, _cj);
   resolveGroupJoinedAt(group.id).then(joinedAt => {
     try { localStorage.setItem(`nexa_gj_${currentUser.uid}_${group.id}`, joinedAt === null ? 'null' : String(joinedAt)); } catch (e) {}
@@ -17332,8 +17337,21 @@ function renderGroupMessageList(messages) {
   // visible (or all history was deleted), so drop the cache to avoid a stale
   // phantom paint on the next open.
   if (selectedGroup && selectedGroup.id) {
-    if (messages && messages.length) saveCommMsgCache('group', selectedGroup.id, messages);
-    else clearCommMsgCache('group', selectedGroup.id);
+    if (messages && messages.length) {
+      saveCommMsgCache('group', selectedGroup.id, messages);
+      // Persist real join/added system notices separately so they paint on
+      // frame 0 when reopening the group (without touching saveCommMsgCache).
+      try {
+        const sysList = messages
+          .filter(m => m && m.isSystem && m.id && m.text)
+          .slice(-10)
+          .map(m => ({ id: m.id, text: m.text, createdAt: m.createdAt || 0, isSystem: true }));
+        localStorage.setItem(`nexa_gsys_${currentUser.uid}_${selectedGroup.id}`, JSON.stringify(sysList));
+      } catch (e) {}
+    } else {
+      clearCommMsgCache('group', selectedGroup.id);
+      try { localStorage.removeItem(`nexa_gsys_${currentUser.uid}_${selectedGroup.id}`); } catch (e) {}
+    }
   }
 
   if (!messages.length) {
