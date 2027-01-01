@@ -17349,36 +17349,84 @@ function renderGroupMessageList(messages) {
     return;
   }
 
-  box.innerHTML = '';
+  // In-place reconciliation: reuse existing message and system-notice nodes so
+  // adding a "joined / added" notice or receiving a message never wipes the
+  // entire DOM or makes the group chat flash/shake.
+  const emptyEl = box.querySelector('.empty-chat');
+  if (emptyEl) emptyEl.remove();
+  const prevScrollTop = box.scrollTop;
+  const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 140;
+  const hadNodes = !!box.querySelector('.msg, .date-sep');
+
+  const existingMsgs = {};
+  box.querySelectorAll('.msg[data-msg-id]').forEach(n => { existingMsgs[n.dataset.msgId] = n; });
+  const existingSys = {};
+  box.querySelectorAll('.date-sep[data-sys-id]').forEach(n => { existingSys[n.dataset.sysId] = n; });
+  const existingDates = {};
+  box.querySelectorAll('.date-sep[data-date-key]').forEach(n => { existingDates[n.dataset.dateKey] = n; });
+
+  const wantedMsgs = new Set();
+  const wantedSys = new Set();
+  const wantedDates = new Set();
+  let ref = box.firstElementChild;
+  const place = (node) => {
+    if (node !== ref) box.insertBefore(node, ref);
+    ref = node.nextElementSibling;
+  };
   let lastDateKey = null;
 
   messages.forEach(msg => {
     if (msg.isSystem) {
-      const sysEl = document.createElement('div');
-      sysEl.className = 'date-sep';
-      sysEl.innerHTML = `<span>${escapeHtml(msg.text)}</span>`;
-      box.appendChild(sysEl);
+      const sid = String(msg.id || ('sys_' + (msg.createdAt || '') + '_' + (msg.text || '')));
+      wantedSys.add(sid);
+      let sysEl = existingSys[sid];
+      if (!sysEl) {
+        sysEl = document.createElement('div');
+        sysEl.className = 'date-sep group-system-pill';
+        sysEl.dataset.sysId = sid;
+        sysEl.innerHTML = `<span>${escapeHtml(msg.text)}</span>`;
+      } else {
+        const sp = sysEl.querySelector('span');
+        if (sp && sp.textContent !== msg.text) sp.textContent = msg.text;
+      }
+      place(sysEl);
       return;
     }
 
     const dateKey = msg.createdAt ? new Date(msg.createdAt).toDateString() : null;
     if (dateKey && dateKey !== lastDateKey) {
       lastDateKey = dateKey;
-      const sep = document.createElement("div");
-      sep.className = "date-sep";
-      sep.innerHTML = `<span>${fmtDateSep(msg.createdAt)}</span>`;
-      box.appendChild(sep);
+      wantedDates.add(dateKey);
+      let sep = existingDates[dateKey];
+      if (!sep) {
+        sep = document.createElement('div');
+        sep.className = 'date-sep';
+        sep.dataset.dateKey = dateKey;
+        sep.innerHTML = `<span>${fmtDateSep(msg.createdAt)}</span>`;
+      }
+      place(sep);
     }
 
     const fromMe = msg.senderUid === currentUser.uid;
-    const msgEl = buildGroupMessage(msg.id, msg, fromMe);
-    box.appendChild(msgEl);
+    wantedMsgs.add(msg.id);
+    let msgEl = existingMsgs[msg.id];
+    if (!msgEl) {
+      msgEl = buildGroupMessage(msg.id, msg, fromMe);
+    }
+    place(msgEl);
   });
 
-  scrollMessagesToBottom();
-  // Keep the chat-list "@" badge in step with the newest message: when the last
-  // tagging message is deleted or edited to drop the @, the badge disappears at
-  // once (the sidebar list lives behind the open chat).
+  // Remove stale nodes that are no longer in the list.
+  Object.keys(existingMsgs).forEach(id => { if (!wantedMsgs.has(id)) existingMsgs[id].remove(); });
+  Object.keys(existingSys).forEach(id => { if (!wantedSys.has(id)) existingSys[id].remove(); });
+  Object.keys(existingDates).forEach(k => { if (!wantedDates.has(k)) existingDates[k].remove(); });
+
+  // Scroll to bottom only on first load or when already near the bottom.
+  if (!hadNodes || nearBottom) {
+    scrollMessagesToBottom();
+  } else {
+    box.scrollTop = prevScrollTop;
+  }
   if (selectedGroup && selectedGroup.id) renderMyGroups();
 }
 
