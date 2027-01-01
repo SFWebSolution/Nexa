@@ -16572,6 +16572,7 @@ function markCommunitySeen(id) {
   const seen = getCommunitySeen();
   seen[id] = Date.now();
   try { localStorage.setItem(communitySeenKey(), JSON.stringify(seen)); } catch (e) {}
+  updateCommunityTabDot();
 }
 
 function getCommunityUnreadCount() {
@@ -16635,7 +16636,9 @@ function clearCommunitySeen() {
 // ── Entry point when Community tab is clicked ──────────────────────────────
 function renderCommunityTab() {
   if (!currentUser) return;
-  clearCommunitySeen();
+  // Do NOT clear unread on tab click: each group/channel stays unread until
+  // the user actually opens it (exact same behavior as 1:1 chats).
+  updateCommunityTabDot();
   listenMyGroups();
   listenMyChannels();
   loadDiscoverChannels();
