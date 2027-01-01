@@ -2835,6 +2835,18 @@
     </div>
     <div class="comm-modal-body">
       <input type="text" id="addMemberSearchInput" class="comm-inline-search" placeholder="🔍 Search contacts to add…" oninput="filterAddMemberContacts(this.value)">
+      <div class="comm-share-history-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin:8px 0;border-radius:12px;background:var(--bg-2);border:1px solid var(--border-dk);">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text-1);cursor:pointer;">
+          <input type="checkbox" id="addMemberShareHistoryChk">
+          <span>Share chat history</span>
+        </label>
+        <select id="addMemberHistoryCount" style="border-radius:10px;border:1px solid var(--border-md);background:var(--bg-1);color:var(--text-0);font-size:12px;font-weight:600;padding:5px 8px;">
+          <option value="10">Last 10</option>
+          <option value="25" selected>Last 25</option>
+          <option value="50">Last 50</option>
+          <option value="9999">All</option>
+        </select>
+      </div>
       <div class="comm-contacts-picker" id="addMemberContactsPicker">
         <!-- Populated dynamically -->
       </div>

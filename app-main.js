@@ -16574,29 +16574,55 @@ function markCommunitySeen(id) {
   try { localStorage.setItem(communitySeenKey(), JSON.stringify(seen)); } catch (e) {}
 }
 
-function hasCommunityActivity() {
-  if (!currentUser) return false;
+function getCommunityUnreadCount() {
+  if (!currentUser) return 0;
   const seenMap = getCommunitySeen();
   const now = Date.now();
-  const recentCutoff = now - 10 * 24 * 3600 * 1000; // ignore ancient timestamps
+  const recentCutoff = now - 10 * 24 * 3600 * 1000;
+  let count = 0;
 
   for (const g of myGroups) {
     const last = g.lastMessageTime || 0;
-    if (last && last > (seenMap['g_' + g.id] || 0) && last > recentCutoff) return true;
+    if (last && last > (seenMap['g_' + g.id] || 0) && last > recentCutoff) count++;
   }
   for (const c of myChannels) {
     const last = c.lastPostTime || 0;
-    if (last && last > (seenMap['c_' + c.id] || 0) && last > recentCutoff) return true;
+    if (last && last > (seenMap['c_' + c.id] || 0) && last > recentCutoff) count++;
   }
-  return false;
+  return count;
+}
+
+function hasCommunityActivity() {
+  return getCommunityUnreadCount() > 0;
 }
 
 function updateCommunityTabDot() {
-  const show = hasCommunityActivity();
+  const count = getCommunityUnreadCount();
+  const show = count > 0;
+  const label = count > 99 ? '99+' : String(count);
+
+  // Hide legacy plain dots when we render numbered badges (matches Chats tab).
   ['commTabDotDesktop', 'commTabDotMobile'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.style.display = show ? 'block' : 'none';
+    if (el) el.style.display = 'none';
   });
+
+  const paint = (btn, cls) => {
+    if (!btn) return;
+    let badge = btn.querySelector('.' + cls);
+    if (show) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = cls;
+        btn.appendChild(badge);
+      }
+      badge.textContent = label;
+    } else if (badge) {
+      badge.remove();
+    }
+  };
+  paint(document.getElementById('navBtnCommunity'), 'nav-unread-badge');
+  paint(document.getElementById('sTabCommunity'), 's-tab-unread-badge');
 }
 
 function clearCommunitySeen() {
@@ -18088,6 +18114,44 @@ function toggleAddMemberSelect(uid, rowEl) {
   }
 }
 
+async function postGroupSystemMessage(groupId, text) {
+  if (!groupId || !text || !currentUser) return;
+  try {
+    await db.collection('groups').doc(groupId).collection('messages').add({
+      senderUid: currentUser.uid,
+      senderName: 'System',
+      text: String(text),
+      isSystem: true,
+      createdAt: Date.now()
+    });
+  } catch (e) {
+    console.warn('Could not write group system notice:', e);
+  }
+}
+
+async function resolveSharedHistoryJoinedAt(groupId, shareLimit) {
+  const now = Date.now();
+  const limit = Number(shareLimit) || 0;
+  if (limit <= 0) return now;
+  if (limit >= 9999) return 0; // All history
+  try {
+    const snap = await db.collection('groups').doc(groupId).collection('messages')
+      .orderBy('createdAt', 'desc')
+      .limit(limit)
+      .get();
+    if (snap.empty) return now;
+    let oldest = now;
+    snap.forEach(d => {
+      const t = Number((d.data() || {}).createdAt) || 0;
+      if (t && t < oldest) oldest = t;
+    });
+    return Math.max(0, oldest - 1);
+  } catch (e) {
+    console.warn('Could not resolve shared group history cutoff:', e);
+    return now;
+  }
+}
+
 async function submitAddMembersToGroup() {
   if (!selectedGroup || !selectedGroupMemberUids.size) {
     closeAddMemberModal();
@@ -18095,6 +18159,11 @@ async function submitAddMembersToGroup() {
   }
   try {
     const groupId = selectedGroup.id;
+    const shareChk = document.getElementById('addMemberShareHistoryChk');
+    const shareSel = document.getElementById('addMemberHistoryCount');
+    const shareLimit = (shareChk && shareChk.checked && shareSel) ? Number(shareSel.value) || 0 : 0;
+    const joinedAt = shareLimit ? await resolveSharedHistoryJoinedAt(groupId, shareLimit) : Date.now();
+
     const batch = db.batch();
     const groupRef = db.collection('groups').doc(groupId);
     const membersColl = groupRef.collection('members');
@@ -18103,7 +18172,7 @@ async function submitAddMembersToGroup() {
       batch.set(membersColl.doc(uid), {
         uid,
         role: 'member',
-        joinedAt: Date.now(),
+        joinedAt: joinedAt,
         addedBy: currentUser.uid
       });
       batch.update(groupRef, {
@@ -18117,12 +18186,21 @@ async function submitAddMembersToGroup() {
     // don't depend on that).
     const addedUids = Array.from(selectedGroupMemberUids).filter(u => u && u !== currentUser.uid);
     closeAddMemberModal();
-    showNotifToast(`✓ Added ${selectedGroupMemberUids.size} member(s)`, 'success');
-    // Notify the added members (they otherwise only discover it on next open).
     if (addedUids.length) {
       sendPushNotification(`👥 ${selectedGroup.name || 'Group'}`, `${nexaMyPushName()} added you to the group`, null, {
         isGroup: true, groupAdded: true, kind: 'group_added', recipientUids: addedUids, chatUid: groupId
       });
+    }
+    const histNote = shareLimit ? (shareLimit >= 9999 ? ' (with full chat history)' : ` (with last ${shareLimit} messages)`) : '';
+    showNotifToast(`✓ Added ${selectedGroupMemberUids.size} member(s)${histNote}`, 'success');
+    // Post WhatsApp-style system notice inside the group chat.
+    const addedNames = addedUids.map(uid => {
+      const u = (allUsersData || []).find(x => x && x.uid === uid);
+      return (u && (u.displayName || u.name)) || 'Someone';
+    });
+    if (addedNames.length) {
+      const adminName = (typeof nexaMyPushName === 'function' ? nexaMyPushName() : '') || currentUser.displayName || 'Admin';
+      await postGroupSystemMessage(groupId, `${adminName} added ${addedNames.join(', ')}`);
     }
     openGroupInfo();
   } catch (err) {
@@ -21683,6 +21761,8 @@ async function checkGroupInviteUrlParam() {
       membersCount: firebase.firestore.FieldValue.increment(1)
     });
 
+    await postGroupSystemMessage(group.id, `${myName} joined the group`);
+
     showNotifToast(`✓ Joined "${group.name}"!`, 'success');
     switchTab('community');
     switchCommunitySubTab('groups');
@@ -22268,11 +22348,27 @@ function renderStickerDrawer() {
   if (_activeStickerPack === 'gifs') {
     const key = _getGiphyKey();
     const savedGifs = _loadStoredStickers('gifs');
-    const searchBar = `<div class="csd-gif-bar">
-      <input type="search" id="csdGiphySearchInp" class="csd-gif-inp" value="${escapeHtml(_giphyQuery)}" placeholder="Search GIPHY GIFs…" oninput="handleGiphySearchInput(this.value)">
-      <button type="button" class="csd-gif-btn" onclick="fetchGiphyGifs(document.getElementById('csdGiphySearchInp').value)">Search</button>
-      <button type="button" class="csd-gif-btn" style="background:var(--bg-3);color:var(--text-0);" onclick="triggerCustomStickerUpload()">Upload</button>
-    </div>`;
+
+    // Keep the search input mounted in place so typing / debounced fetches NEVER
+    // recreate the input or kick focus away mid-search.
+    let bar = grid.querySelector('#csdGiphyBar');
+    let body = grid.querySelector('#csdGiphyBody');
+    if (!bar || !body) {
+      grid.innerHTML =
+        `<div class="csd-gif-bar" id="csdGiphyBar">` +
+          `<input type="search" id="csdGiphySearchInp" class="csd-gif-inp" value="${escapeHtml(_giphyQuery)}" placeholder="Search GIPHY GIFs…" oninput="handleGiphySearchInput(this.value)" onkeydown="if(event.key==='Enter'){clearTimeout(_giphyDebounce);fetchGiphyGifs(this.value);}">` +
+          `<button type="button" class="csd-gif-btn" onclick="clearTimeout(_giphyDebounce);fetchGiphyGifs(document.getElementById('csdGiphySearchInp').value)">Search</button>` +
+          `<button type="button" class="csd-gif-btn" style="background:var(--bg-3);color:var(--text-0);" onclick="triggerCustomStickerUpload()">Upload</button>` +
+        `</div>` +
+        `<div id="csdGiphyBody" style="display:contents;"></div>`;
+      bar = grid.querySelector('#csdGiphyBar');
+      body = grid.querySelector('#csdGiphyBody');
+    } else {
+      const inp = bar.querySelector('#csdGiphySearchInp');
+      if (inp && document.activeElement !== inp && inp.value !== _giphyQuery) {
+        inp.value = _giphyQuery;
+      }
+    }
 
     if (!key) {
       const keySetup = `<div class="csd-giphy-setup">
@@ -22292,7 +22388,7 @@ function renderStickerDrawer() {
           <img class="csd-thumb" src="${safeMediaUrl(s.url)}" alt="${escapeHtml(s.label || 'GIF')}" loading="lazy">
         </button>
       `).join('');
-      grid.innerHTML = searchBar + keySetup + savedHtml;
+      body.innerHTML = keySetup + savedHtml;
       return;
     }
 
@@ -22301,17 +22397,17 @@ function renderStickerDrawer() {
     }
 
     if (_giphyLoading) {
-      grid.innerHTML = searchBar + `<div class="csd-empty">Searching GIPHY…</div>`;
+      body.innerHTML = `<div class="csd-empty">Searching GIPHY…</div>`;
       return;
     }
 
     const displayList = _giphyResults.length ? _giphyResults : savedGifs;
     if (!displayList.length) {
-      grid.innerHTML = searchBar + `<div class="csd-empty">No GIFs found. Try another search or upload one.</div>`;
+      body.innerHTML = `<div class="csd-empty">No GIFs found. Try another search or upload one.</div>`;
       return;
     }
 
-    grid.innerHTML = searchBar + displayList.map((s, idx) => `
+    body.innerHTML = displayList.map((s, idx) => `
       <button type="button" class="csd-item" onclick="sendGiphyOrSavedGif(${idx})" title="${escapeHtml(s.label || 'GIF')}">
         ${_giphyResults.length ? '' : `<button type="button" class="csd-del" onclick="event.stopPropagation();deleteSavedGif(${idx})" title="Remove">×</button>`}
         <img class="csd-thumb" src="${safeMediaUrl(s.thumb || s.url)}" alt="${escapeHtml(s.label || 'GIF')}" loading="lazy">
