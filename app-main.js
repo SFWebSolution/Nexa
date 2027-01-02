@@ -917,6 +917,7 @@ auth.onAuthStateChanged(async (user) => {
     // next paint frame — zero waiting on Firestore round-trips.
     startUsersListener();
     startSharedPresenceListener();
+    if (typeof startChatListTypingListener === 'function') startChatListTypingListener();
     startConnectionsListener();
     startFollowsListener();
     checkProfileUrlParam();
@@ -959,6 +960,7 @@ auth.onAuthStateChanged(async (user) => {
   if (!profileSetupRequired) {
     startUsersListener();
     startSharedPresenceListener();
+    if (typeof startChatListTypingListener === 'function') startChatListTypingListener();
     startConnectionsListener();
     startFollowsListener();
     checkProfileUrlParam();
@@ -2540,6 +2542,103 @@ function startSharedPresenceListener() {
   attachSharedPresence();
 }
 
+// ── Live chat-list typing preview (1:1 + groups) ──
+// Uses ONE single sparse listener: where("typing", "==", true).
+// - Zero extra Firestore writes (reuses existing typing/{me} docs).
+// - No composite index needed (single-field equality).
+// - Returns 0 docs when nobody is typing.
+// - Auto-detaches when the tab is hidden to protect Spark quota.
+const LIST_TYPING_STALE_MS = 12000;
+window._listTypingDirect = window._listTypingDirect || {};
+window._listTypingGroup = window._listTypingGroup || {};
+let _chatListTypingUnsub = null;
+let _chatListTypingPruneTimer = null;
+
+function _pruneListTypingMaps() {
+  const now = Date.now();
+  let changedDirect = false;
+  let changedGroup = false;
+  for (const uid in window._listTypingDirect) {
+    if (now - window._listTypingDirect[uid] > LIST_TYPING_STALE_MS) {
+      delete window._listTypingDirect[uid];
+      changedDirect = true;
+    }
+  }
+  for (const gid in window._listTypingGroup) {
+    if (now - window._listTypingGroup[gid].ts > LIST_TYPING_STALE_MS) {
+      delete window._listTypingGroup[gid];
+      changedGroup = true;
+    }
+  }
+  if (changedDirect && typeof scheduleRenderUsers === 'function') scheduleRenderUsers();
+  if (changedGroup && typeof renderCommunityGroups === 'function') renderCommunityGroups();
+}
+
+function stopChatListTypingListener() {
+  if (_chatListTypingUnsub) {
+    try { _chatListTypingUnsub(); } catch (e) {}
+    _chatListTypingUnsub = null;
+  }
+  if (_chatListTypingPruneTimer) {
+    clearInterval(_chatListTypingPruneTimer);
+    _chatListTypingPruneTimer = null;
+  }
+}
+
+function startChatListTypingListener() {
+  if (!currentUser || !window.db || _chatListTypingUnsub) return;
+  if (document.visibilityState === 'hidden') return;
+  _chatListTypingUnsub = db.collection("typing")
+    .where("typing", "==", true)
+    .onSnapshot(snap => {
+      const now = Date.now();
+      const nextDirect = {};
+      const nextGroup = {};
+      snap.forEach(doc => {
+        const uid = doc.id;
+        if (!uid || uid === currentUser.uid) return;
+        const d = doc.data() || {};
+        const ts = Number(d.timestamp) || now;
+        if (now - ts > LIST_TYPING_STALE_MS) return;
+        if (d.typingGroup) {
+          const u = (typeof usersCache !== 'undefined' && usersCache && usersCache[uid]) ||
+            (Array.isArray(window.allUsers) ? window.allUsers.find(x => x && x.uid === uid) : null);
+          const rawName = (u && u.displayName) ? String(u.displayName).trim() : '';
+          nextGroup[d.typingGroup] = {
+            uid,
+            name: rawName ? rawName.split(/\s+/)[0] : '',
+            ts
+          };
+        } else if (d.to === currentUser.uid) {
+          nextDirect[uid] = ts;
+        }
+      });
+
+      const directChanged = Object.keys(nextDirect).sort().join(',') !== Object.keys(window._listTypingDirect).sort().join(',');
+      const groupChanged = Object.keys(nextGroup).sort().join(',') !== Object.keys(window._listTypingGroup).sort().join(',');
+      window._listTypingDirect = nextDirect;
+      window._listTypingGroup = nextGroup;
+
+      if (directChanged && typeof scheduleRenderUsers === 'function') scheduleRenderUsers();
+      if (groupChanged && typeof renderCommunityGroups === 'function') renderCommunityGroups();
+    }, () => {});
+
+  if (!_chatListTypingPruneTimer) {
+    _chatListTypingPruneTimer = setInterval(_pruneListTypingMaps, 4000);
+  }
+}
+
+if (!window._chatListTypingVisHooked) {
+  window._chatListTypingVisHooked = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      stopChatListTypingListener();
+    } else if (currentUser) {
+      startChatListTypingListener();
+    }
+  });
+}
+
 // Render coalescer: collapses a burst of renderUsers() calls (e.g. when many
 // presence docs change at once during a heartbeat wave) into ONE render per
 // animation frame. This is the single biggest "feels instant, no jank" win —
@@ -2680,9 +2779,12 @@ function renderUserList(list, loading) {
     const pdata = userPresenceCache[user.uid];
     const online = isUserOnline(pdata);
     const isSelf = !!user.isSelf;
-    const prevText = isSelf
-      ? (latestMsgText[user.uid] || "Message yourself")
-      : (latestMsgText[user.uid] || "Tap to chat");
+    const isTypingDirect = !isSelf && !!(window._listTypingDirect && window._listTypingDirect[user.uid]);
+    const prevText = isTypingDirect
+      ? "typing…"
+      : (isSelf
+          ? (latestMsgText[user.uid] || "Message yourself")
+          : (latestMsgText[user.uid] || "Tap to chat"));
     const isSelected = selectedUser && selectedUser.uid === user.uid;
 
     let el = existingNodes.get(user.uid);
@@ -2699,7 +2801,7 @@ function renderUserList(list, loading) {
         <div class="user-info">
           <div class="user-name">${isSelf ? '📝 ' : (favoritedChats[user.uid] ? '⭐ ' : '')}${isLockedChat(contactChatKey(user.uid)) ? '🔒 ' : ''}${name}</div>
           <div class="user-handle" id="handle-${user.uid}" ${user.username && user.username !== (user.displayName || '').toLowerCase() ? '' : 'style="display:none"'}>${user.username && user.username !== (user.displayName || '').toLowerCase() ? '@' + escapeHtml(user.username) : ''}</div>
-          <div class="user-preview" id="prev-${user.uid}">${escapeHtml(prevText)}</div>
+          <div class="user-preview${isTypingDirect ? ' is-typing' : ''}" id="prev-${user.uid}">${escapeHtml(prevText)}</div>
         </div>
         <div class="user-meta">
           <div class="user-time">${timeStr}</div>
@@ -2723,7 +2825,10 @@ function renderUserList(list, loading) {
       }
       
       const prevEl = el.querySelector(`.user-preview`);
-      if (prevEl && prevEl.textContent !== prevText) prevEl.textContent = prevText;
+      if (prevEl) {
+        if (prevEl.textContent !== prevText) prevEl.textContent = prevText;
+        prevEl.classList.toggle("is-typing", isTypingDirect);
+      }
       
       const timeEl = el.querySelector(`.user-time`);
       if (timeEl && timeEl.textContent !== timeStr) timeEl.textContent = timeStr;
@@ -17278,6 +17383,11 @@ function renderMyGroups() {
           ? `<span class="comm-mention-badge" title="Mentioned">@</span>`
           : '');
 
+    const gTyping = window._listTypingGroup && window._listTypingGroup[g.id];
+    const previewHtml = gTyping
+      ? `<span class="comm-group-preview is-typing">${gTyping.name ? `${escapeHtml(gTyping.name)} is typing…` : 'typing…'}</span>`
+      : `<div class="comm-group-preview">${mentionBadge}${sender}${preview}</div>`;
+
     return `
       <div class="comm-group-item${activeClass}${unreadClass}" data-group-id="${g.id}" onclick="handleSelectGroupItem('${escapeJsAttr(g.id)}')">
         <img src="${escapeHtml(avatar)}" class="comm-group-avatar" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
@@ -17287,7 +17397,7 @@ function renderMyGroups() {
             <div class="comm-group-time">${timeStr}</div>
           </div>
           <div class="comm-group-preview-row">
-            <div class="comm-group-preview">${mentionBadge}${sender}${preview}</div>
+            ${previewHtml}
             ${unreadDot}
             <div class="comm-group-members-badge">${g.membersCount || 1} members</div>
           </div>

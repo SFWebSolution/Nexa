@@ -872,6 +872,12 @@ select:focus-visible {
   color: var(--text-0);
 }
 
+.user-preview.is-typing,
+.comm-group-preview.is-typing {
+  color: #22c55e;
+  font-weight: 600;
+}
+
 .user-preview {
   margin-top: 2px;
   font-size: 11.5px;
