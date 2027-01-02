@@ -874,7 +874,7 @@ select:focus-visible {
 
 .user-preview.is-typing,
 .comm-group-preview.is-typing {
-  color: #22c55e;
+  color: #3b82f6;
   font-weight: 600;
 }
 
