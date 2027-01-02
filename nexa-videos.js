@@ -1271,7 +1271,7 @@
         const id = card.getAttribute('data-id');
         const isPhotoCard = card.classList.contains('nv-card-photo');
         if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
-          if (_activeFeedSoundBtn && !card.contains(_activeFeedSoundBtn)) {
+          if (_activeFeedSoundCard && _activeFeedSoundCard !== card) {
             stopActiveFeedSound();
           }
           card.classList.add('nv-visible');
@@ -1279,6 +1279,8 @@
           if (!isPhotoCard) {
             attachVideoTime(card, video);
             tryPlay(video);
+          } else if (state.soundOn && card.querySelector('.nv-sound-pill[data-sound-url]')) {
+            playCardSound(card, false);
           }
           bumpView(id, card.getAttribute('data-uid'));
           ensureLikedState(id, card);
@@ -1287,7 +1289,7 @@
         } else {
           card.classList.remove('nv-visible');
           if (video && !video.paused) { try { video.pause(); } catch (e) {} }
-          if (_activeFeedSoundBtn && card.contains(_activeFeedSoundBtn)) {
+          if (_activeFeedSoundCard === card) {
             stopActiveFeedSound();
           }
         }
@@ -1363,6 +1365,31 @@
       errTimer = setTimeout(() => {
         if (video.error) card.classList.add('nv-error-show');
       }, 600);
+    });
+    // Keep any attached music/SFX locked to the video's own playback state so
+    // it behaves like baked-in audio (just like Stories).
+    video.addEventListener('play', () => {
+      if (!card.classList.contains('nv-visible')) return;
+      if (!cardHasAddedSound(video)) return;
+      video.muted = true;
+      if (state.soundOn) playCardSound(card, true);
+    });
+    video.addEventListener('playing', () => {
+      if (!card.classList.contains('nv-visible')) return;
+      if (!cardHasAddedSound(video)) return;
+      video.muted = true;
+      if (state.soundOn) playCardSound(card, true);
+    });
+    video.addEventListener('pause', () => {
+      if (_activeFeedSoundCard === card) pauseActiveFeedSound();
+    });
+    video.addEventListener('ended', () => {
+      if (_activeFeedSoundCard === card) pauseActiveFeedSound();
+    });
+    video.addEventListener('seeked', () => {
+      if (_activeFeedSoundCard === card && _activeFeedAudio && isFinite(_activeFeedAudio.duration) && _activeFeedAudio.duration > 0) {
+        try { _activeFeedAudio.currentTime = (video.currentTime || 0) % _activeFeedAudio.duration; } catch (e) {}
+      }
     });
   }
 
@@ -1520,6 +1547,7 @@
   function tryPlay(video) {
     if (!video) return;
     const hasAddedSound = cardHasAddedSound(video);
+    const card = video.closest ? video.closest('.nv-card') : null;
     video.muted = hasAddedSound ? true : !state.soundOn;
     const p = video.play();
     if (p && p.catch) {
@@ -1532,6 +1560,9 @@
           try { video.play().catch(() => {}); } catch (e) {}
         }
       });
+    }
+    if (hasAddedSound && card && state.soundOn) {
+      playCardSound(card, true);
     }
   }
 
@@ -1556,13 +1587,15 @@
     });
     const feed = el('nvFeed');
     const visCard = feed && feed.querySelector('.nv-card.nv-visible');
-    const visPill = visCard && visCard.querySelector('.nv-sound-pill[data-sound-url]');
-    if (on) {
-      const cur = visCard && visCard.querySelector('.nv-video');
+    if (on && visCard) {
+      const cur = visCard.querySelector('.nv-video');
+      const isPhoto = visCard.classList.contains('nv-card-photo');
       if (cur && cur.paused) tryPlay(cur);
-      if (visPill && _activeFeedSoundBtn !== visPill) toggleCardSound(visPill);
+      else if (visCard.querySelector('.nv-sound-pill[data-sound-url]') && (isPhoto || (cur && !cur.paused))) {
+        playCardSound(visCard, !isPhoto);
+      }
     } else {
-      stopActiveFeedSound();
+      pauseActiveFeedSound();
     }
   }
 
@@ -1653,7 +1686,6 @@
       else if (act === 'delete') deleteVideo(id);
       else if (act === 'more') openMoreMenu(id, btn, btn.closest('.nv-card'));
       else if (act === 'follow') toggleFollow(btn.getAttribute('data-follow'), btn);
-      else if (act === 'sound-play') toggleCardSound(btn);
       return;
     }
     /* A #tag or @mention in the caption is its own control. Without this
@@ -3667,6 +3699,7 @@
   let _soundPreviewAudio = null;
   let _activeFeedAudio = null;
   let _activeFeedSoundBtn = null;
+  let _activeFeedSoundCard = null;
 
   function soundBadgeHtml(v) {
     if (!v || !v.sound || !v.sound.url) return '';
@@ -3674,10 +3707,19 @@
     const artist = v.sound.artist ? ' · ' + esc(v.sound.artist) : '';
     const url = esc(safeUrl(v.sound.url));
     if (!url) return '';
-    return '<button type="button" class="nv-sound-pill" data-act="sound-play" data-sound-url="' + url + '" aria-label="Play sound">' +
+    return '<div class="nv-sound-pill" data-sound-url="' + url + '" aria-label="Sound">' +
       '<span class="nv-sound-pill-ico">♪</span>' +
       '<span class="nv-sound-pill-txt">' + title + artist + '</span>' +
-    '</button>';
+    '</div>';
+  }
+
+  function pauseActiveFeedSound() {
+    if (_activeFeedAudio) {
+      try { _activeFeedAudio.pause(); } catch (e) {}
+    }
+    if (_activeFeedSoundBtn) {
+      _activeFeedSoundBtn.classList.remove('playing');
+    }
   }
 
   function stopActiveFeedSound() {
@@ -3689,27 +3731,51 @@
       _activeFeedSoundBtn.classList.remove('playing');
       _activeFeedSoundBtn = null;
     }
+    _activeFeedSoundCard = null;
   }
 
-  function toggleCardSound(btn) {
-    if (!btn) return;
-    const url = btn.getAttribute('data-sound-url');
+  function playCardSound(card, syncToVideo) {
+    if (!card || !state.soundOn) return;
+    const pill = card.querySelector('.nv-sound-pill[data-sound-url]');
+    if (!pill) return;
+    const url = pill.getAttribute('data-sound-url');
     if (!url) return;
-    if (_activeFeedSoundBtn === btn && _activeFeedAudio && !_activeFeedAudio.paused) {
-      stopActiveFeedSound();
+    const vid = card.querySelector('.nv-video');
+    if (vid) vid.muted = true;
+
+    // Reuse the active audio element for this same card so pause/resume stays
+    // locked to the video position without restarting from 0.
+    if (_activeFeedSoundCard === card && _activeFeedAudio) {
+      if (syncToVideo && vid && isFinite(_activeFeedAudio.duration) && _activeFeedAudio.duration > 0) {
+        const target = (vid.currentTime || 0) % _activeFeedAudio.duration;
+        if (Math.abs((_activeFeedAudio.currentTime || 0) - target) > 0.6) {
+          try { _activeFeedAudio.currentTime = target; } catch (e) {}
+        }
+      }
+      if (_activeFeedAudio.paused) {
+        _activeFeedAudio.play().catch(() => {});
+      }
+      pill.classList.add('playing');
+      _activeFeedSoundBtn = pill;
       return;
     }
+
     stopActiveFeedSound();
-    const card = btn.closest ? btn.closest('.nv-card') : null;
-    const vid = card ? card.querySelector('.nv-video') : null;
-    if (vid) vid.muted = true;
     try {
       const a = new Audio(url);
       a.loop = true;
+      if (syncToVideo && vid && (vid.currentTime || 0) > 0) {
+        a.addEventListener('loadedmetadata', () => {
+          if (isFinite(a.duration) && a.duration > 0) {
+            try { a.currentTime = (vid.currentTime || 0) % a.duration; } catch (e) {}
+          }
+        }, { once: true });
+      }
       a.play().catch(() => {});
       _activeFeedAudio = a;
-      _activeFeedSoundBtn = btn;
-      btn.classList.add('playing');
+      _activeFeedSoundBtn = pill;
+      _activeFeedSoundCard = card;
+      pill.classList.add('playing');
     } catch (e) {}
   }
 
