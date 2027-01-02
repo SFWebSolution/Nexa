@@ -1922,10 +1922,17 @@
         <i data-lucide="chevron-down" style="width:15px;height:15px;" class="status-music-chevron"></i>
       </button>
       <div class="media-controls collapsed" id="musicControls">
-        <div class="music-search-wrap">
-          <input type="text" id="musicSearchInput" class="music-search-inp" placeholder="Search songs (Rema, Asake, Wizkid, Burna Boy)…">
-          <button class="music-search-btn" onclick="searchTrendingMusic()" id="musicSearchBtn">Search</button>
+        <div class="music-source-tabs" id="storyMusicTabs">
+          <button type="button" class="music-src-tab active" data-src="itunes" onclick="setStoryMusicTab('itunes')">Songs</button>
+          <button type="button" class="music-src-tab" data-src="audius" onclick="setStoryMusicTab('audius')">Audius</button>
+          <button type="button" class="music-src-tab" data-src="freesound" onclick="setStoryMusicTab('freesound')">SFX</button>
+          <button type="button" class="music-src-tab" data-src="upload" onclick="uploadStorySound()">Upload</button>
         </div>
+        <div class="music-search-wrap">
+          <input type="text" id="musicSearchInput" class="music-search-inp" placeholder="Search songs (Rema, Asake, Wizkid, Burna Boy)…" onkeydown="if(event.key==='Enter')searchTrendingMusic()">
+          <button type="button" class="music-search-btn" onclick="searchTrendingMusic()" id="musicSearchBtn">Search</button>
+        </div>
+        <input type="file" id="storySoundFileInput" accept="audio/*" hidden onchange="onStorySoundFileChosen(event)">
         <div class="music-results" id="musicResults"></div>
         <div id="musicSelectedBox"></div>
       </div>

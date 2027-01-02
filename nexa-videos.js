@@ -705,6 +705,7 @@
     // Leaving the tab must silence the clip, not just drop the listener.
     const feed = el('nvFeed');
     if (feed) feed.querySelectorAll('.nv-video').forEach(v => { try { v.pause(); } catch (e) {} });
+    stopActiveFeedSound();
     state.started = false;
   }
 
@@ -1054,6 +1055,7 @@
 
   function metaHtml(v, opts) {
     const withCaption = !(opts && opts.withCaption === false);
+    const withSound = (opts && typeof opts.withSound === 'boolean') ? opts.withSound : withCaption;
     return '' +
       '<div class="nv-meta" data-sig="' + esc(metaSig(v)) + '">' +
         '<div class="nv-author-row">' +
@@ -1066,6 +1068,7 @@
           followBtnHtml(v) +
         '</div>' +
         (withCaption && v.caption ? '<div class="nv-caption">' + taggedTextHtml(v.caption) + '</div>' : '') +
+        (withSound ? soundBadgeHtml(v) : '') +
       '</div>';
   }
 
@@ -1234,7 +1237,6 @@
           '<button class="nv-error-retry" type="button" data-act="retry" data-id="' + esc(v.id) + '">Retry</button>' +
         '</div>' +
         '<div class="nv-dur">' + (v.duration ? '0:00 / ' + fmtDur(Number(v.duration) * 1000) : '') + '</div>' +
-        soundBadgeHtml(v) +
         metaHtml(v) +
         '<div class="nv-rail">' +
           '<button class="nv-rail-btn nv-rail-like' + (liked ? ' liked' : '') + '" data-act="like" data-id="' + esc(v.id) + '" aria-label="Like">' +
@@ -1269,6 +1271,9 @@
         const id = card.getAttribute('data-id');
         const isPhotoCard = card.classList.contains('nv-card-photo');
         if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          if (_activeFeedSoundBtn && !card.contains(_activeFeedSoundBtn)) {
+            stopActiveFeedSound();
+          }
           card.classList.add('nv-visible');
           state.activeId = id;
           if (!isPhotoCard) {
@@ -1282,6 +1287,9 @@
         } else {
           card.classList.remove('nv-visible');
           if (video && !video.paused) { try { video.pause(); } catch (e) {} }
+          if (_activeFeedSoundBtn && card.contains(_activeFeedSoundBtn)) {
+            stopActiveFeedSound();
+          }
         }
       });
     }, { root: feed, threshold: [0, 0.6, 0.95] });
@@ -1503,9 +1511,16 @@
     return true;
   }
 
+  function cardHasAddedSound(video) {
+    if (!video || !video.closest) return false;
+    const card = video.closest('.nv-card');
+    return !!(card && card.querySelector('.nv-sound-pill[data-sound-url]'));
+  }
+
   function tryPlay(video) {
     if (!video) return;
-    video.muted = !state.soundOn;
+    const hasAddedSound = cardHasAddedSound(video);
+    video.muted = hasAddedSound ? true : !state.soundOn;
     const p = video.play();
     if (p && p.catch) {
       p.catch(() => {
@@ -1536,11 +1551,18 @@
   function applySound() {
     const on = !!state.soundOn;
     syncSoundButton();
-    document.querySelectorAll('.nv-video').forEach(v => { v.muted = !on; });
+    document.querySelectorAll('.nv-video').forEach(v => {
+      v.muted = cardHasAddedSound(v) ? true : !on;
+    });
+    const feed = el('nvFeed');
+    const visCard = feed && feed.querySelector('.nv-card.nv-visible');
+    const visPill = visCard && visCard.querySelector('.nv-sound-pill[data-sound-url]');
     if (on) {
-      const feed = el('nvFeed');
-      const cur = feed && feed.querySelector('.nv-card.nv-visible .nv-video');
+      const cur = visCard && visCard.querySelector('.nv-video');
       if (cur && cur.paused) tryPlay(cur);
+      if (visPill && _activeFeedSoundBtn !== visPill) toggleCardSound(visPill);
+    } else {
+      stopActiveFeedSound();
     }
   }
 
@@ -3569,10 +3591,16 @@
   // event until the page is resumed).
   if (document.addEventListener) {
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'hidden') pausePreview();
+      if (document.visibilityState === 'hidden') {
+        pausePreview();
+        stopActiveFeedSound();
+      }
     });
   }
-  if (window.addEventListener) window.addEventListener('pagehide', pausePreview);
+  if (window.addEventListener) window.addEventListener('pagehide', function () {
+    pausePreview();
+    stopActiveFeedSound();
+  });
 
   // ── public API ───────────────────────────────────────────────────────────
   window.nexaVideosDownload = downloadVideo;
@@ -3652,18 +3680,29 @@
     '</button>';
   }
 
+  function stopActiveFeedSound() {
+    if (_activeFeedAudio) {
+      try { _activeFeedAudio.pause(); _activeFeedAudio.currentTime = 0; } catch (e) {}
+      _activeFeedAudio = null;
+    }
+    if (_activeFeedSoundBtn) {
+      _activeFeedSoundBtn.classList.remove('playing');
+      _activeFeedSoundBtn = null;
+    }
+  }
+
   function toggleCardSound(btn) {
     if (!btn) return;
     const url = btn.getAttribute('data-sound-url');
     if (!url) return;
     if (_activeFeedSoundBtn === btn && _activeFeedAudio && !_activeFeedAudio.paused) {
-      try { _activeFeedAudio.pause(); } catch (e) {}
-      btn.classList.remove('playing');
-      _activeFeedSoundBtn = null;
+      stopActiveFeedSound();
       return;
     }
-    if (_activeFeedAudio) { try { _activeFeedAudio.pause(); } catch (e) {} }
-    if (_activeFeedSoundBtn) _activeFeedSoundBtn.classList.remove('playing');
+    stopActiveFeedSound();
+    const card = btn.closest ? btn.closest('.nv-card') : null;
+    const vid = card ? card.querySelector('.nv-video') : null;
+    if (vid) vid.muted = true;
     try {
       const a = new Audio(url);
       a.loop = true;

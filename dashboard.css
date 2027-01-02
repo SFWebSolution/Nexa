@@ -2496,6 +2496,71 @@ select:focus-visible {
   letter-spacing: 0.5px;
 }
 
+.music-source-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.music-src-tab {
+  flex: 1;
+  border: 1px solid var(--border-md);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  border-radius: 999px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.music-src-tab.active {
+  background: var(--primary, #166fe5);
+  border-color: var(--primary, #166fe5);
+  color: #fff;
+}
+
+.music-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.music-result-prev,
+.music-result-use {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.music-result-prev {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-0);
+}
+
+.music-result-use {
+  background: var(--primary, #166fe5);
+  color: #fff;
+}
+
+.music-result-ico {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  border-radius: var(--radius-xs);
+  background: rgba(22, 111, 229, 0.16);
+  color: #60a5fa;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
 .music-search-wrap {
   display: flex;
   gap: 8px;

@@ -15596,9 +15596,12 @@ function closeStatusModal() {
   // Silence the story preview clip (image/video stories both use #statusPreview).
   stopPreviewMedia(document.getElementById("statusPreview"));
   stopPreviewMedia(document.getElementById("storyViewerContent"));
+  if (typeof stopStoryMusicPreview === "function") stopStoryMusicPreview();
   statusFile = null;
   selectedMusicData = null;
   pendingStorySticker = null;
+  const lbl = document.getElementById("musicToggleLabel");
+  if (lbl) lbl.textContent = "Add music";
   renderStoryStickerPreview();
   renderStickerOnImage();
   closeStickerTray();
@@ -15964,58 +15967,166 @@ function openStoryVideoRecorder() {
   });
 }
 
-async function searchTrendingMusic() {
-  const query = document.getElementById("musicSearchInput").value.trim();
+let _storyMusicTab = "itunes";
+let _storyMusicPreviewAudio = null;
+
+function stopStoryMusicPreview() {
+  if (_storyMusicPreviewAudio) {
+    try { _storyMusicPreviewAudio.pause(); } catch (e) {}
+    _storyMusicPreviewAudio = null;
+  }
+}
+
+function setStoryMusicTab(tab) {
+  _storyMusicTab = (tab === "audius" || tab === "freesound") ? tab : "itunes";
+  stopStoryMusicPreview();
+  const tabs = document.getElementById("storyMusicTabs");
+  if (tabs) {
+    tabs.querySelectorAll(".music-src-tab").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("data-src") === _storyMusicTab);
+    });
+  }
+  const inp = document.getElementById("musicSearchInput");
+  if (inp) {
+    inp.placeholder = _storyMusicTab === "freesound"
+      ? "Search funny SFX (laugh, airhorn, boom, clap)…"
+      : _storyMusicTab === "audius"
+        ? "Search Audius tracks & artists…"
+        : "Search songs (Rema, Asake, Wizkid, Burna Boy)…";
+  }
+  if (inp && inp.value.trim()) {
+    searchTrendingMusic();
+  } else if (_storyMusicTab === "freesound") {
+    searchTrendingMusic("funny sound effect");
+  }
+}
+
+function uploadStorySound() {
+  const inp = document.getElementById("storySoundFileInput");
+  if (inp) inp.click();
+}
+
+function onStorySoundFileChosen(e) {
+  const file = e && e.target && e.target.files ? e.target.files[0] : null;
+  if (e && e.target) e.target.value = "";
+  if (!file) return;
+  if (file.size > 15 * 1024 * 1024) {
+    showNotifToast("Audio file must be under 15 MB", "error");
+    return;
+  }
+  const resultsDiv = document.getElementById("musicResults");
+  if (resultsDiv) {
+    resultsDiv.style.display = "flex";
+    resultsDiv.innerHTML = '<div style="text-align:center;color:var(--text-3);padding:16px;width:100%;font-size:12px;">Uploading audio…</div>';
+  }
+  uploadFile(file, null, { noBar: true })
+    .then(url => {
+      const cleanName = String(file.name || "Sound").replace(/\.[^.]+$/, "").slice(0, 36);
+      selectMusic({
+        title: cleanName,
+        artist: "Original sound",
+        albumArt: "",
+        previewUrl: url,
+        duration: 30
+      });
+      showNotifToast("✓ Sound attached!", "success");
+    })
+    .catch(() => {
+      if (resultsDiv) resultsDiv.innerHTML = '<div style="text-align:center;color:var(--danger);padding:16px;width:100%;font-size:12px;">Audio upload failed.</div>';
+      showNotifToast("Audio upload failed", "error");
+    });
+}
+
+async function searchTrendingMusic(overrideQuery) {
+  const inp = document.getElementById("musicSearchInput");
+  const query = (typeof overrideQuery === "string" && overrideQuery.trim())
+    ? overrideQuery.trim()
+    : (inp ? inp.value.trim() : "");
   if (!query) return;
 
   const btn = document.getElementById("musicSearchBtn");
   const resultsDiv = document.getElementById("musicResults");
+  if (!resultsDiv) return;
 
-  btn.disabled = true;
-  btn.textContent = "Searching...";
+  if (btn) { btn.disabled = true; btn.textContent = "Searching..."; }
   resultsDiv.innerHTML = "";
   resultsDiv.style.display = "flex";
 
   try {
-    const response = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=8`
-    );
-    const data = await response.json();
+    let items = [];
+    if (_storyMusicTab === "freesound") {
+      const response = await fetch(`https://api.openverse.org/v1/audio/?q=${encodeURIComponent(query)}&source=freesound&page_size=12`);
+      if (!response.ok) throw new Error("SFX HTTP " + response.status);
+      const data = await response.json();
+      items = (Array.isArray(data && data.results) ? data.results : []).map(t => (t && t.url ? {
+        title: String(t.title || "Sound effect").slice(0, 42),
+        artist: String(t.creator || "Freesound SFX").slice(0, 28),
+        albumArt: "",
+        previewUrl: t.url,
+        duration: Math.max(5, Math.min(60, Math.round((t.duration || 15000) / 1000)))
+      } : null)).filter(Boolean);
+    } else if (_storyMusicTab === "audius") {
+      const response = await fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=NexaMessenger`);
+      const data = await response.json();
+      items = (Array.isArray(data && data.data) ? data.data : []).slice(0, 10).map(t => ({
+        title: String(t.title || "Track").slice(0, 42),
+        artist: String((t.user && t.user.name) || "Artist").slice(0, 28),
+        albumArt: (t.artwork && (t.artwork["150x150"] || t.artwork["480x480"])) || "",
+        previewUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(t.id)}/stream?app_name=NexaMessenger`,
+        duration: 30
+      }));
+    } else {
+      const response = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=10`);
+      const data = await response.json();
+      items = (Array.isArray(data && data.results) ? data.results : []).filter(t => t && t.previewUrl).map(track => ({
+        title: (track.trackName || "Unknown").substring(0, 42),
+        artist: (track.artistName || "Unknown").substring(0, 28),
+        albumArt: track.artworkUrl100 || track.artworkUrl60 || "",
+        previewUrl: track.previewUrl || "",
+        duration: 30
+      }));
+    }
 
-    if (!data.results || data.results.length === 0) {
-      resultsDiv.innerHTML = '<div style="text-align: center; color: var(--text-3); padding: 20px; width: 100%; font-size: 12px;">No songs found. Try another search.</div>';
-      btn.disabled = false;
-      btn.textContent = "Search";
+    if (!items.length) {
+      resultsDiv.innerHTML = '<div style="text-align: center; color: var(--text-3); padding: 20px; width: 100%; font-size: 12px;">No sounds found. Try another search.</div>';
+      if (btn) { btn.disabled = false; btn.textContent = "Search"; }
       return;
     }
 
     resultsDiv.innerHTML = "";
-    data.results.slice(0, 8).forEach(track => {
+    items.forEach(item => {
       const el = document.createElement("div");
       el.className = "music-result";
-      const img = track.artworkUrl100 || track.artworkUrl60 || "";
-      const title = (track.trackName || "Unknown").substring(0, 40);
-      const artist = (track.artistName || "Unknown").substring(0, 30);
-      const previewUrl = track.previewUrl || "";
-
       el.innerHTML = `
-        <img src="${safeMediaUrl(img)}" class="music-result-img" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+        ${item.albumArt
+          ? `<img src="${safeMediaUrl(item.albumArt)}" class="music-result-img" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">`
+          : `<span class="music-result-ico">♪</span>`}
         <div class="music-result-info">
-          <div class="music-result-title">${escapeHtml(title)}</div>
-          <div class="music-result-artist">${escapeHtml(artist)}</div>
+          <div class="music-result-title">${escapeHtml(item.title)}</div>
+          <div class="music-result-artist">${escapeHtml(item.artist)}</div>
+        </div>
+        <div class="music-result-actions">
+          <button type="button" class="music-result-prev" title="Preview">▶</button>
+          <button type="button" class="music-result-use">Use</button>
         </div>
       `;
-
-      el.addEventListener("click", () => {
-        selectMusic({
-          title: title,
-          artist: artist,
-          albumArt: img,
-          previewUrl: previewUrl,
-          duration: 30
-        });
+      el.querySelector(".music-result-prev").addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        stopStoryMusicPreview();
+        try {
+          _storyMusicPreviewAudio = new Audio(item.previewUrl);
+          _storyMusicPreviewAudio.play().catch(() => {});
+        } catch (e) {}
       });
-
+      const pick = () => {
+        stopStoryMusicPreview();
+        selectMusic(item);
+      };
+      el.querySelector(".music-result-use").addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        pick();
+      });
+      el.addEventListener("click", pick);
       resultsDiv.appendChild(el);
     });
 
@@ -16023,13 +16134,15 @@ async function searchTrendingMusic() {
     resultsDiv.innerHTML = '<div style="text-align: center; color: var(--danger); padding: 20px; width: 100%; font-size: 12px;">Search failed. Try again.</div>';
   }
 
-  btn.disabled = false;
-  btn.textContent = "Search";
+  if (btn) { btn.disabled = false; btn.textContent = "Search"; }
 }
 
 function selectMusic(musicData) {
+  stopStoryMusicPreview();
   selectedMusicData = musicData;
   musicDuration = musicData.duration || 30;
+  const lbl = document.getElementById("musicToggleLabel");
+  if (lbl) lbl.textContent = musicData.title ? `♪ ${musicData.title}` : "Add music";
 
   const resultsDiv = document.getElementById("musicResults");
   resultsDiv.innerHTML = "";
@@ -16039,7 +16152,9 @@ function selectMusic(musicData) {
   selectedBox.innerHTML = `
     <div class="music-selected">
       <div class="music-selected-info">
-        <img src="${safeMediaUrl(musicData.albumArt)}" class="music-selected-img" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
+        ${musicData.albumArt
+          ? `<img src="${safeMediaUrl(musicData.albumArt)}" class="music-selected-img" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">`
+          : `<span class="music-result-ico">♪</span>`}
         <div class="music-selected-meta">
           <div class="music-selected-title">${escapeHtml(musicData.title)}</div>
           <div class="music-selected-artist">${escapeHtml(musicData.artist)}</div>
@@ -16069,8 +16184,11 @@ function updateMusicDuration(value) {
 }
 
 function removeMusicSelection() {
+  stopStoryMusicPreview();
   selectedMusicData = null;
   musicDuration = 30;
+  const lbl = document.getElementById("musicToggleLabel");
+  if (lbl) lbl.textContent = "Add music";
   document.getElementById("musicSelectedBox").innerHTML = "";
   document.getElementById("musicSelectedBox").style.display = "none";
   document.getElementById("musicSearchInput").value = "";
