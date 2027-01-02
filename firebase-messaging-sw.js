@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v81-replies-ctx-stats';
+const CACHE_NAME = 'nexa-v82-sound-picker';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
