@@ -2955,6 +2955,7 @@
               '<div class="nv-sound-tabs">' +
                 '<button type="button" class="nv-sound-tab active" data-src="itunes" onclick="nexaVideosSetSoundTab(\'itunes\')">Songs</button>' +
                 '<button type="button" class="nv-sound-tab" data-src="audius" onclick="nexaVideosSetSoundTab(\'audius\')">Audius</button>' +
+                '<button type="button" class="nv-sound-tab" data-src="freesound" onclick="nexaVideosSetSoundTab(\'freesound\')">SFX</button>' +
                 '<button type="button" class="nv-sound-tab" data-src="upload" onclick="nexaVideosUploadSound()">Upload</button>' +
               '</div>' +
               '<div class="nv-sound-search">' +
@@ -3708,8 +3709,39 @@
     }
   }
 
+  function _getFreesoundKey() {
+    try {
+      return String(window.NEXA_FREESOUND_API_KEY || localStorage.getItem('nexa_freesound_api_key') || '').trim();
+    } catch (e) { return ''; }
+  }
+
+  function saveFreesoundKey() {
+    const inp = el('nvFreesoundKeyInp');
+    const key = inp ? inp.value.trim() : '';
+    if (!key) { toast('Paste your Freesound API key first.', 'info'); return; }
+    try { localStorage.setItem('nexa_freesound_api_key', key); } catch (e) {}
+    toast('✓ Freesound key saved!', 'success');
+    const searchInp = el('nvSoundSearchInp');
+    if (searchInp && !searchInp.value.trim()) searchInp.value = 'funny laugh';
+    searchSound();
+  }
+
+  function renderFreesoundSetup(box) {
+    if (!box) return;
+    box.innerHTML =
+      '<div class="nv-sound-empty" style="text-align:left;line-height:1.45;">' +
+        'Add a free <strong>Freesound</strong> API key from ' +
+        '<a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer" style="color:#4a94f0;">freesound.org/apiv2/apply</a> ' +
+        'to search funny sound effects &amp; meme SFX:' +
+        '<div class="nv-sound-search" style="margin:8px 0 0;">' +
+          '<input type="text" id="nvFreesoundKeyInp" placeholder="Freesound API key…" onkeydown="if(event.key===\'Enter\')nexaVideosSaveFreesoundKey()">' +
+          '<button type="button" onclick="nexaVideosSaveFreesoundKey()">Save</button>' +
+        '</div>' +
+      '</div>';
+  }
+
   function setSoundTab(tab) {
-    _soundTab = tab === 'audius' ? 'audius' : 'itunes';
+    _soundTab = (tab === 'audius' || tab === 'freesound') ? tab : 'itunes';
     const drawer = el('nvSoundDrawer');
     if (drawer) {
       drawer.querySelectorAll('.nv-sound-tab').forEach(b => {
@@ -3717,6 +3749,16 @@
       });
     }
     const inp = el('nvSoundSearchInp');
+    const box = el('nvSoundResults');
+    if (_soundTab === 'freesound' && !_getFreesoundKey()) {
+      renderFreesoundSetup(box);
+      return;
+    }
+    if (inp) {
+      inp.placeholder = _soundTab === 'freesound'
+        ? 'Search funny SFX (laugh, airhorn, boom, clap)…'
+        : 'Search songs, artists, or sounds…';
+    }
     if (inp && inp.value.trim()) searchSound();
   }
 
@@ -3758,10 +3800,33 @@
     const box = el('nvSoundResults');
     const q = inp ? inp.value.trim() : '';
     if (!box) return;
-    if (!q) { box.innerHTML = '<div class="nv-sound-empty">Type a song, artist, or sound name.</div>'; return; }
+    if (_soundTab === 'freesound' && !_getFreesoundKey()) {
+      renderFreesoundSetup(box);
+      return;
+    }
+    if (!q) {
+      box.innerHTML = _soundTab === 'freesound'
+        ? '<div class="nv-sound-empty">Type an effect (e.g. laugh, airhorn, boom, clap).</div>'
+        : '<div class="nv-sound-empty">Type a song, artist, or sound name.</div>';
+      return;
+    }
     box.innerHTML = '<div class="nv-sound-empty">Searching…</div>';
 
-    const req = _soundTab === 'audius'
+    const req = _soundTab === 'freesound'
+      ? fetch('https://freesound.org/apiv2/search/text/?query=' + encodeURIComponent(q) + '&fields=id,name,username,previews,duration&page_size=12&token=' + encodeURIComponent(_getFreesoundKey()))
+          .then(r => { if (!r.ok) throw new Error('Freesound HTTP ' + r.status); return r.json(); })
+          .then(d => (Array.isArray(d && d.results) ? d.results : []).map(t => {
+            const p = t.previews || {};
+            const url = p['preview-hq-mp3'] || p['preview-lq-mp3'] || '';
+            return url ? {
+              title: String(t.name || 'Sound').slice(0, 42),
+              artist: String(t.username || 'Freesound SFX').slice(0, 28),
+              url,
+              art: '',
+              source: 'freesound'
+            } : null;
+          }).filter(Boolean))
+      : _soundTab === 'audius'
       ? fetch('https://discoveryprovider.audius.co/v1/tracks/search?query=' + encodeURIComponent(q) + '&app_name=NexaMessenger')
           .then(r => r.json())
           .then(d => (Array.isArray(d && d.data) ? d.data : []).slice(0, 10).map(t => ({
@@ -3819,6 +3884,7 @@
   window.nexaVideosSearchSound = searchSound;
   window.nexaVideosClearSound = clearSound;
   window.nexaVideosUploadSound = uploadSound;
+  window.nexaVideosSaveFreesoundKey = saveFreesoundKey;
   window.nexaVideosCloseSearch = closeSearch;
   window.nexaVideosSearchBackdrop = searchBackdrop;
   window.nexaVideosSearchInput = searchInput;
