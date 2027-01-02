@@ -16972,7 +16972,12 @@ function renderMyGroups() {
     // @ badge reflects who the NEWEST message still tags (empty after that
     // message is deleted or edited to drop the @). Mine is highlighted.
     const mentionUids = Array.isArray(g.lastMentionUids) ? g.lastMentionUids : [];
-    const hasUnseen = (g.lastMessageTime || 0) > (getCommunitySeen()['g_' + g.id] || 0);
+    const seenAt = getCommunitySeen()['g_' + g.id] || 0;
+    const recentCutoff = Date.now() - 10 * 24 * 3600 * 1000;
+    const lastTime = g.lastMessageTime || 0;
+    const hasUnseen = lastTime > seenAt && lastTime > recentCutoff;
+    const unreadClass = hasUnseen ? ' has-unread' : '';
+    const unreadDot = hasUnseen ? `<span class="comm-unread-dot" aria-label="Unread"></span>` : '';
     const iAmMentioned = hasUnseen && mentionUids.includes(currentUser.uid);
     const mentionBadge = iAmMentioned
       ? `<span class="comm-mention-badge comm-mention-badge-me" title="You were mentioned">@</span>`
@@ -16981,7 +16986,7 @@ function renderMyGroups() {
           : '');
 
     return `
-      <div class="comm-group-item${activeClass}" data-group-id="${g.id}" onclick="handleSelectGroupItem('${escapeJsAttr(g.id)}')">
+      <div class="comm-group-item${activeClass}${unreadClass}" data-group-id="${g.id}" onclick="handleSelectGroupItem('${escapeJsAttr(g.id)}')">
         <img src="${escapeHtml(avatar)}" class="comm-group-avatar" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
         <div class="comm-group-info">
           <div class="comm-group-name-row">
@@ -16990,6 +16995,7 @@ function renderMyGroups() {
           </div>
           <div class="comm-group-preview-row">
             <div class="comm-group-preview">${mentionBadge}${sender}${preview}</div>
+            ${unreadDot}
             <div class="comm-group-members-badge">${g.membersCount || 1} members</div>
           </div>
         </div>
@@ -18526,13 +18532,19 @@ function renderChannelsFollowing() {
     return;
   }
 
+  const seenMap = getCommunitySeen();
+  const recentCutoff = Date.now() - 10 * 24 * 3600 * 1000;
   container.innerHTML = myChannels.map(c => {
     const avatar = c.avatarUrl || 'https://i.imgur.com/HeIi0wU.png';
     const activeClass = (selectedChannel && selectedChannel.id === c.id) ? ' active' : '';
     const subs = formatCount(c.subscribersCount || 1);
+    const lastTime = c.lastPostTime || 0;
+    const hasUnseen = lastTime > (seenMap['c_' + c.id] || 0) && lastTime > recentCutoff;
+    const unreadClass = hasUnseen ? ' has-unread' : '';
+    const unreadDot = hasUnseen ? `<span class="comm-unread-dot" aria-label="Unread"></span>` : '';
 
     return `
-      <div class="comm-group-item${activeClass}" onclick="handleSelectChannelItem('${c.id}')">
+      <div class="comm-group-item${activeClass}${unreadClass}" onclick="handleSelectChannelItem('${c.id}')">
         <img src="${escapeHtml(avatar)}" class="comm-group-avatar" onerror="this.src='https://i.imgur.com/HeIi0wU.png'">
         <div class="comm-group-info">
           <div class="comm-group-name-row">
@@ -18541,6 +18553,7 @@ function renderChannelsFollowing() {
           </div>
           <div class="comm-group-preview-row">
             <div class="comm-group-preview" style="color:var(--comm-accent-text);font-weight:600;">${escapeHtml(c.handle || '')}</div>
+            ${unreadDot}
             <div class="comm-group-members-badge">${subs} subscribers</div>
           </div>
         </div>
@@ -18553,7 +18566,10 @@ function renderChannelsFollowing() {
 
 function handleSelectChannelItem(channelId) {
   const chan = myChannels.find(c => c.id === channelId) || discoverChannels.find(c => c.id === channelId);
-  if (chan) selectChannelFeed(chan);
+  if (chan) {
+    selectChannelFeed(chan);
+    renderChannelsFollowing();
+  }
 }
 
 // ── Public Discover Channels Directory (one-shot cached fetch) ─────────────
