@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v79-instant-group-join-pill';
+const CACHE_NAME = 'nexa-v80-comm-row-unread';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

@@ -20276,6 +20276,30 @@ html, body {
 .view-once-badge:active:not(.opened) {
   opacity: 0.8;
 }
+
+/* ── Community Group/Channel Unread Row Highlight (matches 1:1 Chats) ───── */
+.comm-group-item.has-unread .comm-group-name {
+  color: var(--text-0);
+  font-weight: 800;
+}
+.comm-group-item.has-unread .comm-group-preview {
+  color: var(--text-1);
+  font-weight: 700;
+}
+.comm-group-item.has-unread .comm-group-time {
+  color: var(--primary-lt, var(--primary));
+  font-weight: 700;
+}
+.comm-unread-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--primary, #166fe5);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary, #166fe5) 20%, transparent);
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: 4px;
+}
 .msg,
 .msg-row,
 .bubble {
