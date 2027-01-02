@@ -2157,3 +2157,202 @@ html.nexa-native .nv-watermark {
   line-height: 1.48;
 }
 
+/* ── Sound Picker (Songs / Audius / Upload) & Feed Sound Pill ───────────── */
+.nv-sound-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.nv-sound-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: calc(100% - 36px);
+}
+.nv-sound-add-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv-sound-add-btn.has-sound {
+  background: rgba(22, 111, 229, 0.25);
+  border-color: rgba(43, 143, 255, 0.55);
+}
+.nv-sound-clear-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.nv-sound-drawer {
+  margin-bottom: 10px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.nv-sound-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.nv-sound-tab {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+.nv-sound-tab.active {
+  background: #166fe5;
+  color: #fff;
+}
+.nv-sound-search {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.nv-sound-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 12.5px;
+  padding: 7px 12px;
+}
+.nv-sound-search button {
+  border: none;
+  border-radius: 999px;
+  background: #166fe5;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 13px;
+  cursor: pointer;
+}
+.nv-sound-results {
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nv-sound-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.nv-sound-row img,
+.nv-sound-row-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.nv-sound-row-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nv-sound-row-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv-sound-row-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.65);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv-sound-row-prev,
+.nv-sound-row-use {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.nv-sound-row-prev {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.nv-sound-row-use {
+  background: #166fe5;
+  color: #fff;
+}
+.nv-sound-empty {
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+  padding: 14px 8px;
+}
+.nv-sound-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  margin: 0 12px 10px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.62);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.nv-card:not(.nv-post) .nv-sound-pill {
+  position: absolute;
+  left: 12px;
+  bottom: 92px;
+  margin: 0;
+  z-index: 6;
+}
+.nv-sound-pill.playing {
+  background: rgba(22, 111, 229, 0.8);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.nv-sound-pill-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

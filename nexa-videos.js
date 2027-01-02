@@ -1134,6 +1134,7 @@
         // Caption under the actions. Same tagged renderer as a video caption,
         // so #hashtags and @mentions stay tappable.
         (v.caption ? '<div class="nv-post-foot"><div class="nv-caption">' + taggedTextHtml(v.caption) + '</div></div>' : '') +
+        soundBadgeHtml(v) +
       '</div>';
   }
 
@@ -1233,6 +1234,7 @@
           '<button class="nv-error-retry" type="button" data-act="retry" data-id="' + esc(v.id) + '">Retry</button>' +
         '</div>' +
         '<div class="nv-dur">' + (v.duration ? '0:00 / ' + fmtDur(Number(v.duration) * 1000) : '') + '</div>' +
+        soundBadgeHtml(v) +
         metaHtml(v) +
         '<div class="nv-rail">' +
           '<button class="nv-rail-btn nv-rail-like' + (liked ? ' liked' : '') + '" data-act="like" data-id="' + esc(v.id) + '" aria-label="Like">' +
@@ -1629,6 +1631,7 @@
       else if (act === 'delete') deleteVideo(id);
       else if (act === 'more') openMoreMenu(id, btn, btn.closest('.nv-card'));
       else if (act === 'follow') toggleFollow(btn.getAttribute('data-follow'), btn);
+      else if (act === 'sound-play') toggleCardSound(btn);
       return;
     }
     /* A #tag or @mention in the caption is its own control. Without this
@@ -2941,6 +2944,27 @@
             '</div>' +
           '</div>' +
           '<div class="nv-composer-sheet">' +
+            '<div class="nv-sound-picker-bar">' +
+              '<button type="button" class="nv-sound-add-btn" id="nvSoundAddBtn" onclick="nexaVideosToggleSoundPicker()">' +
+                '<i data-lucide="audio-lines" style="width:15px;height:15px;"></i>' +
+                '<span id="nvSoundSelectedLabel">Add sound</span>' +
+              '</button>' +
+              '<button type="button" class="nv-sound-clear-btn" id="nvSoundClearBtn" onclick="nexaVideosClearSound()" style="display:none;" aria-label="Remove sound">×</button>' +
+            '</div>' +
+            '<div class="nv-sound-drawer" id="nvSoundDrawer" style="display:none;">' +
+              '<div class="nv-sound-tabs">' +
+                '<button type="button" class="nv-sound-tab active" data-src="itunes" onclick="nexaVideosSetSoundTab(\'itunes\')">Songs</button>' +
+                '<button type="button" class="nv-sound-tab" data-src="audius" onclick="nexaVideosSetSoundTab(\'audius\')">Audius</button>' +
+                '<button type="button" class="nv-sound-tab" data-src="freesound" onclick="nexaVideosSetSoundTab(\'freesound\')">SFX</button>' +
+                '<button type="button" class="nv-sound-tab" data-src="upload" onclick="nexaVideosUploadSound()">Upload</button>' +
+              '</div>' +
+              '<div class="nv-sound-search">' +
+                '<input type="search" id="nvSoundSearchInp" placeholder="Search songs, artists, or sounds…" onkeydown="if(event.key===\'Enter\')nexaVideosSearchSound()">' +
+                '<button type="button" onclick="nexaVideosSearchSound()">Search</button>' +
+              '</div>' +
+              '<div class="nv-sound-results" id="nvSoundResults"><div class="nv-sound-empty">Search a song or upload your own sound clip.</div></div>' +
+              '<input type="file" id="nvSoundFileInput" accept="audio/*" hidden>' +
+            '</div>' +
             '<textarea id="nvComposerCaption" rows="2" maxlength="300" ' +
               'placeholder="Write a caption...  use #tags and @people" ' +
               'oninput="nexaVideosCaptionInput(this.value)"></textarea>' +
@@ -2956,8 +2980,15 @@
       document.body.appendChild(box);
       const fi = box.querySelector('#nvFileInput');
       fi.addEventListener('change', onFileChosen);
+      const sfi = box.querySelector('#nvSoundFileInput');
+      if (sfi) sfi.addEventListener('change', onSoundFileChosen);
       if (window.lucide) window.lucide.createIcons();
     }
+    state.pendingSound = null;
+    stopSoundPreview();
+    syncSoundComposerUI();
+    const sd = el('nvSoundDrawer');
+    if (sd) sd.style.display = 'none';
     state.pendingFile = null;
     state.pendingPhotos.forEach(p => { if (p && p.url) { try { URL.revokeObjectURL(p.url); } catch (e) {} } });
     state.pendingPhotos = [];
@@ -3258,6 +3289,7 @@
           videoUrl: first,
           thumbUrl: first,
           caption: caption,
+          ...(state.pendingSound ? { sound: state.pendingSound } : {}),
           tags: parseTags(caption),
           searchTokens: searchTokensFor(caption),
           mentions: resolvedMentions(caption),
@@ -3316,6 +3348,7 @@
           videoUrl: url,
           thumbUrl: thumb,
           caption: caption,
+          ...(state.pendingSound ? { sound: state.pendingSound } : {}),
           /* Stamped at post time so search is a plain array-contains
              query - Firestore cannot search text. Older videos carry
              none of these fields and simply won't match. */
@@ -3601,7 +3634,257 @@
   window.nexaVideosSaveEdit = saveEdit;
   window.nexaVideosWatch = watchMyVideo;
   window.nexaVideosDelete = deleteVideo;
+  // ── Sound picker (Songs via iTunes, Audius, or Upload audio/SFX) ─────────
+  let _soundTab = 'itunes';
+  let _soundPreviewAudio = null;
+  let _activeFeedAudio = null;
+  let _activeFeedSoundBtn = null;
+
+  function soundBadgeHtml(v) {
+    if (!v || !v.sound || !v.sound.url) return '';
+    const title = esc(v.sound.title || 'Sound');
+    const artist = v.sound.artist ? ' · ' + esc(v.sound.artist) : '';
+    const url = esc(safeUrl(v.sound.url));
+    if (!url) return '';
+    return '<button type="button" class="nv-sound-pill" data-act="sound-play" data-sound-url="' + url + '" aria-label="Play sound">' +
+      '<span class="nv-sound-pill-ico">♪</span>' +
+      '<span class="nv-sound-pill-txt">' + title + artist + '</span>' +
+    '</button>';
+  }
+
+  function toggleCardSound(btn) {
+    if (!btn) return;
+    const url = btn.getAttribute('data-sound-url');
+    if (!url) return;
+    if (_activeFeedSoundBtn === btn && _activeFeedAudio && !_activeFeedAudio.paused) {
+      try { _activeFeedAudio.pause(); } catch (e) {}
+      btn.classList.remove('playing');
+      _activeFeedSoundBtn = null;
+      return;
+    }
+    if (_activeFeedAudio) { try { _activeFeedAudio.pause(); } catch (e) {} }
+    if (_activeFeedSoundBtn) _activeFeedSoundBtn.classList.remove('playing');
+    try {
+      const a = new Audio(url);
+      a.loop = true;
+      a.play().catch(() => {});
+      _activeFeedAudio = a;
+      _activeFeedSoundBtn = btn;
+      btn.classList.add('playing');
+    } catch (e) {}
+  }
+
+  function stopSoundPreview() {
+    if (_soundPreviewAudio) {
+      try { _soundPreviewAudio.pause(); } catch (e) {}
+      _soundPreviewAudio = null;
+    }
+  }
+
+  function syncSoundComposerUI() {
+    const lbl = el('nvSoundSelectedLabel');
+    const clr = el('nvSoundClearBtn');
+    const btn = el('nvSoundAddBtn');
+    if (state.pendingSound) {
+      if (lbl) lbl.textContent = (state.pendingSound.title || 'Sound') + (state.pendingSound.artist ? ' · ' + state.pendingSound.artist : '');
+      if (clr) clr.style.display = 'inline-flex';
+      if (btn) btn.classList.add('has-sound');
+    } else {
+      if (lbl) lbl.textContent = 'Add sound';
+      if (clr) clr.style.display = 'none';
+      if (btn) btn.classList.remove('has-sound');
+    }
+  }
+
+  function toggleSoundPicker() {
+    const drawer = el('nvSoundDrawer');
+    if (!drawer) return;
+    const open = drawer.style.display === 'none';
+    drawer.style.display = open ? 'block' : 'none';
+    if (open) {
+      const inp = el('nvSoundSearchInp');
+      if (inp) { try { inp.focus(); } catch (e) {} }
+    } else {
+      stopSoundPreview();
+    }
+  }
+
+  function _getFreesoundKey() {
+    try {
+      return String(window.NEXA_FREESOUND_API_KEY || localStorage.getItem('nexa_freesound_api_key') || '').trim();
+    } catch (e) { return ''; }
+  }
+
+  function saveFreesoundKey() {
+    const inp = el('nvFreesoundKeyInp');
+    const key = inp ? inp.value.trim() : '';
+    if (!key) { toast('Paste your Freesound API key first.', 'info'); return; }
+    try { localStorage.setItem('nexa_freesound_api_key', key); } catch (e) {}
+    toast('✓ Freesound key saved!', 'success');
+    const searchInp = el('nvSoundSearchInp');
+    if (searchInp && !searchInp.value.trim()) searchInp.value = 'funny laugh';
+    searchSound();
+  }
+
+  function renderFreesoundSetup(box) {
+    if (!box) return;
+    box.innerHTML =
+      '<div class="nv-sound-empty" style="text-align:left;line-height:1.45;">' +
+        'Add a free <strong>Freesound</strong> API key from ' +
+        '<a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer" style="color:#4a94f0;">freesound.org/apiv2/apply</a> ' +
+        'to search funny sound effects &amp; meme SFX:' +
+        '<div class="nv-sound-search" style="margin:8px 0 0;">' +
+          '<input type="text" id="nvFreesoundKeyInp" placeholder="Freesound API key…" onkeydown="if(event.key===\'Enter\')nexaVideosSaveFreesoundKey()">' +
+          '<button type="button" onclick="nexaVideosSaveFreesoundKey()">Save</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function setSoundTab(tab) {
+    _soundTab = (tab === 'audius' || tab === 'freesound') ? tab : 'itunes';
+    const drawer = el('nvSoundDrawer');
+    if (drawer) {
+      drawer.querySelectorAll('.nv-sound-tab').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-src') === _soundTab);
+      });
+    }
+    const inp = el('nvSoundSearchInp');
+    const box = el('nvSoundResults');
+    if (_soundTab === 'freesound' && !_getFreesoundKey()) {
+      renderFreesoundSetup(box);
+      return;
+    }
+    if (inp) {
+      inp.placeholder = _soundTab === 'freesound'
+        ? 'Search funny SFX (laugh, airhorn, boom, clap)…'
+        : 'Search songs, artists, or sounds…';
+    }
+    if (inp && inp.value.trim()) searchSound();
+  }
+
+  function clearSound() {
+    state.pendingSound = null;
+    stopSoundPreview();
+    syncSoundComposerUI();
+  }
+
+  function uploadSound() {
+    const inp = el('nvSoundFileInput');
+    if (inp) inp.click();
+  }
+
+  function onSoundFileChosen(e) {
+    const file = e && e.target && e.target.files ? e.target.files[0] : null;
+    if (e && e.target) e.target.value = '';
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) { toast('Audio file must be under 15 MB', 'error'); return; }
+    const box = el('nvSoundResults');
+    if (box) box.innerHTML = '<div class="nv-sound-empty">Uploading audio…</div>';
+    window.uploadFile(file, null, { noBar: true })
+      .then(url => {
+        const cleanName = String(file.name || 'Sound').replace(/\.[^.]+$/, '').slice(0, 36);
+        state.pendingSound = { title: cleanName, artist: 'Original sound', url, source: 'upload' };
+        syncSoundComposerUI();
+        const drawer = el('nvSoundDrawer');
+        if (drawer) drawer.style.display = 'none';
+        toast('✓ Sound attached!', 'success');
+      })
+      .catch(() => {
+        if (box) box.innerHTML = '<div class="nv-sound-empty">Could not upload audio.</div>';
+        toast('Audio upload failed', 'error');
+      });
+  }
+
+  function searchSound() {
+    const inp = el('nvSoundSearchInp');
+    const box = el('nvSoundResults');
+    const q = inp ? inp.value.trim() : '';
+    if (!box) return;
+    if (_soundTab === 'freesound' && !_getFreesoundKey()) {
+      renderFreesoundSetup(box);
+      return;
+    }
+    if (!q) {
+      box.innerHTML = _soundTab === 'freesound'
+        ? '<div class="nv-sound-empty">Type an effect (e.g. laugh, airhorn, boom, clap).</div>'
+        : '<div class="nv-sound-empty">Type a song, artist, or sound name.</div>';
+      return;
+    }
+    box.innerHTML = '<div class="nv-sound-empty">Searching…</div>';
+
+    const req = _soundTab === 'freesound'
+      ? fetch('https://freesound.org/apiv2/search/text/?query=' + encodeURIComponent(q) + '&fields=id,name,username,previews,duration&page_size=12&token=' + encodeURIComponent(_getFreesoundKey()))
+          .then(r => { if (!r.ok) throw new Error('Freesound HTTP ' + r.status); return r.json(); })
+          .then(d => (Array.isArray(d && d.results) ? d.results : []).map(t => {
+            const p = t.previews || {};
+            const url = p['preview-hq-mp3'] || p['preview-lq-mp3'] || '';
+            return url ? {
+              title: String(t.name || 'Sound').slice(0, 42),
+              artist: String(t.username || 'Freesound SFX').slice(0, 28),
+              url,
+              art: '',
+              source: 'freesound'
+            } : null;
+          }).filter(Boolean))
+      : _soundTab === 'audius'
+      ? fetch('https://discoveryprovider.audius.co/v1/tracks/search?query=' + encodeURIComponent(q) + '&app_name=NexaMessenger')
+          .then(r => r.json())
+          .then(d => (Array.isArray(d && d.data) ? d.data : []).slice(0, 10).map(t => ({
+            title: String(t.title || 'Track').slice(0, 42),
+            artist: String((t.user && t.user.name) || 'Artist').slice(0, 28),
+            url: 'https://discoveryprovider.audius.co/v1/tracks/' + encodeURIComponent(t.id) + '/stream?app_name=NexaMessenger',
+            art: (t.artwork && (t.artwork['150x150'] || t.artwork['480x480'])) || '',
+            source: 'audius'
+          })))
+      : fetch('https://itunes.apple.com/search?term=' + encodeURIComponent(q) + '&entity=song&limit=10')
+          .then(r => r.json())
+          .then(d => (Array.isArray(d && d.results) ? d.results : []).filter(t => t && t.previewUrl).map(t => ({
+            title: String(t.trackName || 'Track').slice(0, 42),
+            artist: String(t.artistName || 'Artist').slice(0, 28),
+            url: t.previewUrl,
+            art: t.artworkUrl100 || t.artworkUrl60 || '',
+            source: 'itunes'
+          })));
+
+    req.then(items => {
+      if (!items.length) {
+        box.innerHTML = '<div class="nv-sound-empty">No sounds found. Try another search.</div>';
+        return;
+      }
+      box.innerHTML = '';
+      items.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'nv-sound-row';
+        row.innerHTML =
+          (item.art ? '<img src="' + esc(safeUrl(item.art)) + '" alt="">' : '<span class="nv-sound-row-ico">♪</span>') +
+          '<div class="nv-sound-row-meta"><div class="nv-sound-row-title">' + esc(item.title) + '</div><div class="nv-sound-row-sub">' + esc(item.artist) + '</div></div>' +
+          '<button type="button" class="nv-sound-row-prev" title="Preview">▶</button>' +
+          '<button type="button" class="nv-sound-row-use">Use</button>';
+        row.querySelector('.nv-sound-row-prev').onclick = () => {
+          stopSoundPreview();
+          try { _soundPreviewAudio = new Audio(item.url); _soundPreviewAudio.play().catch(() => {}); } catch (e) {}
+        };
+        row.querySelector('.nv-sound-row-use').onclick = () => {
+          stopSoundPreview();
+          state.pendingSound = item;
+          syncSoundComposerUI();
+          const drawer = el('nvSoundDrawer');
+          if (drawer) drawer.style.display = 'none';
+        };
+        box.appendChild(row);
+      });
+    }).catch(() => {
+      box.innerHTML = '<div class="nv-sound-empty">Search failed. Check your connection.</div>';
+    });
+  }
+
   window.nexaVideosOpenSearch = openSearch;
+  window.nexaVideosToggleSoundPicker = toggleSoundPicker;
+  window.nexaVideosSetSoundTab = setSoundTab;
+  window.nexaVideosSearchSound = searchSound;
+  window.nexaVideosClearSound = clearSound;
+  window.nexaVideosUploadSound = uploadSound;
+  window.nexaVideosSaveFreesoundKey = saveFreesoundKey;
   window.nexaVideosCloseSearch = closeSearch;
   window.nexaVideosSearchBackdrop = searchBackdrop;
   window.nexaVideosSearchInput = searchInput;

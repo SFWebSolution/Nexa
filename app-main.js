@@ -7235,14 +7235,21 @@ function listenTyping() {
     groupTypingUnsub = null;
   }
   if (typeof groupTypingState !== 'undefined') groupTypingState = {};
-  if (!selectedUser) return;
+  if (!selectedUser || currentChatMode !== 'direct') return;
   unsubTyping = db.collection("typing").doc(selectedUser.uid).onSnapshot(doc => {
     const bar = document.getElementById("typingBar");
+    if (!bar) return;
+    // Never let a 1:1 typing/recording status leak into a group or channel chat.
+    if (currentChatMode !== 'direct') {
+      bar.innerHTML = "";
+      bar.classList.remove("recording");
+      return;
+    }
     const d = doc.data();
-    if (d?.typing && d.to === currentUser.uid) {
+    if (d?.typing && !d.typingGroup && d.to === currentUser.uid) {
       bar.innerHTML = '<div class="t-dots"><div class="t-dot"></div><div class="t-dot"></div><div class="t-dot"></div></div> typing…';
       bar.classList.remove("recording");
-    } else if (d?.recording && d.recordingTo === currentUser.uid && recordingIsFresh(d)) {
+    } else if (d?.recording && !d.recordingGroup && d.recordingTo === currentUser.uid && recordingIsFresh(d)) {
       renderRecordingIndicator(bar, false);
     } else {
       bar.innerHTML = "";
@@ -9198,6 +9205,18 @@ function buildMessage(id, msg, fromMe) {
   return el;
 }
 
+function replyPreviewLabel(msg) {
+  if (!msg) return "(message)";
+  if (msg.text) return msg.text;
+  if (msg.audio) return "🎤 Voice note";
+  if (msg.type === 'sticker' || msg.stickerUrl || msg.stickerEmoji) return msg.stickerLabel ? `Sticker: ${msg.stickerLabel}` : "Sticker";
+  if (msg.image) return msg.isViewOnce ? "📷 View once photo" : "📷 Photo";
+  if (msg.video) return msg.isViewOnce ? "🎥 View once video" : "🎥 Video";
+  if (msg.fileName) return "📎 " + msg.fileName;
+  if (msg.fileUrl) return "📎 File";
+  return "(attachment)";
+}
+
 function replyMsg(msgId) {
   let msg = null;
   if (currentChatMode === 'group') {
@@ -9209,12 +9228,13 @@ function replyMsg(msgId) {
   messageRepliedTo = msg;
   const isMine = (msg.from || msg.senderUid) === currentUser.uid;
   const author = isMine ? "You" : escapeHtml(msg.senderName || selectedUser?.displayName || "User");
+  const preview = replyPreviewLabel(msg);
   document.getElementById("replyStripWrap").innerHTML = `
     <div class="reply-strip">
       <i data-lucide="corner-up-left" class="reply-strip-ico" style="width: 15px; height: 15px; flex-shrink: 0; stroke-width: 2.4;"></i>
       <div class="reply-strip-info">
         <div class="reply-strip-author">Replying to ${author}</div>
-        <div class="reply-strip-text">${escapeHtml(msg.text) || "(attachment)"}</div>
+        <div class="reply-strip-text">${escapeHtml(preview)}</div>
       </div>
       <button class="reply-strip-close" onclick="clearReply()" title="Cancel reply"><i data-lucide="x" style="width: 15px; height: 15px;"></i></button>
     </div>`;
@@ -9355,6 +9375,20 @@ function showCtxMenu(e, id, msg) {
   const menu = document.getElementById("ctxMenu");
   const fromMe = (msg.from || msg.senderUid) === currentUser.uid;
   const isGroup = currentChatMode === 'group';
+  const moreItems = [];
+  if (isGroup && fromMe) {
+    moreItems.push(`<div class="ctx-item" onclick="showGroupMsgSeenBy('${id}')"><i data-lucide="eye" style="width: 15px; height: 15px;"></i> Seen by</div>`);
+  }
+  if (isGroup) {
+    moreItems.push(`<div class="ctx-item" onclick="pinGroupMsg('${id}')"><i data-lucide="pin" style="width: 15px; height: 15px;"></i> Pin</div>`);
+  }
+  if (fromMe && msg.text) {
+    moreItems.push(`<div class="ctx-item" onclick="startEdit('${id}')"><i data-lucide="pencil" style="width: 15px; height: 15px;"></i> Edit</div>`);
+  }
+  if (fromMe) {
+    moreItems.push(`<div class="ctx-item danger" onclick="${isGroup ? `deleteGroupMsg('${id}')` : `deleteMsg('${id}')`}"><i data-lucide="trash-2" style="width: 15px; height: 15px;"></i> Delete</div>`);
+  }
+
   menu.innerHTML = `
     <div class="ctx-reaction-bar">
       <button class="ctx-emoji-btn" onclick="${isGroup ? `toggleGroupMsgReact('${id}', '❤')` : `addQuickReact('${id}', '❤')`}">❤</button>
@@ -9368,14 +9402,96 @@ function showCtxMenu(e, id, msg) {
     <div class="ctx-divider"></div>
     <div class="ctx-item" onclick="replyMsg('${id}')"><i data-lucide="corner-up-left" style="width: 15px; height: 15px;"></i> Reply</div>
     ${msg.text ? `<div class="ctx-item" onclick="copyMsg('${id}')"><i data-lucide="copy" style="width: 15px; height: 15px;"></i> Copy</div>` : ''}
-    ${isGroup ? `<div class="ctx-item" onclick="pinGroupMsg('${id}')"><i data-lucide="pin" style="width: 15px; height: 15px;"></i> Pin</div>` : ''}
-    ${fromMe && msg.text ? `<div class="ctx-item" onclick="startEdit('${id}')"><i data-lucide="pencil" style="width: 15px; height: 15px;"></i> Edit</div>` : ''}
-    ${fromMe ? `<div class="ctx-item danger" onclick="${isGroup ? `deleteGroupMsg('${id}')` : `deleteMsg('${id}')`}"><i data-lucide="trash-2" style="width: 15px; height: 15px;"></i> Delete</div>` : ''}
+    ${moreItems.length ? `
+      <div class="ctx-item ctx-more-toggle" onclick="toggleCtxMore(event)">
+        <i data-lucide="ellipsis" style="width: 15px; height: 15px;"></i>
+        <span>More</span>
+        <i data-lucide="chevron-right" class="ctx-more-chev" style="width: 14px; height: 14px; margin-left: auto;"></i>
+      </div>
+      <div class="ctx-more-panel" id="ctxMorePanel" style="display:none;">
+        ${moreItems.join('')}
+      </div>
+    ` : ''}
   `;
+  menu._lastEvent = e;
   menu.classList.add("active");
-  if (window.lucide) lucide.createIcons();
+  if (window.lucide) {
+    try { lucide.createIcons({ root: menu }); } catch (err) { lucide.createIcons(); }
+  }
   positionCtxMenu(menu, e);
   setTimeout(() => document.addEventListener("click", closeCtxMenu, { once: true }), 0);
+}
+
+function toggleCtxMore(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = document.getElementById("ctxMenu");
+  const panel = document.getElementById("ctxMorePanel");
+  const btn = ev && ev.currentTarget;
+  if (!menu || !panel) return;
+  const open = panel.style.display === "none";
+  panel.style.display = open ? "block" : "none";
+  if (btn) btn.classList.toggle("open", open);
+  if (menu._lastEvent) positionCtxMenu(menu, menu._lastEvent);
+}
+
+// Show who in the group has viewed/seen a message (based on member.lastSeenAt,
+// stamped once when a member opens the group — zero extra per-message reads).
+async function showGroupMsgSeenBy(msgId) {
+  closeCtxMenu();
+  if (!selectedGroup) return;
+  const msg = (currentGroupMessages || []).find(m => m.id === msgId);
+  if (!msg) return;
+  const msgTime = Number(msg.createdAt) || 0;
+  let overlay = document.getElementById('nexaSimpleListModal');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'nexaSimpleListModal';
+    overlay.className = 'nx-sl-overlay';
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.remove('active'); };
+    overlay.innerHTML = `<div class="nx-sl-card" role="dialog">
+      <div class="nx-sl-head"><div class="nx-sl-title" id="nxSlTitle">Info</div><button type="button" class="nx-sl-close" onclick="document.getElementById('nexaSimpleListModal').classList.remove('active')">×</button></div>
+      <div class="nx-sl-body" id="nxSlBody"></div>
+    </div>`;
+    document.body.appendChild(overlay);
+  }
+  const titleEl = document.getElementById('nxSlTitle');
+  const bodyEl = document.getElementById('nxSlBody');
+  if (titleEl) titleEl.textContent = 'Seen by';
+  if (bodyEl) bodyEl.innerHTML = '<div class="nx-sl-empty">Loading…</div>';
+  overlay.classList.add('active');
+  try {
+    const snap = await db.collection('groups').doc(selectedGroup.id).collection('members').get();
+    const seen = [];
+    snap.forEach(d => {
+      const data = d.data() || {};
+      if (d.id === currentUser.uid) return;
+      if ((Number(data.lastSeenAt) || 0) >= msgTime && msgTime > 0) {
+        const u = (allUsersData || []).find(x => x && x.uid === d.id) || {};
+        seen.push({
+          uid: d.id,
+          name: u.displayName || u.name || data.displayName || 'Member',
+          photo: u.photo || data.photo || 'https://i.imgur.com/HeIi0wU.png',
+          at: Number(data.lastSeenAt) || 0
+        });
+      }
+    });
+    seen.sort((a, b) => b.at - a.at);
+    if (!seen.length) {
+      bodyEl.innerHTML = '<div class="nx-sl-empty">No one has seen this message yet.</div>';
+      return;
+    }
+    bodyEl.innerHTML = seen.map(p => `
+      <div class="nx-sl-row">
+        <img src="${safeMediaUrl(p.photo)}" onerror="this.src='https://i.imgur.com/HeIi0wU.png'" alt="">
+        <div class="nx-sl-info">
+          <div class="nx-sl-name">${escapeHtml(p.name)}</div>
+          <div class="nx-sl-sub">Seen ${escapeHtml(new Date(p.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    bodyEl.innerHTML = '<div class="nx-sl-empty">Could not load seen status right now.</div>';
+  }
 }
 
 /* Place the long-press menu so it is fully on screen.
@@ -10336,6 +10452,14 @@ function baseMsg(extras = {}) {
     ...extras
   };
 
+  // Preserve active reply metadata for voice notes, images, videos, files, and stickers.
+  if (typeof messageRepliedTo !== 'undefined' && messageRepliedTo && !msg.replyTo) {
+    msg.replyTo = messageRepliedTo.id;
+    msg.replyToFrom = messageRepliedTo.from || messageRepliedTo.senderUid || '';
+    msg.replyToName = messageRepliedTo.senderName || (msg.replyToFrom === currentUser.uid ? 'You' : (selectedUser && selectedUser.displayName) || 'User');
+    msg.replyToText = replyPreviewLabel(messageRepliedTo);
+  }
+
   if (hasMedia && isViewOnceActive && extras.isViewOnce === undefined) {
     isViewOnceActive = false;
     const btn = document.getElementById("viewOnceToggleBtn");
@@ -10661,6 +10785,7 @@ async function sendVoice() {
           const idx = _msgsA.findIndex(m => m.id === tempMsg.id);
           if (idx > -1) { _msgsA.splice(idx, 1); renderMessageList(); }
         }
+        clearReply();
         // Pushed above by notifyPeerOfMessage (sender-side).
       }
     }
@@ -13120,15 +13245,12 @@ function nexaGridTileHtml(v) {
   const isPhoto = v.kind === 'photo';
   const thumb = safeMediaUrl(v.thumbUrl || v.thumbnail || (isPhoto ? '' : nexaCloudThumb(v.videoUrl)) || '') || '';
   const views = formatCount(Number(v.views) || 0);
-  // The id lands inside single-quoted inline handlers, so strip anything that
-  // could break out of the attribute before interpolating it.
   const id = String(v.id == null ? '' : v.id).replace(/[^A-Za-z0-9_-]/g, '');
   const mine = currentUser && v.uid === currentUser.uid;
-  // Own tiles get edit/delete affordances — video management lives on the
-  // profile (the Settings → My Videos sub-page still works as a fallback).
-  // Remember the doc so the videos module can open its caption sheet: the grid
-  // lists posts that are not in the loaded feed page, and Edit used to answer
-  // "Video not found" for those.
+  const createdMs = Number(v.createdAt) || 0;
+  // View/like user lists stay viewable for 7 days after posting; older posts
+  // still show the numeric count cleanly without opening the list.
+  const canInspectStats = mine && createdMs > 0 && (Date.now() - createdMs) <= 7 * 24 * 60 * 60 * 1000;
   if (mine && typeof window.nexaVideosRemember === 'function') window.nexaVideosRemember(v);
   const manage = mine
     ? '<div class="nx-pv-manage">' +
@@ -13136,17 +13258,70 @@ function nexaGridTileHtml(v) {
         '<button class="nx-pv-mbtn danger" onclick="event.stopPropagation();nexaVideosDelete(\'' + id + '\')" title="Delete"><i data-lucide="trash-2" style="width:13px;height:13px;"></i></button>' +
       '</div>'
     : '';
-  // Likes ride along on the tile so a grid reads at a glance. The count is
-  // denormalised on the video doc; the liked_videos mirror carries a copy too.
   const likes = formatCount(Number(v.likes) || 0);
+  const viewsAttr = canInspectStats ? ' onclick="event.stopPropagation();nexaOpenVideoStats(\'' + id + '\',\'views\')" style="cursor:pointer;" title="See viewers"' : '';
+  const likesAttr = canInspectStats ? ' onclick="event.stopPropagation();nexaOpenVideoStats(\'' + id + '\',\'likes\')" style="cursor:pointer;" title="See likes"' : '';
   return '<div class="nx-pv-tile" onclick="nexaWatchVideo(\'' + id + '\')">' +
     (thumb
       ? '<img src="' + escapeHtml(thumb) + '" alt="" loading="lazy">'
       : '<div class="nx-pv-fallback"><i data-lucide="' + (isPhoto ? 'image' : 'video') + '" style="width:22px;height:22px;"></i></div>') +
-    '<span class="nx-pv-views"><i data-lucide="play" style="width:12px;height:12px;"></i> ' + views + '</span>' +
-    '<span class="nx-pv-likes"><i data-lucide="heart" style="width:11px;height:11px;"></i> ' + likes + '</span>' +
+    '<span class="nx-pv-views"' + viewsAttr + '><i data-lucide="play" style="width:12px;height:12px;"></i> ' + views + '</span>' +
+    '<span class="nx-pv-likes"' + likesAttr + '><i data-lucide="heart" style="width:11px;height:11px;"></i> ' + likes + '</span>' +
     manage +
   '</div>';
+}
+
+async function nexaOpenVideoStats(videoId, kind) {
+  if (!videoId || !currentUser) return;
+  const sub = kind === 'likes' ? 'likes' : 'views';
+  const label = kind === 'likes' ? 'Liked by' : 'Viewed by';
+  let overlay = document.getElementById('nexaSimpleListModal');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'nexaSimpleListModal';
+    overlay.className = 'nx-sl-overlay';
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.remove('active'); };
+    overlay.innerHTML = `<div class="nx-sl-card" role="dialog">
+      <div class="nx-sl-head"><div class="nx-sl-title" id="nxSlTitle">${label}</div><button type="button" class="nx-sl-close" onclick="document.getElementById('nexaSimpleListModal').classList.remove('active')">×</button></div>
+      <div class="nx-sl-body" id="nxSlBody"></div>
+    </div>`;
+    document.body.appendChild(overlay);
+  }
+  const titleEl = document.getElementById('nxSlTitle');
+  const bodyEl = document.getElementById('nxSlBody');
+  if (titleEl) titleEl.textContent = label;
+  if (bodyEl) bodyEl.innerHTML = '<div class="nx-sl-empty">Loading…</div>';
+  overlay.classList.add('active');
+  try {
+    const snap = await db.collection('videos').doc(videoId).collection(sub)
+      .orderBy('at', 'desc').limit(50).get();
+    const rows = [];
+    snap.forEach(d => {
+      const data = d.data() || {};
+      const u = (allUsersData || []).find(x => x && x.uid === d.id) || {};
+      rows.push({
+        uid: d.id,
+        name: u.displayName || u.name || 'Nexa User',
+        photo: u.photo || 'https://i.imgur.com/HeIi0wU.png',
+        at: Number(data.at) || 0
+      });
+    });
+    if (!rows.length) {
+      bodyEl.innerHTML = `<div class="nx-sl-empty">No ${sub} yet.</div>`;
+      return;
+    }
+    bodyEl.innerHTML = rows.map(p => `
+      <div class="nx-sl-row" onclick="document.getElementById('nexaSimpleListModal').classList.remove('active');if(typeof nexaProfileOpen==='function')nexaProfileOpen('${escapeJsAttr(p.uid)}')" style="cursor:pointer;">
+        <img src="${safeMediaUrl(p.photo)}" onerror="this.src='https://i.imgur.com/HeIi0wU.png'" alt="">
+        <div class="nx-sl-info">
+          <div class="nx-sl-name">${escapeHtml(p.name)}</div>
+          ${p.at ? `<div class="nx-sl-sub">${escapeHtml(new Date(p.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</div>` : ''}
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    bodyEl.innerHTML = '<div class="nx-sl-empty">Could not load list right now.</div>';
+  }
 }
 
 /* A photo post stores its first image as photoUrl or images[0]. */
@@ -17252,6 +17427,11 @@ function selectGroupChat(group) {
     try { localStorage.setItem(`nexa_gj_${currentUser.uid}_${group.id}`, joinedAt === null ? 'null' : String(joinedAt)); } catch (e) {}
     if (selectedGroup && selectedGroup.id === group.id && joinedAt !== _cj) loadGroupMessages(group.id, joinedAt);
   });
+  // Stamp member.lastSeenAt once on open so senders can check "Seen by" in groups.
+  try {
+    db.collection('groups').doc(group.id).collection('members').doc(currentUser.uid)
+      .set({ lastSeenAt: Date.now() }, { merge: true }).catch(() => {});
+  } catch (e) {}
   // Opening the group marks it seen, which clears its mention badge.
   renderMyGroups();
   if (window.lucide) lucide.createIcons();
@@ -22745,7 +22925,7 @@ async function smSaveSticker() {
 
 async function sendChatSticker(item) {
   if (!item || !currentUser || _sendingSticker) return;
-  const inGroup = (typeof chatMode !== 'undefined' && chatMode === 'group' && typeof selectedGroup !== 'undefined' && selectedGroup);
+  const inGroup = (typeof currentChatMode !== 'undefined' && currentChatMode === 'group' && typeof selectedGroup !== 'undefined' && selectedGroup);
   if (!inGroup && !selectedUser) {
     if (typeof showNotifToast === 'function') showNotifToast('Open a chat first to send a sticker.', 'info');
     return;
@@ -22772,11 +22952,20 @@ async function sendChatSticker(item) {
     if (item.anim) payload.stickerAnim = item.anim;
   }
 
+  // Carry active reply metadata when replying with a sticker.
+  if (typeof messageRepliedTo !== 'undefined' && messageRepliedTo) {
+    payload.replyTo = messageRepliedTo.id;
+    payload.replyToFrom = messageRepliedTo.from || messageRepliedTo.senderUid || '';
+    payload.replyToName = messageRepliedTo.senderName || (payload.replyToFrom === currentUser.uid ? 'You' : (selectedUser && selectedUser.displayName) || 'User');
+    payload.replyToText = replyPreviewLabel(messageRepliedTo);
+  }
+
   try {
     if (inGroup) {
       payload.senderUid = currentUser.uid;
       payload.senderName = currentUser.displayName || 'Member';
       await db.collection('groups').doc(selectedGroup.id).collection('messages').add(payload);
+      clearReply();
       if (typeof updateGroupPreview === 'function') {
         updateGroupPreview(selectedGroup.id, 'Sticker', currentUser.uid, now);
       }
@@ -22786,6 +22975,7 @@ async function sendChatSticker(item) {
       payload.to = toUid;
       payload.read = isSelfChat();
       await db.collection('chats').add(payload);
+      clearReply();
       latestMsgTime[toUid] = now;
       latestMsgText[toUid] = 'Sticker';
       if (deletedChats && deletedChats[toUid]) {
