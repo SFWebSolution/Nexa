@@ -343,7 +343,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ─── Service Worker Cache & Lifecycle ───
-const CACHE_NAME = 'nexa-v83-freesound-sfx';
+const CACHE_NAME = 'nexa-v84-sfx-nokey';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
